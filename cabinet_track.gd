@@ -1,0 +1,129 @@
+extends "res://factory/openable.gd"
+
+# Sliding fronts and drawers use the same grip/drag input as room doors.
+var size:Vector2
+var drawer:=false
+var slatted:=false
+var height:int
+var progress:=0.0
+var start_progress:=0.0
+var fill:Color
+
+func travel()->float:
+	return size.y*.78 if drawer else size.x*.52
+
+func axis()->Vector2:
+	return (Vector2.DOWN if drawer else Vector2.RIGHT).rotated(global_rotation)
+
+func _handle_at(offset:float)->Vector2:
+	var closed:=Vector2(0 if drawer else -size.x*.34,size.y*.5+1)
+	return to_global(closed+(Vector2.DOWN if drawer else Vector2.RIGHT)*offset)
+
+func interaction_point(_side:=1)->Vector2:
+	return _handle_at(progress)
+
+func map_pointer_bounds()->Rect2:
+	return Rect2(_handle_at(0.0),Vector2.ZERO).expand(_handle_at(travel())).grow(HANDLE_HIT_RADIUS)
+
+func contains_pointer(point:Vector2)->bool:
+	return points_at_handle(point)
+
+func grip_slot(actor:Actor)->int:
+	return actor.grip_slot(interaction_point(),false,height)
+
+# A low drawer can be hooked with the feet, facing away from the handle.
+func _reverse_axis() -> Vector2:
+	return axis() if drawer else Vector2.ZERO
+
+func _start_pull()->void:
+	start_progress=progress
+
+func drag_destination(displacement:Vector2)->Vector2:
+	var goal:=clampf(start_progress+displacement.dot(axis()),0,travel())
+	return _holder.global_position+axis()*(goal-progress)
+
+func _pull(motion:Vector2)->void:
+	var goal:=clampf(progress+motion.dot(axis()),0,travel())
+	if is_equal_approx(goal,progress) or not _move_holder(_holder.global_position+axis()*(goal-progress)):return
+	var previous:=progress
+	progress=goal
+	opened=progress>=travel()*.72
+	panel_moved.emit()
+	queue_redraw()
+	if not drawer:
+		_check_hand_slip(absf(progress-previous)/travel())
+
+func close_for_enemy(_actor:Actor)->bool:
+	if is_gripped():return false
+	if progress > 0.0:
+		progress=0.0
+		start_progress=0.0
+		opened=false
+		panel_moved.emit()
+		queue_redraw()
+	return true
+
+func _draw()->void:
+	if visual_panel:
+		_draw_top_panel()
+		return
+	var width:=size.x
+	var y:=size.y*.5
+	var dark:=Color("#26333b")
+	var light:=fill.lightened(.28)
+	if drawer:
+		draw_rect(Rect2(-width*.47,y-1,width*.94,progress+1),dark)
+		if progress>2:
+			draw_rect(Rect2(-width*.43,y,width*.86,progress-1),Color("#59626a"))
+		y+=progress
+		draw_rect(Rect2(-width*.49,y-1,width*.98,2.6),fill)
+		draw_line(Vector2(-width*.46,y-1),Vector2(width*.46,y-1),light,.6)
+	else:
+		var x:=-width*.5+progress
+		draw_rect(Rect2(-width*.5,y-2.7,width,4),dark)
+		draw_rect(Rect2(x,y-2.3,width*.5-x,3.1),fill)
+		draw_line(Vector2(x,y-2.2),Vector2(width*.5,y-2.2),light,.65)
+		if slatted:
+			for i in range(1,ceili((width*.5-x)/2.5)):
+				draw_line(Vector2(x+i*2.5,y-2),Vector2(x+i*2.5,y+.8),dark,.5)
+	var at:=to_local(interaction_point())
+	draw_rect(Rect2(at-Vector2(2.5,1),Vector2(5,2)),Color("#24313b"))
+	draw_line(at-Vector2(1.8,0),at+Vector2(1.8,0),Color("#e2c28a"),1)
+
+
+func _draw_top_panel()->void:
+	var left:=-size.x*.5
+	var front:=size.y*.5
+	var at:=to_local(interaction_point())
+	if drawer:
+		var tray:=Rect2(left+1,front-.8,size.x-2,progress+1)
+		draw_rect(tray,Color("#202e32"))
+		if progress>2:
+			draw_rect(tray.grow(-.7),Color("#526365"))
+			draw_line(Vector2(-size.x*.11,front),Vector2(-size.x*.11,front+progress),Color("#879893"),.7)
+			for side:int in [-1,1]:
+				var x:=side*(size.x*.5-1.5)
+				draw_line(Vector2(x,front),Vector2(x,front+progress),Color("#95a39c"),.55)
+		draw_texture_rect(visual_panel,Rect2(left,front+progress-1.7,size.x,2.9),false)
+	else:
+		# Vertical leaves travel along the front edge, below the opaque case top.
+		var span:=size.x-2.0
+		var reveal:=progress/travel()
+		var offset:=span*(.52 if slatted else .5)*reveal
+		var width:=span-offset if slatted else span*.5
+		var edge:=Rect2(left+1,front-.8,span,1.8)
+		draw_rect(edge,Color("#344246"))
+		var moving:=Rect2(edge.position+Vector2(offset,0),Vector2(width,edge.size.y))
+		if slatted:
+			var uv:=Vector2(visual_panel.get_size())
+			draw_texture_rect_region(visual_panel,moving,Rect2(Vector2.ZERO,Vector2(uv.x*width/span,uv.y)))
+		else:
+			draw_texture_rect(visual_panel,Rect2(edge.position+Vector2(span*.5,0),Vector2(width,1.4)),false)
+			draw_texture_rect(visual_panel,moving,false)
+	# Bridge between the panel edge and the pull, centred on the live grip.
+	draw_line(at-Vector2(0,1.2),at,Color("#465556"),1.8)
+	draw_texture_rect(visual_handle,Rect2(at-Vector2(3.1,1.65),Vector2(6.2,3.3)),false)
+
+func reachable_grip_slot(actor:Actor)->int:
+	var slot:=super(actor)
+	return slot if slot>=0 and get_parent().clear_to(actor,interaction_point()) else -1

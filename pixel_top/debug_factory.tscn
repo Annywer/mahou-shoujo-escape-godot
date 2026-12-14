@@ -1,0 +1,14 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://pixel_top/factory_top.tscn" id="base"]
+
+[ext_resource type="Script" path="res://pixel_top/debug_post.gd" id="post"]
+
+[node name="DebugFactory" instance=ExtResource("base")]
+debug_factory = true
+
+[node name="Player" parent="."]
+debug_all_spells = true
+
+[node name="PracticePost" type="StaticBody2D" parent="."]
+script = ExtResource("post")

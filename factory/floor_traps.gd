@@ -1,0 +1,154 @@
+extends Node2D
+
+const Actor := preload("res://player/player.gd")
+const Encounter := preload("res://factory/patrol_encounter.gd")
+const Routes := preload("res://factory/patrol_routes.gd")
+enum Kind { BIND, STIMULUS, MARK, ALARM, HEELS }
+const COUNT := [20, 30, 40, 50]
+const NAMES := ["拘束陷阱", "快感陷阱", "淫纹陷阱", "警报陷阱", "高跟鞋陷阱"]
+const GRID := 32.0
+const HALF := 9.0
+const PATROL_RANGE := 28.0
+const FLASH := [Color("#ffbb64"), Color("#f980ac"), Color("#d693ff"), Color("#ff5749"), Color("#ff8568")]
+
+var rng := RandomNumberGenerator.new()
+var actor: Actor
+var encounter: Encounter
+var sites: Array[Vector2] = []
+var alarm_sites: Array[Vector2] = []
+var plates: Dictionary[Vector2i, int] = {}
+var spent: Dictionary[Vector2i, bool] = {}
+var _pulse := 0.0
+var _flash_at := Vector2.ZERO
+var _flash_color := Color.WHITE
+var _previous: Dictionary[Vector2i, int] = {}
+
+func configure(player: Actor, manager: Encounter, blocked: Array[Rect2]) -> void:
+	actor = player
+	encounter = manager
+	process_physics_priority = 2
+	# A fixed lattice keeps a grounded step to one lookup. A new layout takes
+	# different cells, without having to rebuild the static obstacle index.
+	var floor_node := get_parent()
+	var routes := Routes.posts(floor_node)
+	var known := {}
+	for patch: Dictionary in floor_node.patches:
+		var area: Rect2 = patch.area.grow(-HALF-1)
+		if not area.has_area(): continue
+		var start := Vector2i((area.position / GRID).ceil())
+		var end := Vector2i((area.end / GRID).floor())
+		var obstacles: Array[Rect2] = []
+		for rect in blocked:
+			if area.intersects(rect, true): obstacles.append(rect)
+		for x in range(start.x,end.x+1):
+			for y in range(start.y,end.y+1):
+				var at := Vector2(x,y)*GRID
+				if known.has(at) or at.distance_to(actor.global_position) < 52: continue
+				known[at] = true
+				var room: String = floor_node.location_at(at)
+				if room in ["", "东侧出口"]: continue
+				if obstacles.any(func(rect: Rect2): return rect.has_point(at)): continue
+				if room == "环廊" and _near_route(at,routes):
+					alarm_sites.append(at)
+				else:
+					sites.append(at)
+	encounter.alert_changed.connect(_top_up)
+	reset_layout()
+
+# Use the seven permanent circuits. Reserves can withdraw after an alert decrease.
+static func _near_route(at: Vector2, routes: Array) -> bool:
+	for index in Routes.BASE.size():
+		var points: PackedVector2Array = routes[index].points
+		for j in points.size():
+			if at.distance_to(Geometry2D.get_closest_point_to_segment(at,points[j-1],points[j])) <= PATROL_RANGE:
+				return true
+	return false
+
+func reset_layout() -> void:
+	_previous = plates
+	plates = {}
+	spent.clear()
+	_pulse = 0.0
+	set_process(false)
+	_top_up()
+
+func _top_up() -> void:
+	var remaining: int = COUNT[encounter.alert.tier] - plates.size()
+	if remaining <= 0: return
+	# Alert changes never rearm a spent plate or put a new one under the player.
+	# Keep the source arrays in map order so the RNG state alone can resume a draw.
+	var regular := sites.duplicate()
+	var alarms := alarm_sites.duplicate()
+	var batch: Array = []
+	for i in remaining:
+		if batch.is_empty(): batch = Kind.values()
+		var kind: int = batch.pop_at(rng.randi_range(0,batch.size()-1))
+		if not _place(kind, alarms if kind == Kind.ALARM else regular):
+			push_error("No free pressure plate site for kind %d" % kind)
+			break
+	queue_redraw()
+
+func _place(kind: int, candidates: Array[Vector2]) -> bool:
+	while not candidates.is_empty():
+		var index := rng.randi_range(0,candidates.size()-1)
+		var point := candidates[index]
+		candidates[index] = candidates.back()
+		candidates.pop_back()
+		var key := Vector2i(point/GRID)
+		if plates.has(key) or _previous.has(key) or actor.global_position.distance_squared_to(point) < 48*48: continue
+		plates[key] = kind
+		return true
+	return false
+
+func _physics_process(_delta: float) -> void:
+	if actor.being_escorted or (actor.bed and actor.bed.transferring): return
+	if actor.posture == Actor.Posture.STANDING and actor.step.active: return
+	var at := actor.global_position
+	var key := Vector2i((at/GRID).round())
+	if not plates.has(key) or spent.has(key): return
+	var center := Vector2(key)*GRID
+	var offset := (at-center).abs()
+	if maxf(offset.x,offset.y) > HALF: return
+	spent[key] = true
+	var kind := plates[key]
+	_flash_at = center
+	_flash_color = FLASH[kind]
+	_pulse = .52
+	set_process(true)
+	queue_redraw()
+	actor.action_reported.emit("触发了"+NAMES[kind], &"machine")
+	match kind:
+		Kind.ALARM: encounter.trigger_alarm(center)
+		Kind.MARK: actor.pleasure.apply_mark()
+		Kind.HEELS: encounter.alert.fit_trap_gear(actor.body, &"footwear")
+		Kind.STIMULUS:
+			for slot in [&"nipples",&"vagina_outer"]:
+				encounter.alert.fit_trap_gear(actor.body, slot)
+		Kind.BIND: encounter.alert.bind_trap(actor.body, encounter.rng)
+
+func _process(delta: float) -> void:
+	_pulse = maxf(0.0,_pulse-delta)
+	if _pulse <= 0: set_process(false)
+	queue_redraw()
+
+func _draw() -> void:
+	for key in plates:
+		var at := Vector2(key)*GRID
+		var used := spent.has(key)
+		var panel := Rect2(at-Vector2.ONE*HALF,Vector2.ONE*(HALF*2))
+		draw_rect(panel,Color("#131b2736") if used else Color("#bdcfc414"))
+		draw_rect(panel,Color("#17212d80"),false,.5)
+		for sx in [-1,1]:
+			for sy in [-1,1]:
+				var p := at+Vector2(sx,sy)*(HALF-1.6)
+				draw_rect(Rect2(p-Vector2.ONE*.53,Vector2.ONE*1.06),Color("#283339b0"))
+		for i in range(-1,2):
+			var slot := at+Vector2(i*2.3,0)
+			draw_line(slot-Vector2(.5,1.6),slot+Vector2(.5,1.6),Color("#17223288") if used else Color("#eed391aa"),.74)
+		if used:
+			draw_line(panel.position+Vector2(3,3),panel.end-Vector2(3,3),Color("#202531a8"),1.2)
+			draw_line(panel.position+Vector2(3,15),panel.end-Vector2(3,15),Color("#202531a8"),1.2)
+	if _pulse>0:
+		var t := _pulse/.52
+		var edge := Vector2.ONE*(HALF+11*(1-t))
+		draw_rect(Rect2(_flash_at-edge,edge*2),Color(_flash_color,t),false,1.5)

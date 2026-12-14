@@ -1,0 +1,11 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://player/sensitive_equipment.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+covered = Array[StringName]([&"vagina_outer", &"anus"])
+stimulated = Array[StringName]([&"vagina"])
+stamina_interval = 6.0
+escape_methods = 13
+struggle_requires_palm_and_fingers = true

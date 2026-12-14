@@ -1,0 +1,16 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://items/shock_capsule.gd" id="1"]
+[ext_resource type="Texture2D" path="res://items/shock_capsule.svg" id="2"]
+
+[ext_resource type="PackedScene" path="res://pixel_top/models/shock-capsule.tscn" id="3"]
+
+[resource]
+script = ExtResource("1")
+display_name = "震荡弹"
+icon = ExtResource("2")
+inspect_model = ExtResource("3")
+pixel_inspection = true
+tier = 2
+installable = false
+inspection_note = "只能用手投掷。手臂越难活动，投得越近。落点周围的敌人眩晕 10 秒。"

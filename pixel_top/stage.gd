@@ -1,0 +1,102 @@
+extends "res://factory.gd"
+
+# Right-hand walls, in floor-plan coordinates. Each recess opens onto the walkable west side.
+const CREVICE_SITES := [
+	Vector2(489.4,418), Vector2(925,419), # Parts store and assembly room.
+	Vector2(391.5,187), Vector2(1146.5,252), # West and east side passages.
+]
+
+func _ready()->void:
+	$Equipment/WallCrevice.wall_aligned_bounds = true
+	for point in CREVICE_SITES:
+		var site := WallCrevice.new()
+		site.position = MapFloor.world(point.x,point.y) + WallCrevice.INWARD * (FloorPlan.WALL * 0.5 + 0.1)
+		site.wall_aligned_bounds = true
+		$Equipment.add_child(site)
+	super()
+	$RoomSight.show_known_walls = true
+	for prop in get_children():
+		if prop is Fixture:
+			prop.overhead=true
+			if prop.searchable:
+				prop.picture=load("res://pixel_top/storage/"+prop.kind+".png")
+				prop.frame=prop.footprint
+				var leaf=prop.door
+				if leaf is HingedDoor:
+					leaf.visual_panel=preload("res://pixel_top/storage/vault-leaf.png") if prop.kind=="safe" else preload("res://pixel_top/storage/tall-leaf.png")
+					leaf.visual_handle=preload("res://pixel_top/storage/wheel.png") if prop.kind=="safe" else preload("res://pixel_top/storage/bar.png")
+				else:
+					leaf.visual_panel=load("res://pixel_top/storage/"+{"locker-low":"slider","crate":"shutter","toolbox":"drawer"}[prop.kind]+".png")
+					leaf.visual_handle=preload("res://pixel_top/storage/bar.png")
+				leaf.queue_redraw()
+			else:
+				prop.picture=load("res://pixel_top/"+prop.kind+".png")
+			prop.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
+	preload("res://pixel_top/door_art.gd").apply($Doors)
+	# Covers are drawn by the floor. Their inspection targets are flush and walkable.
+	for site in MapFloor.SERVICE_SITES:
+		var cover:=SceneFurnishing.new()
+		cover.kind="service"
+		cover.extent=$Floor.SERVICE_SIZE
+		cover.picture=$Floor.Service
+		cover.position=MapFloor.world(site[0],site[1])
+		cover.collision_layer=0
+		cover.collision_mask=0
+		cover.add_to_group(&"survey_fixtures")
+		add_child(cover)
+		scenery.append(cover)
+	for entry in MapFloor.plan.furnishings:
+		var kind: String = entry[0]
+		if kind == "cot": continue
+		var extent: Array = MapFloor.plan.furniture_sizes[kind]
+		var size := Vector2(extent[0],extent[1]) * MapFloor.PLAN_SCALE
+		var furnishing := preload("res://pixel_top/furnishing.gd").new()
+		furnishing.kind=kind
+		furnishing.extent=size
+		furnishing.add_to_group(&"survey_fixtures")
+		furnishing.position = MapFloor.world(entry[1],entry[2])
+		furnishing.name = kind
+		furnishing.collision_layer = SceneFurnishing.height_range(kind)
+		furnishing.collision_mask = 0
+		var box := RectangleShape2D.new()
+		box.size = size
+		var collision := CollisionShape2D.new()
+		collision.shape = box
+		furnishing.add_child(collision)
+		var sprite := Sprite2D.new()
+		sprite.texture = load("res://pixel_top/furniture/"+kind+(".svg" if kind=="mop-cart" else ".png"))
+		furnishing.picture=sprite.texture
+		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		var fit := size / sprite.texture.get_size()
+		sprite.scale = Vector2.ONE * minf(fit.x, fit.y)
+		furnishing.add_child(sprite)
+		add_child(furnishing,true)
+		scenery.append(furnishing)
+
+func describe_fixture(subject:Variant, inspect_contents:=true)->Array:
+	var info:=super(subject,inspect_contents)
+	if info.is_empty():return info
+	if subject is Node and subject.get_parent() is Fixture:subject=subject.get_parent()
+	var kind:String
+	if subject is Fixture:
+		kind=subject.kind
+		if subject.searchable and subject.door.opened:kind+="-open"
+	elif subject is SceneFurnishing:kind=subject.kind
+	elif subject is Patrol:kind="patrol-drone" if subject.kind==Patrol.Kind.DRONE else "patrol-box"
+	elif subject is Rect2:kind="wall"
+	elif not subject is Node:return info
+	elif subject==bed:kind="cot"
+	elif subject is AccessDoor.Reader:kind="card-reader"
+	elif subject is AccessDoor:kind="access-panel"
+	elif subject is HingedDoor:kind="hinged-panel"
+	elif subject in door_names:kind="sliding-panel"
+	elif subject is WallCrevice:kind="crevice"
+	else:return info
+	var pixel_info:=info.slice(0,4)
+	if pixel_info.size()==3:pixel_info.append("")
+	if subject is WallCrevice:
+		pixel_info[2] = preload("res://pixel_top/crevice.svg")
+	var extension := ".tscn" if kind in ["crevice","mop-cart"] else ".glb"
+	pixel_info.append("res://pixel_top/models/"+kind+extension)
+	if info.back() is Dictionary:pixel_info.append(info.back())
+	return pixel_info

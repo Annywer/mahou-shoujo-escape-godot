@@ -1,0 +1,12 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://factory.tscn" id="base"]
+[ext_resource type="Script" uid="uid://dpwlpox0cqv5m" path="res://pixel_top/stage.gd" id="stage"]
+[ext_resource type="Script" uid="uid://hl2xrgcgh1y4" path="res://pixel_top/floor.gd" id="floor"]
+
+[node name="PixelTop" instance=ExtResource("base")]
+script = ExtResource("stage")
+
+[node name="Floor" parent="." index="0"]
+script = ExtResource("floor")
+wall_casts_shadow = false

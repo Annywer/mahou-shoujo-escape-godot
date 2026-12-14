@@ -1,0 +1,241 @@
+extends "res://factory/item_pickup.gd"
+
+signal landed
+@export var initial_item: Item
+const REACH := Actor.Footprint.CONTACT_REACH
+const TOSS_DISTANCE := 14.0
+const RELEASE_INSET := 5.0
+const CLEARANCE := 7.0
+const SKIN := 0.06
+const REBOUND := 0.60
+const DURATION := 0.66
+const BOUNCE_TIMES := [0.32, 0.21, 0.13]
+const BOUNCE_HEIGHTS := [6.0, 3.0, 1.3]
+var settled := false
+var _elapsed := 0.0
+var _start := Vector2.ZERO
+var _landing := Vector2.INF
+var _direction := Vector2.DOWN
+var _at_side := false
+var _owner_rid: RID
+var _lift := 0.0
+var _support_height: Callable
+var _scatter := false
+var _throw_scale := 1.0
+var _fall_height := 0
+var _query: PhysicsShapeQueryParameters2D
+
+static func _height_rank(mask: int) -> int:
+	return 2 if mask & Item.Height.HIGH else (1 if mask & Item.Height.MEDIUM else 0)
+
+func stock(template: Item, surface_height: Callable) -> void:
+	item = template.duplicate()
+	_support_height = surface_height
+	_settle()
+
+func drop_from(actor: Actor, dropped: Item, at_side: bool, wall_point := Vector2.INF, inward := Vector2.ZERO, scatter := false) -> void:
+	item = dropped
+	_support_height = actor.support_height_at
+	_owner_rid = actor.get_rid()
+	_at_side = at_side
+	if wall_point != Vector2.INF:
+		_direction = inward.normalized()
+		_start = _clear_point(wall_point + _direction * (CLEARANCE + 0.5))
+		global_position = _start
+		queue_redraw()
+		return
+	_direction = (Vector2.RIGHT if at_side else Vector2.DOWN).rotated(actor.marker.global_rotation)
+	_scatter = scatter
+	if scatter:
+		_direction = Vector2.from_angle(randf() * TAU)
+		_throw_scale = randf_range(0.85, 1.15)
+	_start = actor.global_position
+	if at_side:
+		global_position = _place_to_side()
+		_settle()
+		return
+	var offset := maxf(0.0, actor.marker.radius_toward(actor.posture, _direction) - RELEASE_INSET)
+	_start = _clear_point(_start + _direction * offset)
+	global_position = _start
+	queue_redraw()
+
+# Resolve the pair together so the second pickup can avoid the first landing spot.
+func drop_from_enemy(actor: Actor, dropped: Item, origin: Vector2, avoid: Vector2) -> Vector2:
+	item = dropped
+	_support_height = actor.support_height_at
+	_owner_rid = actor.get_rid()
+	_direction = Vector2.LEFT if avoid == Vector2.INF else avoid.direction_to(origin)
+	if _direction.is_zero_approx():
+		_direction = Vector2.RIGHT
+	_start = _clear_point(origin)
+	global_position = _start
+	var best := _start
+	var best_score := -1.0
+	for turn in [0, 45, -45, 90, -90, 135, -135, 180]:
+		var target := _start + _direction.rotated(deg_to_rad(turn)) * 20.0
+		var end := _trace(target, 1.0)[0]
+		var score := INF if avoid == Vector2.INF else end.distance_squared_to(avoid)
+		if score > best_score:
+			best = end
+			best_score = score
+			_landing = target
+		if score >= 20.0 ** 2:
+			break
+	return best
+
+func _scatter_distance(direction: Vector2) -> float:
+	var source := _height_rank(item.height)
+	var floor_distance := (12.0 + 9.0 * source) * _throw_scale
+	var surface_distance := (12.0 + 9.0 * maxi(0, source - 1)) * _throw_scale
+	# On its descent the item may meet the edge of a bed before it reaches floor level.
+	var samples := maxi(1, ceili(floor_distance - surface_distance))
+	for i in samples:
+		var distance := lerpf(surface_distance, floor_distance, float(i) / samples)
+		if _support_height.call(_start + direction * distance) == Item.Height.MEDIUM:
+			return distance
+	return floor_distance
+
+# Motion casts skip shapes already overlapping the start, e.g. a moving door
+# or a drone above a cart. Separate the item before sweeping its next step.
+func _clear_point(origin: Vector2) -> Vector2:
+	if not _query:
+		var shape := CircleShape2D.new()
+		shape.radius = CLEARANCE
+		_query = PhysicsShapeQueryParameters2D.new()
+		_query.shape = shape
+		_query.collision_mask = 1
+		_query.exclude = [_owner_rid]
+	var space := get_world_2d().direct_space_state
+	var point := origin
+	_query.motion = Vector2.ZERO
+	for i in 4:
+		_query.transform = Transform2D(0.0, point)
+		var contacts := space.collide_shape(_query, 1)
+		if contacts.is_empty():
+			return point
+		var correction := contacts[1] - contacts[0]
+		if correction.is_zero_approx() or correction.length() > CLEARANCE * 2.0:
+			break
+		point += correction + correction.normalized() * SKIN
+	return _nearest_floor(space, origin)
+
+func _nearest_floor(space: PhysicsDirectSpaceState2D, origin: Vector2) -> Vector2:
+	for radius in range(4, 97, 4):
+		for i in 16:
+			var point := origin + Vector2.from_angle(i * TAU / 16.0) * radius
+			_query.transform = Transform2D(0.0, point)
+			if not space.intersect_shape(_query, 1).is_empty():
+				continue
+			var ray := PhysicsRayQueryParameters2D.create(origin, point, Item.Height.HIGH, [_owner_rid])
+			if space.intersect_ray(ray).is_empty():
+				return point
+	return origin
+
+# A deliberate placement has no flight. Prefer the free side of the actor.
+func _place_to_side() -> Vector2:
+	var origin := _clear_point(_start)
+	var space := get_world_2d().direct_space_state
+	var best := Vector2.ZERO
+	for turn in [0, 180, 45, -45, 135, -135, 90, -90]:
+		_query.transform = Transform2D(0.0, origin)
+		_query.motion = _direction.rotated(deg_to_rad(turn)) * 18.0
+		var safe := space.cast_motion(_query)[0]
+		var travel := _query.motion * safe
+		if travel.length_squared() > best.length_squared():
+			best = travel
+		if safe >= 1.0:
+			break
+	return origin + best
+
+# Return the new position and the remaining flight target. Saving those two
+# points keeps a reflected flight resumable without storing a separate path.
+func _trace(target: Vector2, fraction: float) -> PackedVector2Array:
+	var space := get_world_2d().direct_space_state
+	var point := global_position
+	for hit in 4:
+		var motion := (target - point) * fraction
+		if motion.is_zero_approx():
+			break
+		_query.transform = Transform2D(0.0, point)
+		_query.motion = motion
+		var sweep := space.cast_motion(_query)
+		if sweep[0] >= 1.0:
+			point += motion
+			break
+		var direction := motion.normalized()
+		_query.motion = Vector2.ZERO
+		_query.transform = Transform2D(0.0, point + motion * sweep[1] + direction * SKIN)
+		var contact := space.get_rest_info(_query)
+		var normal: Vector2 = contact.get("normal", -direction)
+		var used := fraction * sweep[0]
+		# Stop just short of contact so a separating step cannot hit the same face again.
+		point += direction * maxf(0.0, motion.length() * sweep[0] - SKIN)
+		target = point + (target - point).bounce(normal) * REBOUND
+		fraction = (fraction - used) / (1.0 - used)
+	return PackedVector2Array([point, target])
+
+func _physics_process(delta: float) -> void:
+	var clear := _clear_point(global_position)
+	if _landing == Vector2.INF:
+		_start = clear
+		_landing = clear + _direction * (_scatter_distance(_direction) if _scatter else TOSS_DISTANCE)
+		if _scatter:
+			_fall_height = maxi(0, _height_rank(item.height) - _height_rank(_support_height.call(_landing)))
+	else:
+		_landing += clear - global_position
+	global_position = clear
+	var remaining := DURATION - _elapsed
+	_elapsed = minf(_elapsed + delta, DURATION)
+	var fraction := 1.0 - ((DURATION - _elapsed) / remaining) ** 2
+	var step := _trace(_landing, fraction)
+	global_position = step[0]
+	_landing = step[1]
+	var remainder := _elapsed
+	_lift = 0.0
+	var beats := [0.42, DURATION - 0.42] if _scatter else BOUNCE_TIMES
+	for i in beats.size():
+		var duration: float = beats[i]
+		if remainder < duration:
+			var t := remainder / duration
+			var height: float = (8.5 + 2.0 * _fall_height) * (1.0 if i == 0 else 0.46) if _scatter else BOUNCE_HEIGHTS[i]
+			_lift = height * 4.0 * t * (1.0 - t)
+			break
+		remainder -= duration
+	if _elapsed >= DURATION:
+		_settle()
+	else:
+		queue_redraw()
+
+func _settle() -> void:
+	_query = null
+	settled = true
+	_lift = 0.0
+	item.height = _support_height.call(global_position)
+	set_physics_process(false)
+	queue_redraw()
+	landed.emit()
+
+func on_support_surface() -> bool:
+	return settled
+
+func contains_pointer(point: Vector2) -> bool:
+	return global_position.distance_squared_to(point) <= 8.0 * 8.0
+
+func _within_reach(actor: Actor) -> bool:
+	if not settled or global_position.distance_squared_to(actor.global_position) > REACH * REACH:
+		return false
+	var ray := PhysicsRayQueryParameters2D.create(actor.global_position, global_position, actor.collision_mask, [actor.get_rid()])
+	return get_world_2d().direct_space_state.intersect_ray(ray).is_empty()
+
+func _after_take() -> void:
+	hide()
+	queue_free()
+
+func _draw() -> void:
+	if item:
+		var lift_ratio := clampf(_lift/12.0,0.0,1.0)
+		draw_set_transform(Vector2(0.4+_lift*0.12,1.2), 0.0, Vector2(1,0.42))
+		draw_circle(Vector2.ZERO, 4.3+lift_ratio*1.4, Color(.10,.13,.15,.30-lift_ratio*.16),true,-1,true)
+		draw_circle(Vector2.ZERO, 2.8-lift_ratio, Color(.10,.13,.15,.22-lift_ratio*.12),true,-1,true)
+		draw_set_transform(Vector2(0,-_lift), -_lift * 0.055)
+		item.icon.draw_rect(get_canvas_item(), Rect2(-CLEARANCE, -CLEARANCE, CLEARANCE * 2, CLEARANCE * 2), false)

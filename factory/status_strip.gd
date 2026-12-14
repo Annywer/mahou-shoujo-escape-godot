@@ -1,0 +1,311 @@
+extends Control
+
+const Catalog := preload("res://player/status_effect.gd")
+const Id := Catalog.Id
+const Atlas := preload("res://factory/art/commands/status_atlas.png")
+const Buffs := preload("res://factory/art/commands/buff_symbols.svg")
+const CommandFace := preload("res://factory/command_face.gd")
+const Build := preload("res://player/talent_build.gd")
+const SpellBuffs := [Build.MUSCLE, Build.INVISIBLE, Build.CALM, Build.BLADE]
+static var first_trait := Catalog.NAMES.size()
+static var first_spell := first_trait + Build.TRAITS.size()
+const Style := preload("res://factory/interface_finish.gd")
+const SidebarIconSize := 54
+const SheetIconSize := 46
+const IconGap := 6
+var buttons: Array[Button] = []
+var icons := HFlowContainer.new()
+var caption := Label.new()
+var selected := -1
+var hovered := -1
+var named := -1
+var shown_count := -1
+var caption_width := 0
+var active_mask := -1
+var equipment_mask := 0
+var trait_mask := 0
+var environment_bonus := 0
+var sidebar := false
+var sheet
+var actor
+
+# Equipment and penalties keep their illustrated atlas. The new atlas starts
+# with environmental effects in Id order, followed by the six build traits.
+static func status_icon(index: int) -> AtlasTexture:
+	if index >= first_spell:
+		return CommandFace.spell_texture(SpellBuffs[index - first_spell])
+	var atlas := AtlasTexture.new()
+	if index == Id.MARK:
+		atlas.atlas = preload("res://factory/art/commands/trap_mark.svg")
+		atlas.region = Rect2(Vector2.ZERO, atlas.atlas.get_size())
+		return atlas
+	if index == Id.THIN_HOOK:
+		atlas.atlas = preload("res://factory/art/commands/thin_hook_buff.svg")
+		atlas.region = Rect2(Vector2.ZERO, atlas.atlas.get_size())
+		return atlas
+	var buff := index >= Id.CORNER
+	atlas.atlas = Buffs if buff else Atlas
+	var columns := 5 if buff else 7
+	var cell := index - Id.CORNER if buff else index
+	if index >= first_trait: cell -= first_trait - Id.THIN_HOOK
+	var tile := atlas.atlas.get_width() / float(columns)
+	atlas.region = Rect2((cell % columns) * tile, floorf(cell / float(columns)) * tile, tile, tile)
+	atlas.filter_clip = true
+	return atlas
+
+func setup(inspector: Control) -> void:
+	sheet = inspector
+	actor = sheet.actor
+	# Base points stay fixed for the run. Sample contacts before the sidebar reads them.
+	process_priority = -1
+	for i in 3:
+		for tier in 2:
+			if actor.build.points[i] >= 5 * (tier + 1):
+				trait_mask |= 1 << (first_trait + i * 2 + tier)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(icons)
+	icons.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	icons.minimum_size_changed.connect(update_minimum_size)
+	resized.connect(_fit_icons)
+	var overlay := Node2D.new()
+	add_child(overlay)
+	overlay.z_index = 2
+	caption.add_theme_color_override("font_color",Style.Paper)
+	caption.add_theme_font_size_override("font_size",15)
+	caption.add_theme_stylebox_override("normal",Style.box(Style.Inset,Style.Edge,8,5,4))
+	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(caption)
+	caption.hide()
+	icons.add_theme_constant_override("h_separation",IconGap)
+	icons.add_theme_constant_override("v_separation",IconGap)
+	icons.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var names: Array = Catalog.NAMES + Build.TRAITS
+	for spell in SpellBuffs:
+		names.append(spell.resource_name)
+	var illustration := StyleBoxEmpty.new()
+	var environment := Style.box(Color("#24334e"),Color("#48658a"),4,4,7)
+	var boon := Style.box(Color("#2d2b4c"),Color("#565580"),4,4,7)
+	var hover := Style.box(Color("#39435d"),Color("#91a8d9"),4,4,7)
+	var on := Style.box(Color("#444264"),Style.Highlight,4,4,7)
+	for i in names.size():
+		var b := Button.new()
+		b.custom_minimum_size = Vector2.ONE * SheetIconSize
+		b.toggle_mode = true
+		b.icon = status_icon(i)
+		b.expand_icon = true
+		b.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var base: StyleBox = illustration
+		if i >= Id.CORNER:
+			base = environment if i < first_trait else boon
+		b.add_theme_stylebox_override("normal",base)
+		b.add_theme_stylebox_override("hover",hover)
+		b.add_theme_stylebox_override("pressed",on)
+		b.add_theme_stylebox_override("hover_pressed",on)
+		b.accessibility_name = names[i]
+		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		b.pressed.connect(_choose.bind(i))
+		b.mouse_entered.connect(_hover.bind(i, true))
+		b.mouse_exited.connect(_hover.bind(i, false))
+		b.focus_entered.connect(_show_name)
+		b.focus_exited.connect(_show_name, CONNECT_DEFERRED)
+		icons.add_child(b)
+		buttons.append(b)
+	actor.body.equipment_changed.connect(_equipment_changed)
+	_equipment_changed()
+
+func set_sidebar(enabled: bool) -> void:
+	sidebar = enabled
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	visible = sidebar or active_mask > 0
+	update_minimum_size()
+	_fit_icons()
+
+func _get_minimum_size() -> Vector2:
+	if sidebar or not is_instance_valid(icons):
+		return Vector2.ZERO
+	return icons.get_combined_minimum_size()
+
+func _fit_icons() -> void:
+	var edge := SheetIconSize
+	var gap := IconGap
+	if sidebar:
+		var count := 0
+		for button in buttons:
+			if button.visible:
+				count += 1
+		if count == 0 or size.x < 1 or size.y < 1:
+			return
+		# Fit whole columns to the sidebar before choosing the largest usable square.
+		var width := floori(size.x)
+		var full_row := ceili(float(width + IconGap) / (SidebarIconSize + IconGap))
+		var used_columns := mini(count, full_row)
+		edge = 0
+		for columns in range(used_columns, count + 1):
+			var rows := ceili(float(count) / columns)
+			var w := (float(width) - (columns - 1) * IconGap) / columns
+			var h := (size.y - (rows - 1) * IconGap) / rows
+			var candidate := mini(SidebarIconSize, floori(minf(w, h)))
+			if candidate > edge:
+				edge = candidate
+				used_columns = columns
+		edge = maxi(1, edge)
+		if used_columns >= full_row and used_columns > 1:
+			gap = maxi(IconGap, floori(float(width - used_columns * edge) / (used_columns - 1)))
+	icons.add_theme_constant_override("h_separation", gap)
+	for button in buttons:
+		button.custom_minimum_size = Vector2.ONE * edge
+
+func _equipment_changed() -> void:
+	equipment_mask = 0
+	for id in actor.body.active_effects:
+		equipment_mask |= 1 << id
+	_refresh()
+
+func _process(_delta: float) -> void:
+	_refresh()
+	if caption.visible:
+		_place_name()
+
+func _refresh() -> void:
+	var mask := equipment_mask | trait_mask
+	if actor.exhausted: mask |= 1 << Id.EXHAUSTED
+	if actor.pleasure.penalty()>0: mask |= 1 << Id.AROUSAL
+	if actor.pleasure.lock_left>0: mask |= 1 << Id.CLIMAX
+	if actor.pleasure.after_left>0: mask |= 1 << Id.AFTERGLOW
+	var item = actor.body.binding_at(sheet.selected)
+	if item and item.oiled_slips>0: mask |= 1 << Id.OIL
+	if actor.is_inside_tree() and actor.has_back_support(): mask |= 1 << Id.BRACED
+	var screw: bool = actor.has_protruding_screw()
+	var corner: bool = actor.has_sharp_corner()
+	if screw: mask |= 1 << Id.SCREW
+	if corner: mask |= 1 << Id.CORNER
+	if actor.pleasure.mark_left>0: mask |= 1 << Id.MARK
+	if actor.has_thin_hook(): mask |= 1 << Id.THIN_HOOK
+	for i in SpellBuffs.size():
+		var spell = SpellBuffs[i]
+		if _spell_count(spell) > 0 or (spell == Build.MUSCLE and actor.muscle_active):
+			mask |= 1 << (first_spell + i)
+	if mask == active_mask:
+		if named >= first_spell or named in [Id.OIL, Id.THIN_HOOK, Id.MARK]:
+			_update_caption()
+		return
+	active_mask = mask
+	environment_bonus = actor.environment_strength(corner, screw)
+	for i in buttons.size():
+		buttons[i].visible = (mask & (1 << i)) != 0
+	if selected >= 0 and not buttons[selected].visible:
+		buttons[selected].set_pressed_no_signal(false)
+		selected = -1
+	if hovered >= 0 and not buttons[hovered].visible:
+		hovered = -1
+	visible = sidebar or mask != 0
+	_fit_icons()
+	_show_name()
+
+func _choose(i: int) -> void:
+	if selected >= 0 and selected != i:
+		buttons[selected].set_pressed_no_signal(false)
+	selected = i if buttons[i].button_pressed else -1
+	_show_name()
+
+func _hover(i: int, entered: bool) -> void:
+	if entered:
+		hovered = i
+	elif hovered == i:
+		hovered = -1
+	_show_name()
+
+func _show_name() -> void:
+	named = hovered
+	if named < 0:
+		named = buttons.find(get_viewport().gui_get_focus_owner() as Button)
+	if named < 0 or not buttons[named].visible:
+		named = selected
+	caption.visible = named >= 0
+	if caption.visible:
+		shown_count = -1
+		_update_caption()
+		_place_name()
+
+func _spell_count(spell: Resource) -> int:
+	if spell == Build.MUSCLE: return actor.muscle_uses
+	if spell == Build.INVISIBLE: return ceili(actor.invisible_left)
+	if spell == Build.CALM: return ceili(actor.pleasure.calm_left)
+	if spell == Build.BLADE: return actor.blade_uses
+	return 0
+
+func _hook_detail() -> String:
+	var parts := PackedStringArray()
+	for slot: StringName in sheet.names_by_point:
+		var item = actor.body.binding_at(slot)
+		if slot in actor.body.BAND_SITES: continue # These straps always use zero dexterity.
+		if not item and slot in [&"armbinder", &"footwear"]: continue
+		if actor.has_thin_hook(slot):
+			parts.append(sheet.names_by_point[slot])
+	return "操作灵巧 ×2\n" + "、".join(parts)
+
+func _update_caption() -> void:
+	var count := 0
+	if named >= first_spell:
+		count = _spell_count(SpellBuffs[named - first_spell])
+	elif named == Id.MARK:
+		count = ceili(actor.pleasure.mark_left)
+	elif named == Id.OIL:
+		var item = actor.body.binding_at(sheet.selected)
+		if not item:
+			return
+		count = item.oiled_slips
+	if named != Id.THIN_HOOK and count == shown_count:
+		return
+	shown_count = count
+	var detail := ""
+	if named >= first_spell:
+		var spell = SpellBuffs[named - first_spell]
+		if spell == Build.MUSCLE:
+			detail = "挣扎时力量、灵巧 +2" + ("，剩余 %d 次" % count if count > 0 else "，本次生效")
+		elif spell == Build.BLADE:
+			detail = "剩余切割 %d 次" % count
+		else:
+			detail = "剩余 %d 秒" % count
+	elif named >= first_trait:
+		detail = Build.DETAILS[named - first_trait]
+	elif named == Id.CORNER:
+		detail = "接触部位挣扎力量 +%d" % actor.CORNER_STRENGTH
+	elif named == Id.SCREW:
+		detail = "低处接触部位挣扎力量 +%d" % actor.SCREW_STRENGTH
+	elif named == Id.THIN_HOOK:
+		detail = _hook_detail()
+	elif named == Id.MARK:
+		detail = "快感获取 ×1.5　%02d:%02d" % [count/60,count%60]
+	elif named == Id.BRACED:
+		detail = "你靠着墙，可以借力起身，不会摔倒。"
+	elif named == Id.OIL:
+		detail = "滑脱伤害翻倍，剩余 %d 次" % count
+	var button := buttons[named]
+	var message: String = detail if named == Id.BRACED else button.accessibility_name + (" · " + detail if detail else "")
+	if caption.text != message:
+		button.accessibility_description = detail
+		caption.text = message
+		caption_width = 0
+
+func _place_name() -> void:
+	var icon := buttons[named].get_global_rect()
+	var bounds := get_global_rect()
+	var width := maxi(1, floori(bounds.size.x))
+	if width != caption_width:
+		caption_width = width
+		caption.autowrap_mode = TextServer.AUTOWRAP_OFF
+		caption.custom_minimum_size.x = 0
+		caption.reset_size()
+		if caption.size.x > width:
+			caption.custom_minimum_size.x = width
+			caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			caption.reset_size()
+	var x := clampf(icon.get_center().x - caption.size.x * 0.5, bounds.position.x, maxf(bounds.position.x, bounds.end.x - caption.size.x))
+	# Anchor outside the entire grid so the readout never hides adjacent effects.
+	var y := bounds.position.y - caption.size.y - 4
+	var below := icons.get_global_rect().end.y + IconGap
+	if below + caption.size.y <= bounds.end.y:
+		y = below
+	caption.global_position = Vector2(x, y).round()

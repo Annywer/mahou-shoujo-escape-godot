@@ -1,0 +1,67 @@
+[gd_resource type="SpriteFrames" format=3]
+
+[ext_resource type="Texture2D" path="res://factory/art/portrait_expressions.png" id="1"]
+
+[sub_resource type="AtlasTexture" id="eyes2"]
+atlas = ExtResource("1")
+region = Rect2(32, 32, 272, 223)
+margin = Rect2(213, 184, 390, 2187)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="eyes3"]
+atlas = ExtResource("1")
+region = Rect2(368, 32, 272, 221)
+margin = Rect2(212, 185, 390, 2189)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="eyes1"]
+atlas = ExtResource("1")
+region = Rect2(704, 32, 273, 218)
+margin = Rect2(211, 185, 389, 2192)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="eyes4"]
+atlas = ExtResource("1")
+region = Rect2(32, 319, 272, 218)
+margin = Rect2(213, 185, 390, 2192)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="eyes5"]
+atlas = ExtResource("1")
+region = Rect2(368, 319, 273, 218)
+margin = Rect2(212, 186, 389, 2192)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="mouth1"]
+atlas = ExtResource("1")
+region = Rect2(1041, 32, 82, 60)
+margin = Rect2(292, 358, 580, 2350)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="mouth4"]
+atlas = ExtResource("1")
+region = Rect2(705, 319, 82, 60)
+margin = Rect2(292, 358, 580, 2350)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="mouth5"]
+atlas = ExtResource("1")
+region = Rect2(851, 319, 82, 60)
+margin = Rect2(292, 358, 580, 2350)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="mouth3"]
+atlas = ExtResource("1")
+region = Rect2(997, 319, 82, 58)
+margin = Rect2(292, 358, 580, 2352)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="mouth2"]
+atlas = ExtResource("1")
+region = Rect2(1143, 319, 82, 51)
+margin = Rect2(292, 358, 580, 2359)
+filter_clip = true
+
+[resource]
+animations = [{"name": &"eyes", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("eyes1")}, {"duration": 1.0, "texture": SubResource("eyes2")}, {"duration": 1.0, "texture": SubResource("eyes3")}, {"duration": 1.0, "texture": SubResource("eyes4")}, {"duration": 1.0, "texture": SubResource("eyes5")}]},
+{"name": &"mouth", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("mouth1")}, {"duration": 1.0, "texture": SubResource("mouth2")}, {"duration": 1.0, "texture": SubResource("mouth3")}, {"duration": 1.0, "texture": SubResource("mouth4")}, {"duration": 1.0, "texture": SubResource("mouth5")}]}]

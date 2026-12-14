@@ -1,0 +1,21 @@
+{
+  "员工休息室": {"id": "lounge", "material": "planks", "base": "#89745f", "trim": "#b9a080", "period": 76},
+  "档案室": {"id": "archives", "material": "weave", "base": "#555b70", "trim": "#9b9cac", "period": 58},
+  "清洁杂物间": {"id": "janitor", "material": "ceramic", "base": "#7b9994", "trim": "#b5cbc0", "period": 72},
+  "旧工具间": {"id": "toolroom", "material": "slab", "base": "#696253", "trim": "#ae986d", "period": 102},
+  "旧件间": {"id": "salvage", "material": "brick", "base": "#745c51", "trim": "#aa8871", "period": 84},
+  "包装杂物间": {"id": "packing", "material": "lino", "base": "#928568", "trim": "#c1ae85", "period": 74},
+  "零件库": {"id": "parts", "material": "block", "base": "#6b745c", "trim": "#a6ad87", "period": 83},
+  "退件库": {"id": "returns", "material": "slab", "base": "#726366", "trim": "#aa8887", "period": 96},
+  "暂存间": {"id": "staging", "material": "rubber", "base": "#59675d", "trim": "#9dab95", "period": 69},
+  "机体装配间": {"id": "assembly", "material": "steel", "base": "#506c77", "trim": "#91acb1", "period": 88},
+  "机体测试间": {"id": "motor-test", "material": "rubber", "base": "#4f616e", "trim": "#82a2b5", "period": 70},
+  "束具加工间": {"id": "fabrication", "material": "lino", "base": "#785d61", "trim": "#b9988a", "period": 84},
+  "试制间": {"id": "prototype", "material": "terrazzo", "base": "#697f7b", "trim": "#acd0bc", "period": 86},
+  "整机测试间": {"id": "rig-test", "material": "block", "base": "#514f61", "trim": "#9796b2", "period": 102},
+  "发货间": {"id": "dispatch", "material": "slab", "base": "#796d4e", "trim": "#c1a463", "period": 105},
+  "环廊": {"id": "hallway", "material": "deck", "base": "#495d62", "trim": "#899b97", "period": 93},
+  "东侧出口": {"id": "exit", "material": "tread", "base": "#4b675c", "trim": "#a9b883", "period": 72},
+  "牢房": {"id": "cell", "material": "slab", "base": "#5e6063", "trim": "#898e94", "period": 88},
+  "储物室": {"id": "stores", "material": "block", "base": "#6c715e", "trim": "#a3a98a", "period": 84}
+}

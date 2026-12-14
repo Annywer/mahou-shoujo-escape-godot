@@ -1,0 +1,10 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://player/spell.gd" id="1"]
+
+[resource]
+resource_name = "魔法弹"
+script = ExtResource("1")
+conditions = 3
+mana_cost = 3
+effect = 2

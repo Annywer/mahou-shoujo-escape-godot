@@ -1,0 +1,42 @@
+extends Node
+
+signal changed
+var using_gamepad := false
+var using_touch := OS.has_feature("mobile")
+
+# Keep menu confirmation local to the focused control; A also moves items in the field.
+static func bind_menu_accept(button: BaseButton) -> void:
+	var confirm := InputEventJoypadButton.new()
+	confirm.button_index = JOY_BUTTON_A
+	var shortcut := Shortcut.new()
+	shortcut.events = [confirm]
+	button.shortcut = shortcut
+	button.shortcut_context = button
+	button.shortcut_in_tooltip = false
+
+func interaction_hint(action: String, hold := false, alternate := false) -> String:
+	if using_touch:
+		return "长按　" + action if hold else action
+	var key := ("B" if using_gamepad else "F") if alternate else ("X" if using_gamepad else "E")
+	return ("长按 " if hold else "") + key + "　" + action
+
+func _input(event: InputEvent) -> void:
+	var pad := using_gamepad
+	var touch := using_touch
+	if event is InputEventScreenTouch or (event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION):
+		touch = true
+		pad = false
+	elif event is InputEventJoypadButton and event.pressed:
+		pad = true
+	elif event is InputEventJoypadMotion and absf(event.axis_value) > 0.25:
+		pad = true
+	elif event is InputEventKey and event.pressed or event is InputEventMouseButton and event.pressed:
+		pad = false
+	elif event is InputEventMouseMotion and not event.relative.is_zero_approx():
+		pad = false
+	if pad or (event is InputEventMouseButton and event.device != InputEvent.DEVICE_ID_EMULATION) or event is InputEventKey:
+		touch = false
+	if pad != using_gamepad or touch != using_touch:
+		using_touch = touch
+		using_gamepad = pad
+		changed.emit()

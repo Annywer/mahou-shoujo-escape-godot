@@ -1,0 +1,296 @@
+[gd_scene load_steps=36 format=3]
+
+[ext_resource type="Script" path="res://factory/floor.gd" id="1"]
+[ext_resource type="PackedScene" path="res://player/player.tscn" id="2"]
+[ext_resource type="Script" path="res://factory/equipment.gd" id="3"]
+[ext_resource type="Script" path="res://factory/hud.gd" id="4"]
+[ext_resource type="Script" path="res://factory/factory.gd" id="5"]
+[ext_resource type="Script" path="res://factory/body_inspector.gd" id="6"]
+[ext_resource type="Script" path="res://factory/posture_controls.gd" id="7"]
+[ext_resource type="Script" path="res://factory/door.gd" id="8"]
+[ext_resource type="Script" path="res://factory/locker.gd" id="9"]
+[ext_resource type="Script" path="res://factory/input_device.gd" id="10"]
+[ext_resource type="Resource" path="res://items/sharp_knife.tres" id="11"]
+[ext_resource type="Script" path="res://factory/shelf_pickup.gd" id="12"]
+[ext_resource type="Script" path="res://factory/inventory_bar.gd" id="13"]
+[ext_resource type="Script" path="res://factory/perception.gd" id="14"]
+[ext_resource type="Script" path="res://factory/magic_hud.gd" id="15"]
+[ext_resource type="Script" path="res://factory/hinged_door.gd" id="16"]
+[ext_resource type="Script" path="res://factory/bed.gd" id="17"]
+[ext_resource type="Script" path="res://factory/wall_crevice.gd" id="18"]
+[ext_resource type="Script" path="res://factory/ground_pickup.gd" id="19"]
+[ext_resource type="Resource" path="res://items/rusty_saw.tres" id="20"]
+[ext_resource type="Resource" path="res://items/squeeze_oil.tres" id="21"]
+[ext_resource type="Resource" path="res://items/restraint_key.tres" id="26"]
+[ext_resource type="Resource" path="res://items/slender_wire.tres" id="27"]
+[ext_resource type="Resource" path="res://items/cell_door_key.tres" id="28"]
+[ext_resource type="Script" path="res://factory/struggle_trial.gd" id="22"]
+
+[ext_resource type="Script" path="res://factory/fall_hud.gd" id="23"]
+
+[ext_resource type="Script" path="res://factory/sight.gd" id="24"]
+
+[ext_resource type="Script" path="res://factory/room_sight.gd" id="25"]
+
+[ext_resource type="Script" path="res://factory/access_door.gd" id="29"]
+[ext_resource type="Script" path="res://factory/card_reader.gd" id="30"]
+[ext_resource type="Resource" path="res://items/exit_keycard.tres" id="31"]
+
+[ext_resource type="Script" path="res://factory/patrol.gd" id="32"]
+[ext_resource type="Script" path="res://factory/technique_bar.gd" id="33"]
+[ext_resource type="Script" path="res://factory/patrol_encounter.gd" id="34"]
+
+[ext_resource type="Script" path="res://factory/mana_spring.gd" id="35"]
+
+[node name="Factory" type="Node2D"]
+script = ExtResource("5")
+
+[node name="Floor" type="StaticBody2D" parent="."]
+collision_layer = 7
+script = ExtResource("1")
+
+[node name="Doors" type="Node2D" parent="."]
+
+[node name="CellOne" type="StaticBody2D" parent="Doors"]
+collision_layer = 7
+position = Vector2(240, 288)
+script = ExtResource("8")
+starts_locked = true
+lock_kind = &"cell_door"
+handle_side = -1
+double_sided_handle = true
+body_push_enabled = false
+
+[node name="Storage" type="StaticBody2D" parent="Doors"]
+collision_layer = 7
+position = Vector2(504, 288)
+script = ExtResource("16")
+round_knob = true
+double_sided_handle = true
+
+[node name="Exit" type="StaticBody2D" parent="Doors"]
+collision_layer = 7
+position = Vector2(624, 336)
+rotation = 1.5707963
+script = ExtResource("29")
+has_handle = false
+body_push_enabled = false
+
+[node name="HallReader" type="Node2D" parent="Doors/Exit"]
+position = Vector2(-28, 8)
+script = ExtResource("30")
+
+[node name="LandingReader" type="Node2D" parent="Doors/Exit"]
+position = Vector2(-28, -8)
+rotation = 3.1415927
+script = ExtResource("30")
+
+[node name="Equipment" type="Node2D" parent="."]
+
+[node name="CellOneLocker" type="StaticBody2D" parent="Equipment"]
+collision_layer = 7
+position = Vector2(282, 165)
+script = ExtResource("9")
+initial_item = ExtResource("11")
+
+[node name="Shelf" type="Node2D" parent="Equipment/CellOneLocker"]
+position = Vector2(0, 3)
+visible = false
+script = ExtResource("12")
+
+[node name="CellOneBed" type="StaticBody2D" parent="Equipment"]
+position = Vector2(201.0, 212.0)
+collision_layer = 0
+collision_mask = 0
+script = ExtResource("17")
+kind = 6
+footprint = Vector2(78, 34)
+
+[node name="StorageRack" type="StaticBody2D" parent="Equipment"]
+collision_layer = 7
+position = Vector2(548, 171)
+script = ExtResource("3")
+kind = 4
+footprint = Vector2(112, 25)
+
+[node name="StorageCrate" type="StaticBody2D" parent="Equipment"]
+collision_layer = 3
+position = Vector2(418, 245)
+script = ExtResource("3")
+kind = 0
+footprint = Vector2(40, 34)
+
+[node name="WallCrevice" type="Node2D" parent="Equipment"]
+script = ExtResource("18")
+
+[node name="ManaSprings" type="Node2D" parent="."]
+
+[node name="CellWisp" type="Node2D" parent="ManaSprings"]
+position = Vector2(240, 242)
+script = ExtResource("35")
+
+[node name="HallWisp" type="Node2D" parent="ManaSprings"]
+position = Vector2(375, 349)
+script = ExtResource("35")
+grade = 1
+
+[node name="StorageWisp" type="Node2D" parent="ManaSprings"]
+position = Vector2(570, 246)
+script = ExtResource("35")
+grade = 2
+
+[node name="Patrols" type="Node2D" parent="."]
+
+[node name="HallDrone" type="CharacterBody2D" parent="Patrols"]
+position = Vector2(240, 330)
+script = ExtResource("32")
+flight_height = 2
+
+[node name="StorageBox" type="CharacterBody2D" parent="Patrols"]
+position = Vector2(476, 228)
+script = ExtResource("32")
+kind = 1
+max_health = 36
+speed = 32.0
+view_degrees = 150.0
+view_distance = 80.0
+straight_length = 93.0
+turn_radius = 16.0
+
+[node name="GroundItems" type="Node2D" parent="."]
+
+[node name="StorageSaw" type="Node2D" parent="GroundItems"]
+position = Vector2(443, 257)
+script = ExtResource("19")
+initial_item = ExtResource("20")
+
+[node name="StorageOil" type="Node2D" parent="GroundItems"]
+position = Vector2(548, 194)
+script = ExtResource("19")
+initial_item = ExtResource("21")
+
+[node name="StoragePass" type="Node2D" parent="GroundItems"]
+position = Vector2(479, 205)
+script = ExtResource("19")
+initial_item = ExtResource("31")
+
+[node name="StorageKey" type="Node2D" parent="GroundItems"]
+position = Vector2(529, 211)
+script = ExtResource("19")
+initial_item = ExtResource("26")
+
+[node name="CellDoorKey" type="Node2D" parent="GroundItems"]
+position = Vector2(272, 193)
+script = ExtResource("19")
+initial_item = ExtResource("28")
+
+[node name="CellWire" type="Node2D" parent="GroundItems"]
+position = Vector2(211, 235)
+script = ExtResource("19")
+initial_item = ExtResource("27")
+
+[node name="RoomSight" type="Node2D" parent="."]
+z_index = 7
+script = ExtResource("25")
+
+[node name="Sight" type="Node2D" parent="."]
+z_index = 6
+script = ExtResource("24")
+
+[node name="Perception" type="Node2D" parent="."]
+z_index = 5
+script = ExtResource("14")
+
+[node name="Player" parent="." instance=ExtResource("2")]
+position = Vector2(207.0, 243.0)
+
+[node name="PatrolEncounter" type="Node2D" parent="."]
+script = ExtResource("34")
+
+[node name="Overlay" type="CanvasLayer" parent="."]
+
+[node name="Location" type="Control" parent="Overlay"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("4")
+
+[node name="PostureControls" type="PanelContainer" parent="Overlay/Location" node_paths=PackedStringArray("player")]
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 20.0
+offset_top = -58.0
+offset_right = 20.0
+offset_bottom = -20.0
+grow_vertical = 0
+script = ExtResource("7")
+player = NodePath("../../../Player")
+
+[node name="InventoryBar" type="VBoxContainer" parent="Overlay/Location"]
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -348.0
+offset_top = -130.0
+offset_right = -20.0
+offset_bottom = -61.0
+grow_horizontal = 0
+grow_vertical = 0
+mouse_filter = 2
+alignment = 2
+script = ExtResource("13")
+
+[node name="MagicHUD" type="Control" parent="Overlay/Location"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+script = ExtResource("15")
+
+[node name="TechniqueBar" type="HBoxContainer" parent="Overlay/Location"]
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 312.0
+offset_top = -98.0
+offset_right = 494.0
+offset_bottom = -64.0
+mouse_filter = 2
+script = ExtResource("33")
+
+[node name="BodyInspector" type="Control" parent="Overlay/Location" node_paths=PackedStringArray("body")]
+process_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("6")
+body = NodePath("../../../Player/BodyParts")
+
+[node name="StruggleTrial" type="Control" parent="Overlay/Location"]
+process_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("22")
+
+[node name="FallHUD" type="Control" parent="Overlay"]
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+script = ExtResource("23")
+
+[node name="InputDevice" type="Node" parent="."]
+process_mode = 3
+script = ExtResource("10")

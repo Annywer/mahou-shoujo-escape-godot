@@ -1,0 +1,16 @@
+[gd_resource type="Resource" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://items/item.gd" id="1"]
+[ext_resource type="Texture2D" path="res://items/restraint_key.png" id="2"]
+
+[ext_resource type="PackedScene" path="res://items/models/restraint_key.glb" id="3"]
+
+[resource]
+script = ExtResource("1")
+display_name = "普通拘束具钥匙"
+icon = ExtResource("2")
+inspect_model = ExtResource("3")
+inspection_note = "短柄黄铜钥匙，圆环和钥匙齿磨出了亮边。可开启一把普通拘束具锁。"
+maximum_uses = 1
+use_method = 5
+key_for = &"restraint"

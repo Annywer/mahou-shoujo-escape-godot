@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="480" height="192" viewBox="0 0 240 96" stroke-linejoin="round" stroke-linecap="round">
+  <defs>
+    <linearGradient id="ice" x2="0.25" y2="1">
+      <stop stop-color="#effaff"/><stop offset="1" stop-color="#79baef"/>
+    </linearGradient>
+    <linearGradient id="lilac" x2="0.1" y2="1">
+      <stop stop-color="#ebe4ff"/><stop offset="1" stop-color="#9c92e9"/>
+    </linearGradient>
+    <path id="gleam" d="M0-8 2-2 7 0 2 2 0 8-2 2-7 0-2-2Z" fill="#f5fbff"/>
+  </defs>
+  <!-- Environmental effects, in status order. -->
+  <g id="corner">
+    <path d="m4 15 22-9 17 11-17 14L4 23Z" fill="url(#ice)" stroke="#e1f6ff" stroke-width="2"/>
+    <path d="m4 15 22 8 17-6v8L26 38 4 29Z" fill="#506d9e" stroke="#b1d9ff" stroke-width="2"/>
+    <path d="m26 23 17-6v8L26 38Z" fill="#344876"/>
+    <path d="m4 15 22 8 17-6M26 23v15" fill="none" stroke="#e6f8ff" stroke-width="2.2"/>
+    <path d="m9 23 10 4" stroke="#829ed0" stroke-width="2"/>
+    <use xlink:href="#gleam" transform="translate(26 23) scale(1.38)" stroke="#6eb1e6" stroke-width="1"/>
+    <path d="m36 11 3-5m3 8 3-1" fill="none" stroke="#bbe9ff" stroke-width="2.6"/>
+  </g>
+  <g id="oil" transform="translate(48)">
+    <path d="M20 4C17 12 6 20 6 29a14 14 0 0 0 28 0c0-8-10-17-14-25Z" fill="#538bda" stroke="#c6edff" stroke-width="2.4"/>
+    <path d="M20 8C15 18 7 22 9 32q7-13 21-10Z" fill="#90daff"/>
+    <path d="M13 29q-1 6 5 8" stroke="#ecfaff" stroke-width="3.6" fill="none"/>
+    <path d="M38 6c-2 4-6 7-6 11a6 6 0 1 0 12 0c0-3-4-7-6-11Z" fill="url(#ice)" stroke="#cef4ff" stroke-width="1.7"/>
+    <use xlink:href="#gleam" transform="translate(26 25) scale(.68)"/>
+  </g>
+  <g id="brace" transform="translate(96)">
+    <path d="M4 4h7v37h10v3H4Z" fill="#6188c2"/>
+    <path d="M11 4v37h10" fill="none" stroke="#b5dcff" stroke-width="2.5"/>
+    <path d="m5 14 5-5m-5 16 5-5M5 36l5-5" stroke="#344b78" stroke-width="2.2"/>
+    <circle cx="19.5" cy="10" r="5.5" fill="url(#ice)"/>
+    <path d="M18 20l4 12 11-6 7 13" fill="none" stroke="#779bdb" stroke-width="6.2"/>
+    <path d="m18 19 4 12 8 1-5 10M18 20l9 3 6-7" fill="none" stroke="#d5efff" stroke-width="4.7"/>
+    <path d="m13.5 19 2 7" stroke="#7bceff" stroke-width="2"/>
+  </g>
+  <g id="screw" transform="translate(144)">
+    <g transform="rotate(38 23 23)">
+      <path d="M17 14h13l-1 21-6 9-5-9Z" fill="#5781bb" stroke="#b7dcff" stroke-width="2"/>
+      <path d="M19 17h4v20l-2-2Z" fill="#b7ddf5"/>
+      <path d="m16 24 15-5m-15 12 15-5m-14 12 13-5" stroke="#303f68" stroke-width="4.3"/>
+      <path d="m16 22.5 15-5m-15 12 15-5m-14 12 13-5" stroke="#e1f7ff" stroke-width="2.8"/>
+      <path d="M10 10q0-6 13.5-6T37 10v5q-1 4-13.5 4T10 15Z" fill="#759acc" stroke="#c9eaff" stroke-width="2.3"/>
+      <ellipse cx="23.5" cy="9.5" rx="13" ry="5" fill="url(#ice)"/>
+      <path d="m15 10 17-1" stroke="#344667" stroke-width="3.1"/>
+    </g>
+    <use xlink:href="#gleam" transform="translate(11 12) scale(.8)"/>
+  </g>
+  <!-- Strength: rise, break free. -->
+  <g id="rise" transform="translate(192)">
+    <path d="M5 41h36" stroke="#7778b8" stroke-width="3"/>
+    <path d="M32 28V7m-8 8 8-9 8 9" fill="none" stroke="#b4a6ff" stroke-width="5"/>
+    <path d="m27 30 5-5 5 5" fill="none" stroke="#7268ba" stroke-width="2.6"/>
+    <circle cx="15" cy="11" r="5.4" fill="url(#lilac)"/>
+    <path d="M14 20 9 26l-3 9m8-15 3 9-7 9M14 20l7 4 3-6" fill="none" stroke="#b7acf6" stroke-width="4.5"/>
+    <path d="m14 20 4 9 6-2 4 11h4" fill="none" stroke="#e4e5ff" stroke-width="5"/>
+  </g>
+  <g id="break" transform="translate(3 51) scale(.875)">
+    <path d="m15 22-5 1-5 6q-4 6 2 11t11-1l5-6-1-5m11-2 5-1 5-6q4-6-2-11t-11 1l-5 6 1 5" fill="none" stroke="#7466b5" stroke-width="7.7"/>
+    <path d="m15 21-5 1-5 6q-4 6 2 11t11-1l5-6-1-5m11-2 5-1 5-6q4-6-2-11t-11 1l-5 6 1 5" fill="none" stroke="url(#lilac)" stroke-width="4.3"/>
+    <path d="m14 33 5-6m10-6 5-6" stroke="#ecedff" stroke-width="4.6"/>
+    <path d="m16 4 3 9-6-2 4 7L6 9l7 1Zm16 40-3-9 6 2-4-7 11 9-7-1Z" fill="#c2dcff"/>
+    <use xlink:href="#gleam" transform="translate(24 24) scale(.64)"/>
+  </g>
+  <!-- Dexterity: deft fingers, sure footing. -->
+  <g id="deft" transform="translate(48 48)">
+    <path d="M6 28 20 18l6-1q6 1 3 5l-8 3 8 4 5-4q4-1 4 3l-5 8-14 3-7 5Z" fill="url(#ice)" stroke="#dbeeff" stroke-width="2.2"/>
+    <path d="m18 29 9 3q5 1 6-3M10 34l5 7" fill="none" stroke="#516ea9" stroke-width="2.6"/>
+    <path d="m10 28 22-16 5 1 5-6" stroke="#dcd4ff" stroke-width="3" fill="none"/>
+    <path d="M6 29 22 18" stroke="#ac92e7" stroke-width="6"/>
+    <path d="m16 26 5-4" stroke="#e9dfff" stroke-width="2.2"/>
+    <use xlink:href="#gleam" transform="translate(17 10) scale(.82)"/>
+    <path d="m32 5 1 3m7 11 3 2" fill="none" stroke="#88c4ff" stroke-width="2.4"/>
+  </g>
+  <g id="step" transform="translate(98 50) scale(.92)">
+    <path d="m14 6 16 3-3 12 7 7 8 3q3 4-2 6H19l-3-3-6 1-2-7Z" fill="url(#ice)" stroke="#dff6ff" stroke-width="2.2"/>
+    <path d="m10 29 6-9 6 8 9 4 11-1v4l-21 .5-5-3-6 1Z" fill="#7795d0"/>
+    <path d="M9 37h7l1-3 4 4h20m-12-16-6 3m10 1-5 3" fill="none" stroke="#424c80" stroke-width="2.7"/>
+    <path d="M7 42h35" stroke="#b2bfff" stroke-width="2.6"/>
+    <path d="M21 21Q9 26 3 12q7 3 15 1Zm-3 3Q9 31 4 21q7 2 14 0Z" fill="#dbd4ff" stroke="#736aba" stroke-width="1.3"/>
+  </g>
+  <!-- Magic: pocket space, master chant. -->
+  <g id="pocket" transform="translate(146 50) scale(.92)">
+    <path d="M11 16C1 7 35 0 38 12" stroke="#9170d5" stroke-width="2.4" fill="none"/>
+    <path d="M9 21q-1-8 6-8h14q6 0 7 6l3 17q-13 9-32 3Z" fill="#615596" stroke="#e0d9ff" stroke-width="2.3"/>
+    <path d="M16 16q0-10 6-10t6 9M6 30h5v8H6Zm29-2h6v8h-6Z" stroke="#ae9ceb" fill="none" stroke-width="3"/>
+    <path d="m8 18 27-3 2 10q-13 9-28 3Z" fill="url(#lilac)" stroke="#392e66" stroke-width="2"/>
+    <path d="m22 22 5 5-4 7-5-6Z" fill="#d4f5ff" stroke="#594786" stroke-width="2"/>
+    <path d="M4 34q-6-2 0-9m-1 9c11 10 47-1 41-13" fill="none" stroke="#b5ccff" stroke-width="2.4"/>
+    <use xlink:href="#gleam" transform="translate(38 11)" stroke="#8c80ed" stroke-width="1.2"/>
+  </g>
+  <g id="chant" transform="translate(192 48)">
+    <path d="M3 20q13-3 21 4 10-7 21-4l-3 19q-10-2-18 4-10-5-18-4Z" fill="#6957a8" stroke="#c3b2fa" stroke-width="2.3"/>
+    <path d="M7 16q11 0 17 7 6-7 17-7l-2 17q-10 0-15 6-5-6-15-6Z" fill="url(#lilac)"/>
+    <path d="M24 24v14m-12-15 7 3m-6 2 6 3m17-8-7 3m6 2-6 3" stroke="#604e9b" stroke-width="2.3"/>
+    <path d="M24 2l3 7 7 2-7 3-3 7-3-7-7-3 7-2Z" fill="#e6faff" stroke="#9ba8ff" stroke-width="1.6"/>
+    <path d="m9 6 3 4m27-4-3 4" fill="none" stroke="#9ccaff" stroke-width="2.4"/>
+  </g>
+</svg>

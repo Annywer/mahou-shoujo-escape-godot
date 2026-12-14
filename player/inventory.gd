@@ -1,0 +1,259 @@
+extends RefCounted
+
+const Item := preload("res://items/item.gd")
+enum Slot { MOUTH, LEFT_HAND, RIGHT_HAND, FEET }
+enum Part { MOUTH, HANDS, FEET }
+const PART_BY_SLOT := [Part.MOUTH, Part.HANDS, Part.HANDS, Part.FEET]
+const LABELS := ["口部", "左手", "右手", "足部"]
+const DEFAULT_SLOT := Slot.LEFT_HAND
+
+signal received(item: Item, slot: int)
+signal pocket_used
+signal changed
+signal feet_occupancy_changed
+var selected := DEFAULT_SLOT
+var feet_enabled := true
+var mouth_enabled := true
+var hand_capacity := 2
+var handle_slot := -1
+var _contents: Array[Item] = []
+var pockets: Array[Item] = [null, null]
+var can_access_pocket: Callable
+
+func drag_item(slot: int) -> Item:
+	return pockets[slot - Slot.size()] if slot >= Slot.size() else item_at(slot)
+
+func move_pocket_item(source: int, destination: int, height_at: int) -> void:
+	var old_feet := feet_occupied()
+	var item := drag_item(source)
+	var target := drag_item(destination)
+	if target and not can_stack(target, item):
+		return
+	if source >= Slot.size():
+		pockets[source - Slot.size()] = null
+	else:
+		_contents[source] = null
+	if target:
+		_merge_documents(target, item)
+	elif destination >= Slot.size():
+		pockets[destination - Slot.size()] = item
+	else:
+		item.height = height_at
+		_contents[destination] = item
+	pocket_used.emit()
+	if old_feet != feet_occupied():
+		feet_occupancy_changed.emit()
+	changed.emit()
+
+func _init() -> void:
+	_contents.resize(Slot.size())
+
+func select(slot: Slot) -> void:
+	if slot != selected and slot_enabled(slot):
+		selected = slot
+		changed.emit()
+
+func slot_enabled(slot: Slot) -> bool:
+	match slot:
+		Slot.LEFT_HAND: return hand_capacity > 0
+		Slot.RIGHT_HAND: return hand_capacity == 2
+		Slot.FEET: return feet_enabled
+	return slot == Slot.MOUTH and mouth_enabled
+
+func slot_label(slot: Slot) -> String:
+	return "双手" if is_hand(slot) and hand_capacity < 2 else LABELS[slot]
+
+static func is_hand(slot: int) -> bool:
+	return slot == Slot.LEFT_HAND or slot == Slot.RIGHT_HAND
+
+func select_next() -> void:
+	for offset in range(1, Slot.size()):
+		var next := (selected + offset) % Slot.size() as Slot
+		if slot_enabled(next):
+			select(next)
+			return
+
+func set_limits(hands: int, feet: bool, mouth: bool) -> Array[Item]:
+	var dropped: Array[Item] = []
+	if hand_capacity == hands and feet_enabled == feet and mouth_enabled == mouth:
+		return dropped
+	var had_foot_item := feet_occupied()
+	hand_capacity = hands
+	feet_enabled = feet
+	mouth_enabled = mouth
+	if hands == 1:
+		# When hands merge, keep the gripping hand's item before the selected one.
+		var preferred := handle_slot if is_hand(handle_slot) else selected
+		if handle_slot == Slot.RIGHT_HAND:
+			handle_slot = Slot.LEFT_HAND
+		if _contents[Slot.RIGHT_HAND] and (not _contents[Slot.LEFT_HAND] or preferred == Slot.RIGHT_HAND):
+			var previous := _contents[Slot.LEFT_HAND]
+			_contents[Slot.LEFT_HAND] = _contents[Slot.RIGHT_HAND]
+			_contents[Slot.RIGHT_HAND] = previous
+		if selected == Slot.RIGHT_HAND:
+			selected = Slot.LEFT_HAND
+	for slot: Slot in Slot.values():
+		if _contents[slot] and not slot_enabled(slot):
+			dropped.append(_contents[slot])
+			_contents[slot] = null
+	if not slot_enabled(selected):
+		for slot in [Slot.LEFT_HAND, Slot.MOUTH, Slot.FEET]:
+			if slot_enabled(slot):
+				selected = slot
+				break
+	changed.emit()
+	if had_foot_item != feet_occupied():
+		feet_occupancy_changed.emit()
+	return dropped
+
+func feet_occupied() -> bool:
+	return _contents[Slot.FEET] != null
+
+func has_room(slot: Slot) -> bool:
+	return _accepts(slot, -1)
+
+func has_empty_slot() -> bool:
+	for slot in _contents.size():
+		if has_room(slot):
+			return true
+	return false
+
+func moves_to_side(slot: Slot) -> bool:
+	if is_hand(slot):
+		return not has_room(Slot.LEFT_HAND) and not has_room(Slot.RIGHT_HAND)
+	if slot == Slot.MOUTH:
+		return mouth_enabled and item_at(slot) != null
+	return slot == Slot.FEET and not feet_enabled
+
+func can_hold_handle(slot: int) -> bool:
+	return handle_slot < 0 and slot_enabled(slot) and (is_hand(slot) or item_at(slot) == null)
+
+func hold_handle(slot: int) -> bool:
+	if not can_hold_handle(slot):
+		return false
+	handle_slot = slot
+	changed.emit()
+	return true
+
+func release_handle() -> void:
+	handle_slot = -1
+	changed.emit()
+
+func use_held(slot: int) -> void:
+	var item := drag_item(slot)
+	item.use_once()
+	if item.remaining_uses <= 0 and slot >= Slot.size():
+		pockets[slot - Slot.size()] = null
+		changed.emit()
+	elif item.remaining_uses <= 0:
+		remove_at(slot)
+	elif not item.reusable:
+		changed.emit()
+
+func confiscate(include_pockets := true) -> int:
+	var count := 0
+	var had_feet := feet_occupied()
+	for item in (_contents + pockets if include_pockets else _contents):
+		if item:
+			count += item.quantity
+	if count:
+		_contents.fill(null)
+		if include_pockets:
+			pockets.fill(null)
+		if had_feet:
+			feet_occupancy_changed.emit()
+		changed.emit()
+	return count
+
+func remove_at(slot: Slot) -> Item:
+	var item := item_at(slot)
+	if item:
+		_contents[slot] = null
+		if slot == Slot.FEET:
+			feet_occupancy_changed.emit()
+		changed.emit()
+	return item
+
+func item_at(slot: Slot) -> Item:
+	return _contents[slot]
+
+func swap_held(source: Slot, destination: Slot, source_height: int, destination_height: int) -> void:
+	# Publish only after both contents, their heights and the active slot agree.
+	var had_foot_item := feet_occupied()
+	var moving := _contents[source]
+	var returning := _contents[destination]
+	if can_stack(returning, moving):
+		_merge_documents(returning, moving)
+		_contents[source] = null
+	else:
+		_contents[source] = returning
+		_contents[destination] = moving
+		moving.height = destination_height
+		if returning:
+			returning.height = source_height
+	selected = destination
+	if feet_occupied() != had_foot_item:
+		feet_occupancy_changed.emit()
+	changed.emit()
+
+static func can_stack(target: Item, item: Item) -> bool:
+	return target != null and item != null and target != item and item.document_id != &"" and target.document_id != &""
+
+func _merge_documents(stack: Item, incoming: Item) -> void:
+	# Custody and save/load need the identity of every original document.
+	stack.quantity += incoming.quantity
+	stack.merged_documents.append(incoming)
+	stack.merged_documents.append_array(incoming.merged_documents)
+	incoming.merged_documents.clear()
+	incoming.quantity = 1
+
+func stack_slot(item: Item, reserved_mana := 0) -> int:
+	if not item or not item.document_id:
+		return -1
+	if can_access_pocket.is_valid() and can_access_pocket.call(reserved_mana):
+		for i in pockets.size():
+			if can_stack(pockets[i], item):
+				return Slot.size() + i
+	for i in _contents.size():
+		if can_stack(_contents[i], item):
+			return i
+	return -1
+
+func _accepts(slot: Slot, stack: int) -> bool:
+	# A pocket is the destination, never the body part used to reach the item.
+	return slot_enabled(slot) and handle_slot != slot and (_contents[slot] == null or slot == stack or stack >= Slot.size())
+
+func can_receive(slot: Slot, item: Item, reserved_mana := 0) -> bool:
+	return _accepts(slot, stack_slot(item, reserved_mana))
+
+# A container or spell can supply a different contact height without changing the item.
+func receive(item: Item, slot: Slot, held_height: int, source_height := -1, reserved_mana := 0) -> bool:
+	if not item or _contents.has(item) or pockets.has(item):
+		return false
+	var existing := stack_slot(item, reserved_mana)
+	var height := item.height if source_height < 0 else source_height
+	if not _accepts(slot, existing) or (height & held_height) == 0:
+		return false
+	if existing >= 0:
+		_merge_documents(drag_item(existing), item)
+		if existing >= Slot.size():
+			pocket_used.emit()
+	else:
+		item.height = held_height
+		_contents[slot] = item
+		if slot == Slot.FEET:
+			feet_occupancy_changed.emit()
+	changed.emit()
+	received.emit(item, existing if existing >= 0 else slot)
+	return true
+
+func apply_posture(heights_by_part: Array) -> void:
+	var updated := false
+	for slot in _contents.size():
+		var item := _contents[slot]
+		var height: int = heights_by_part[PART_BY_SLOT[slot]]
+		if item and item.height != height:
+			item.height = height
+			updated = true
+	if updated:
+		changed.emit()

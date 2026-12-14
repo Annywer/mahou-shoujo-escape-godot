@@ -1,0 +1,45 @@
+[gd_resource type="SpriteFrames" format=3]
+
+[ext_resource type="Texture2D" path="res://factory/art/portrait_face.png" id="1"]
+
+[sub_resource type="AtlasTexture" id="Harness"]
+atlas = ExtResource("1")
+region = Rect2(32, 32, 239, 438)
+margin = Rect2(211, 0, 423, 1972)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="HarnessBlindfold"]
+atlas = ExtResource("1")
+region = Rect2(335, 32, 271, 141)
+margin = Rect2(211, 217, 391, 2269)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="Blindfold"]
+atlas = ExtResource("1")
+region = Rect2(670, 32, 284, 135)
+margin = Rect2(201, 223, 378, 2275)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="Gag"]
+atlas = ExtResource("1")
+region = Rect2(32, 534, 239, 109)
+margin = Rect2(211, 329, 423, 2301)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="Collar"]
+atlas = ExtResource("1")
+region = Rect2(1018, 32, 142, 90)
+margin = Rect2(245, 398, 520, 2320)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="CollarBlack"]
+atlas = ExtResource("1")
+region = Rect2(335, 534, 142, 90)
+margin = Rect2(245, 398, 520, 2320)
+filter_clip = true
+
+[resource]
+animations = [{"name": &"gag", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("Gag")}, {"duration": 1.0, "texture": SubResource("Harness")}]},
+{"name": &"blindfold", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("Blindfold")}, {"duration": 1.0, "texture": SubResource("HarnessBlindfold")}]},
+{"name": &"collar", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("Collar")}]},
+{"name": &"collar_black", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("CollarBlack")}]}]

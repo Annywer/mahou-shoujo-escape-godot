@@ -1,0 +1,215 @@
+[gd_scene format=3]
+
+[sub_resource type="StandardMaterial3D" id="Leather"]
+albedo_color = Color(0.48, 0.072, 0.12, 1)
+roughness = 0.48
+cull_mode = 2
+
+[sub_resource type="StandardMaterial3D" id="Lining"]
+albedo_color = Color(0.21, 0.047, 0.063, 1)
+roughness = 0.72
+cull_mode = 2
+
+[sub_resource type="StandardMaterial3D" id="Steel"]
+albedo_color = Color(0.75, 0.77, 0.79, 1)
+metallic = 0.87
+roughness = 0.28
+
+[sub_resource type="CylinderMesh" id="Cuff"]
+material = SubResource("Leather")
+top_radius = 0.36
+bottom_radius = 0.36
+height = 0.33
+cap_top = false
+cap_bottom = false
+rings = 0
+
+[sub_resource type="CylinderMesh" id="Inside"]
+material = SubResource("Lining")
+top_radius = 0.335
+bottom_radius = 0.335
+height = 0.327
+cap_top = false
+cap_bottom = false
+rings = 0
+
+[sub_resource type="TorusMesh" id="Piping"]
+material = SubResource("Leather")
+inner_radius = 0.334
+outer_radius = 0.361
+rings = 48
+ring_segments = 8
+
+[sub_resource type="TorusMesh" id="Link"]
+material = SubResource("Steel")
+inner_radius = 0.066
+outer_radius = 0.1
+rings = 28
+ring_segments = 10
+
+[sub_resource type="BoxMesh" id="Bar"]
+material = SubResource("Steel")
+size = Vector3(1, 1, 1)
+
+[sub_resource type="SphereMesh" id="Rivet"]
+material = SubResource("Steel")
+radius = 0.024
+height = 0.048
+radial_segments = 16
+rings = 8
+
+[node name="LeatherAnkleCuffs" type="Node3D"]
+
+[node name="Left" type="Node3D" parent="."]
+position = Vector3(-0.8, 0, 0)
+rotation = Vector3(0, -0.1, -0.08)
+
+[node name="Leather" type="MeshInstance3D" parent="Left"]
+mesh = SubResource("Cuff")
+
+[node name="Lining" type="MeshInstance3D" parent="Left"]
+mesh = SubResource("Inside")
+
+[node name="Top" type="MeshInstance3D" parent="Left"]
+mesh = SubResource("Piping")
+position = Vector3(0, 0.163, 0)
+
+[node name="Bottom" type="MeshInstance3D" parent="Left"]
+mesh = SubResource("Piping")
+position = Vector3(0, -0.163, 0)
+
+[node name="TopBar" type="MeshInstance3D" parent="Left"]
+mesh = SubResource("Bar")
+position = Vector3(0, 0.116, 0.357)
+scale = Vector3(0.185, 0.024, 0.032)
+
+[node name="BottomBar" type="MeshInstance3D" parent="Left"]
+mesh = SubResource("Bar")
+position = Vector3(0, -0.116, 0.357)
+scale = Vector3(0.185, 0.024, 0.032)
+
+[node name="SideA" type="MeshInstance3D" parent="Left"]
+mesh = SubResource("Bar")
+position = Vector3(-0.086, 0, 0.357)
+scale = Vector3(0.023, 0.23, 0.032)
+
+[node name="SideB" type="MeshInstance3D" parent="Left"]
+mesh = SubResource("Bar")
+position = Vector3(0.086, 0, 0.357)
+scale = Vector3(0.023, 0.23, 0.032)
+
+[node name="Pin" type="MeshInstance3D" parent="Left"]
+mesh = SubResource("Bar")
+position = Vector3(0.018, 0.009, 0.357)
+scale = Vector3(0.115, 0.015, 0.032)
+
+[node name="RivetA" type="MeshInstance3D" parent="Left"]
+mesh = SubResource("Rivet")
+position = Vector3(-0.195, 0, 0.304)
+
+[node name="RivetB" type="MeshInstance3D" parent="Left"]
+mesh = SubResource("Rivet")
+position = Vector3(0.195, 0, 0.304)
+
+[node name="Anchor" type="MeshInstance3D" parent="Left"]
+mesh = SubResource("Link")
+position = Vector3(0.367, -0.006, 0)
+rotation = Vector3(1.571, 0, 0)
+
+[node name="Right" type="Node3D" parent="."]
+position = Vector3(0.8, 0, 0)
+rotation = Vector3(0, 0.1, 0.08)
+
+[node name="Leather" type="MeshInstance3D" parent="Right"]
+mesh = SubResource("Cuff")
+
+[node name="Lining" type="MeshInstance3D" parent="Right"]
+mesh = SubResource("Inside")
+
+[node name="Top" type="MeshInstance3D" parent="Right"]
+mesh = SubResource("Piping")
+position = Vector3(0, 0.163, 0)
+
+[node name="Bottom" type="MeshInstance3D" parent="Right"]
+mesh = SubResource("Piping")
+position = Vector3(0, -0.163, 0)
+
+[node name="TopBar" type="MeshInstance3D" parent="Right"]
+mesh = SubResource("Bar")
+position = Vector3(0, 0.116, 0.357)
+scale = Vector3(0.185, 0.024, 0.032)
+
+[node name="BottomBar" type="MeshInstance3D" parent="Right"]
+mesh = SubResource("Bar")
+position = Vector3(0, -0.116, 0.357)
+scale = Vector3(0.185, 0.024, 0.032)
+
+[node name="SideA" type="MeshInstance3D" parent="Right"]
+mesh = SubResource("Bar")
+position = Vector3(-0.086, 0, 0.357)
+scale = Vector3(0.023, 0.23, 0.032)
+
+[node name="SideB" type="MeshInstance3D" parent="Right"]
+mesh = SubResource("Bar")
+position = Vector3(0.086, 0, 0.357)
+scale = Vector3(0.023, 0.23, 0.032)
+
+[node name="Pin" type="MeshInstance3D" parent="Right"]
+mesh = SubResource("Bar")
+position = Vector3(0.018, 0.009, 0.357)
+scale = Vector3(0.115, 0.015, 0.032)
+
+[node name="RivetA" type="MeshInstance3D" parent="Right"]
+mesh = SubResource("Rivet")
+position = Vector3(-0.195, 0, 0.304)
+
+[node name="RivetB" type="MeshInstance3D" parent="Right"]
+mesh = SubResource("Rivet")
+position = Vector3(0.195, 0, 0.304)
+
+[node name="Anchor" type="MeshInstance3D" parent="Right"]
+mesh = SubResource("Link")
+position = Vector3(-0.367, -0.006, 0)
+rotation = Vector3(1.571, 0, 0)
+
+[node name="Chain1" type="MeshInstance3D" parent="."]
+mesh = SubResource("Link")
+position = Vector3(-0.327, -0.060, 0)
+rotation = Vector3(1.37, 0, -0.264)
+scale = Vector3(1.17, 0.92, 0.66)
+
+[node name="Chain2" type="MeshInstance3D" parent="."]
+mesh = SubResource("Link")
+position = Vector3(-0.218, -0.116, 0)
+rotation = Vector3(0.12, 0, -0.176)
+scale = Vector3(1.17, 0.92, 0.66)
+
+[node name="Chain3" type="MeshInstance3D" parent="."]
+mesh = SubResource("Link")
+position = Vector3(-0.109, -0.149, 0)
+rotation = Vector3(1.37, 0, -0.088)
+scale = Vector3(1.17, 0.92, 0.66)
+
+[node name="Chain4" type="MeshInstance3D" parent="."]
+mesh = SubResource("Link")
+position = Vector3(0.000, -0.160, 0)
+rotation = Vector3(0.12, 0, 0.000)
+scale = Vector3(1.17, 0.92, 0.66)
+
+[node name="Chain5" type="MeshInstance3D" parent="."]
+mesh = SubResource("Link")
+position = Vector3(0.109, -0.149, 0)
+rotation = Vector3(1.37, 0, 0.088)
+scale = Vector3(1.17, 0.92, 0.66)
+
+[node name="Chain6" type="MeshInstance3D" parent="."]
+mesh = SubResource("Link")
+position = Vector3(0.218, -0.116, 0)
+rotation = Vector3(0.12, 0, 0.176)
+scale = Vector3(1.17, 0.92, 0.66)
+
+[node name="Chain7" type="MeshInstance3D" parent="."]
+mesh = SubResource("Link")
+position = Vector3(0.327, -0.060, 0)
+rotation = Vector3(1.37, 0, 0.264)
+scale = Vector3(1.17, 0.92, 0.66)

@@ -1,0 +1,11 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://factory/factory.tscn" id="base"]
+[ext_resource type="Script" uid="uid://bdnax2opdgky2" path="res://factory.gd" id="level"]
+[ext_resource type="Script" uid="uid://cjl4l8rko1uqv" path="res://search_floor.gd" id="floor"]
+
+[node name="Factory" instance=ExtResource("base")]
+script = ExtResource("level")
+
+[node name="Floor" parent="." index="0"]
+script = ExtResource("floor")

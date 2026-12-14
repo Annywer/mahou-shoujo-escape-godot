@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900">
+ <defs>
+  <linearGradient id="night" x1="0" x2="1" y1="0" y2=".25">
+   <stop stop-color="#10152c"/><stop offset=".47" stop-color="#1c1d3f"/><stop offset="1" stop-color="#4d477f"/>
+  </linearGradient>
+  <radialGradient id="aurora">
+   <stop stop-color="#c3b6ff"/><stop offset=".42" stop-color="#8974d0" stop-opacity=".87"/><stop offset="1" stop-color="#544b96" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="veil" x1="0" x2=".15" y1="0" y2="1">
+   <stop offset=".26" stop-color="#0d142d" stop-opacity="0"/><stop offset="1" stop-color="#0c1227" stop-opacity=".92"/>
+  </linearGradient>
+  <linearGradient id="ribbon" x1="0" x2="1" y1=".9" y2=".1">
+   <stop stop-color="#a29bff" stop-opacity="0"/><stop offset="1" stop-color="#b6cdff" stop-opacity=".19"/>
+  </linearGradient>
+ </defs>
+ <path fill="url(#night)" d="M0 0h1440v900H0z"/>
+ <ellipse fill="url(#aurora)" cx="1124" cy="338" rx="650" ry="684"/>
+ <ellipse fill="url(#aurora)" opacity=".16" cx="160" cy="303" rx="600" ry="430"/>
+ <path fill="url(#ribbon)" d="M193 900 836 0h67L260 900zM282 900 925 0h11L293 900zM722 900 1365 0h75v200L940 900z"/>
+ <path fill="url(#veil)" d="M0 0h1440v900H0z"/>
+ <g fill="none" stroke="#e4dcff">
+  <circle cx="1120" cy="354" r="422" opacity=".19"/>
+  <circle cx="1120" cy="354" r="416" opacity=".34"/>
+  <circle cx="1120" cy="354" r="362" opacity=".38"/>
+  <circle cx="1120" cy="354" r="339" opacity=".29"/>
+  <path d="m1120-8 181 49 132 132 49 181-49 181-132 132-181 49-181-49-132-132-49-181 49-181L939 41zM807 173h626L1120 716ZM807 535h626L1120-8Z" opacity=".17"/>
+  <path d="M-28 562 98 739l158-51 55 40m259-792L719 95l-36 73 95 36M12 208l156-44 74 40 128-82m911 758 67-97-20-84 131-76" opacity=".22"/>
+ </g>
+ <g fill="#d2d6ff" opacity=".64">
+  <circle cx="719" cy="95" r="3"/><circle cx="683" cy="168" r="2.5"/><circle cx="778" cy="204" r="4"/>
+  <circle cx="168" cy="164" r="3"/><circle cx="242" cy="204" r="2"/><circle cx="1348" cy="783" r="3"/>
+ </g>
+</svg>

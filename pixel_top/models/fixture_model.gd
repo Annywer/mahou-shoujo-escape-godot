@@ -1,0 +1,179 @@
+extends Node3D
+
+# Inspection props use +Z as the wall normal and +Y as up.
+enum Kind { GRILLE, DUCT, CRACK, HOOK, CART }
+@export var kind: Kind
+const DARK := "#233344"
+const STEEL := "#728993"
+const EDGE := "#c7d6d4"
+const PAINT := "#47656b"
+const BRASS := "#d99746"
+var finishes := {}
+
+func _ready() -> void:
+	match kind:
+		Kind.GRILLE, Kind.DUCT: _vent(kind == Kind.GRILLE)
+		Kind.CRACK: _crack()
+		Kind.HOOK: _hook()
+		Kind.CART: _cart()
+
+func _part(mesh: Mesh, at: Vector3, tint: String) -> MeshInstance3D:
+	if not finishes.has(tint):
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(tint)
+		mat.metallic = 0.58 if tint in [STEEL, EDGE] else 0.06
+		mat.roughness = 0.34 if mat.metallic > 0.1 else 0.81
+		finishes[tint] = mat
+
+	var piece := MeshInstance3D.new()
+	piece.mesh = mesh
+	piece.material_override = finishes[tint]
+	piece.position = at
+	add_child(piece)
+	return piece
+
+func _box(at: Vector3, extent: Vector3, tint: String) -> MeshInstance3D:
+	var box := BoxMesh.new()
+	box.size = extent
+	return _part(box, at, tint)
+
+func _rod(a: Vector3, b: Vector3, radius: float, tint: String, sides := 16) -> void:
+	var bar := CylinderMesh.new()
+	bar.top_radius = radius
+	bar.bottom_radius = radius
+	bar.height = a.distance_to(b)
+	bar.radial_segments = sides
+	bar.rings = 0
+	var part := _part(bar, (a+b)*0.5, tint)
+	part.quaternion = Quaternion(Vector3.UP, a.direction_to(b))
+
+func _screw(at: Vector3, fitted := true) -> void:
+	_rod(at, at + Vector3.BACK * .014, .058, DARK)
+	if fitted:
+		_rod(at + Vector3.BACK * .012, at + Vector3.BACK * .036, .046, EDGE, 8)
+		_box(at + Vector3.BACK * .037, Vector3(.064,.012,.004), DARK).rotation.z = .55
+
+func _frame(width: float, height: float, lip: float, depth: float, z: float, tint: String) -> void:
+	for side in [-1,1]:
+		_box(Vector3(0,side*(height-lip)*.5,z),Vector3(width,lip,depth),tint)
+		_box(Vector3(side*(width-lip)*.5,0,z),Vector3(lip,height-2*lip,depth),tint)
+
+func _vent(closed: bool) -> void:
+	_box(Vector3(0,0,-.59),Vector3(2.32,1.26,.04),"#0e1724")
+	_frame(2.32,1.26,.12,.68,-.23,"#384c57")
+	_frame(2.20,1.14,.1,.04,-.35,DARK)
+	_frame(2.20,1.14,.1,.04,-.13,STEEL)
+	_frame(2.54,1.48,.18,.12,.16,PAINT)
+	_frame(2.53,1.47,.035,.035,.23,STEEL)
+	_frame(2.19,1.13,.045,.05,.21,DARK)
+	for x in [-1.15,1.15]:
+		for y in [-.58,.58]:
+			_screw(Vector3(x,y,.22),closed)
+	for x in [-.22,0,.22]:
+		_box(Vector3(x,-.636,.223),Vector3(.121,.117,.009),BRASS).rotation.z = -.42
+	if closed:
+		for row in 5:
+			var y := .41 - row*.207
+			var slat := _box(Vector3(0,y,.19),Vector3(2.11,.026,.185),STEEL)
+			slat.rotation.x = .58
+			_box(Vector3(0,y-.048,.266),Vector3(2.11,.024,.023),EDGE)
+
+func _crack() -> void:
+	_box(Vector3(0,0,-.155),Vector3(2.36,1.80,.11),DARK)
+	# Two separate extrusions leave an actual recessed slot with a chipped edge.
+	var left := PackedVector2Array([Vector2(-1.16,.88),Vector2(.18,.88),Vector2(-.04,.52),Vector2(.08,.31),Vector2(-.32,-.04),Vector2(-.03,-.33),Vector2(-.23,-.88),Vector2(-1.16,-.88)])
+	var right := PackedVector2Array([Vector2(.22,.88),Vector2(.033,.53),Vector2(.202,.26),Vector2(-.047,-.041),Vector2(.075,-.34),Vector2(-.19,-.88),Vector2(1.16,-.88),Vector2(1.16,.88)])
+	for outline: PackedVector2Array in [left,right]:
+		var slab := SurfaceTool.new()
+		slab.begin(Mesh.PRIMITIVE_TRIANGLES)
+		slab.set_smooth_group(-1)
+		if Geometry2D.is_polygon_clockwise(outline):
+			outline.reverse()
+		var face := Geometry2D.triangulate_polygon(outline)
+		face.reverse()
+		for index in face:
+			var p := outline[index]
+			slab.add_vertex(Vector3(p.x,p.y,.18))
+		slab.generate_normals()
+		_part(slab.commit(),Vector3.ZERO,"#677c7a" if outline == left else "#617775")
+		slab.begin(Mesh.PRIMITIVE_TRIANGLES)
+		slab.set_smooth_group(-1)
+		for i in outline.size():
+			var a := outline[i-1]
+			var b := outline[i]
+			var start := Vector3(a.x,a.y,.18)
+			var end := Vector3(b.x,b.y,.18)
+			var depth := Vector3.FORWARD * .29
+			for p in [start,end,end+depth,start,end+depth,start+depth]:
+				slab.add_vertex(p)
+		slab.generate_normals()
+		_part(slab.commit(),Vector3.ZERO,"#35424c")
+	# Exposed aggregate along the break.
+	for p in [Vector2(-.22,.21),Vector2(.31,-.07),Vector2(-.34,-.25),Vector2(.13,-.55),Vector2(-.75,.35),Vector2(.61,.18)]:
+		_box(Vector3(p.x,p.y,.181),Vector3(.044,.022,.006),"#48605e").rotation.z = p.x*2
+	for x in [-1.015,1.015]:
+		for y in [-.73,.73]:
+			_screw(Vector3(x,y,.18))
+	for points in [[Vector2(-.19,.058),Vector2(-.43,.17),Vector2(-.52,.38),Vector2(-.82,.44)], [Vector2(.02,-.25),Vector2(.38,-.18),Vector2(.54,.07),Vector2(.79,.04)]]:
+		for i in 3:
+			var a: Vector2 = points[i]
+			var b: Vector2 = points[i+1]
+			_rod(Vector3(a.x,a.y,.181),Vector3(b.x,b.y,.181),.021-i*.006,"#37404a",6)
+
+func _hook() -> void:
+	_box(Vector3(0,0,-.31),Vector3(.54,1.46,.12),DARK)
+	_box(Vector3(0,0,-.225),Vector3(.48,1.40,.066),PAINT)
+	for y in [-.54,.54]:
+		_screw(Vector3(0,y,-.192))
+	_rod(Vector3(0,.24,-.20),Vector3(0,.24,-.08),.14,STEEL)
+	_rod(Vector3(0,.24,-.081),Vector3(0,.24,-.034),.112,BRASS)
+	var path := PackedVector3Array([Vector3(0,.24,-.04)])
+	for i in 10:
+		var t := i*PI/18
+		path.append(Vector3(0,.077+.163*cos(t),.163*sin(t)))
+	for i in 21:
+		var t := i*PI/20
+		path.append(Vector3(0,-.22-.30*sin(t),.463-.30*cos(t)))
+	path.append(Vector3(0,.09,.763))
+	for i in path.size()-1:
+		_rod(path[i],path[i+1],.058,EDGE)
+		var joint := SphereMesh.new()
+		joint.radius = .058
+		joint.height = .116
+		joint.radial_segments = 16
+		joint.rings = 7
+		_part(joint,path[i+1],EDGE)
+	_rod(Vector3(0,.015,.763),Vector3(0,.074,.763),.061,BRASS)
+
+func _cart() -> void:
+	_box(Vector3(0,-.48,0),Vector3(2.02,.14,1.74),PAINT)
+	_box(Vector3(0,-.39,0),Vector3(1.96,.06,1.68),"#759992")
+	for z in [-.66,.66]:
+		_rod(Vector3(.95,-.48,z),Vector3(.95,.50,z),.04,STEEL)
+		for x in [-.78,.78]:
+			_rod(Vector3(x-.075,-.621,z),Vector3(x+.075,-.621,z),.146,DARK)
+	_rod(Vector3(.95,.50,-.7),Vector3(.95,.50,.7),.05,DARK)
+	for z in [-.41,.41]:
+		_box(Vector3(.572,-.065,z),Vector3(.36,.59,.38),"#bed1bf")
+		_box(Vector3(.572,0,z),Vector3(.365,.23,.39),"#c65d38")
+		_rod(Vector3(.572,.20,z),Vector3(.572,.342,z),.10,BRASS)
+	var bucket := CylinderMesh.new()
+	bucket.top_radius = .592
+	bucket.bottom_radius = .48
+	bucket.height = .81
+	bucket.cap_top = false
+	bucket.radial_segments = 40
+	_part(bucket,Vector3(-.323,.045,0),"#718994")
+	finishes["#718994"].cull_mode = BaseMaterial3D.CULL_DISABLED
+	_rod(Vector3(-.323,.21,0),Vector3(-.323,.32,0),.575,"#265677",48)
+	var rim := TorusMesh.new()
+	rim.inner_radius = .55
+	rim.outer_radius = .64
+	_part(rim,Vector3(-.323,.45,0),EDGE)
+	for i in 12:
+		var a := TAU*i/12
+		var length := .22 if i%2 else .29
+		_rod(Vector3(-.32,.49,0),Vector3(-.32+length*cos(a),.331,length*sin(a)),.042,"#b8b69f" if i%2 else "#858a84")
+	_rod(Vector3(-.32,.435,0),Vector3(-.224,.546,-.066),.093,PAINT)
+	_rod(Vector3(-.32,.435,0),Vector3(.535,1.42,-.59),.049,BRASS)
+	_rod(Vector3(.37,1.23,-.475),Vector3(.535,1.42,-.59),.061,PAINT)

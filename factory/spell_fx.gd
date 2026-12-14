@@ -1,0 +1,148 @@
+extends Node2D
+
+const Actor := preload("res://player/player.gd")
+const Spell := Actor.Spell
+const Effect := Spell.Effect
+const Openable := preload("res://factory/openable.gd")
+const TINT := {
+	Effect.PERCEPTION: Color("#a6ebff"), Effect.UNLOCK: Color("#ffda8a"),
+	Effect.BOLT: Color("#c7a6ff"), Effect.MUSCLE: Color("#ffb68e"),
+	Effect.DECOY: Color("#a7c8ff"), Effect.INVISIBLE: Color("#9fdcff"),
+	Effect.CALM: Color("#8ce8f7"), Effect.BURST: Color("#bc95ff"),
+	Effect.BLADE: Color("#d9caff")
+}
+
+class Flash:
+	var origin: Vector2
+	var effect: int
+	var radius: float
+	var age := 0.0
+	var duration := 0.6
+
+var actor: Actor
+var fixture: Openable
+var flashes: Array[Flash] = []
+
+func bind(caster: Actor) -> void:
+	actor = caster
+	z_index = 4
+	actor.spell_cast.connect(_on_cast)
+	set_process(false)
+
+func _on_cast(spell: Spell, result: Spell.Result, _method: Spell.Method) -> void:
+	if result == Spell.Result.STARTED:
+		fixture = actor.casting_fixture() as Openable
+		set_process(true)
+		return
+	if result == Spell.Result.FAILED:
+		flash(-1, actor.global_position)
+	elif result == Spell.Result.SUCCESS and spell.effect not in [Effect.BOLT, Effect.BURST]:
+		var point := actor.global_position
+		if spell.effect == Effect.UNLOCK and is_instance_valid(fixture):
+			point = fixture.handle_toward(point)
+		flash(spell.effect, point)
+
+func flash(effect: int, point: Vector2, radius := 0.0) -> void:
+	var f := Flash.new()
+	f.origin = to_local(point)
+	f.effect = effect
+	f.radius = radius
+	if effect == Effect.BURST: f.duration = 0.48
+	if effect == -1: f.duration = 0.28
+	flashes.append(f)
+	set_process(true)
+	queue_redraw()
+
+func _process(delta: float) -> void:
+	for i in range(flashes.size() - 1, -1, -1):
+		var f := flashes[i]
+		f.age += delta
+		if f.age >= f.duration: flashes.remove_at(i)
+	queue_redraw()
+	if flashes.is_empty() and not actor.casting: set_process(false)
+
+func _draw() -> void:
+	if actor.casting:
+		draw_set_transform(to_local(actor.global_position))
+		_chant(actor.casting.effect, actor.cast_progress, actor.bolt_charge)
+	for f in flashes:
+		draw_set_transform(f.origin)
+		_release(f.effect, f.age / f.duration, f.radius)
+
+func _spark(at: Vector2, r: float, tint: Color) -> void:
+	var x := Vector2.RIGHT * r * 0.75
+	var y := Vector2.DOWN * r
+	draw_colored_polygon(PackedVector2Array([at-y, at+x*0.25, at+y, at-x*0.25]), tint)
+	draw_colored_polygon(PackedVector2Array([at-x, at-y*0.22, at+x, at+y*0.22]), tint)
+
+func _chant(effect: int, progress: float, charge: float) -> void:
+	var tint := Color(TINT[effect], 0.58 + 0.4 * progress)
+	var r := 12.0 - progress * 2.0
+	var spin := progress * PI + charge * TAU
+	for i in 3:
+		var a := spin + i * TAU / 3.0
+		draw_arc(Vector2.ZERO, r, a, a + 1.34, 20, Color("#24203c99"), 1.0, true)
+		draw_arc(Vector2.ZERO, r, a, a + 1.34, 20, tint, 0.48, true)
+		_spark(Vector2.from_angle(a + 1.58) * r, 1.0 + progress * 0.6, tint)
+
+func _release(effect: int, t: float, radius: float) -> void:
+	var out := 1.0 - pow(1.0 - t, 3.0)
+	var alpha := 1.0 - smoothstep(0.30, 1.0, t)
+	var tint := Color(TINT.get(effect, Color("#d6abc4")), alpha)
+	var core := Color(Color.WHITE, alpha)
+	match effect:
+		Effect.BURST:
+			var front := radius * (1.0 - pow(1.0 - minf(t * 2.3, 1.0), 3.0))
+			draw_circle(Vector2.ZERO, front, Color(tint, alpha * 0.10))
+			draw_arc(Vector2.ZERO, front, 0, TAU, 96, tint, 1.3, true)
+			_spark(Vector2.ZERO, 8.0 * (1.0 - t), Color(tint, alpha * 0.75))
+			_spark(Vector2.ZERO, 4.6 * (1.0 - t), core)
+			for i in 12:
+				var a := TAU * i / 12.0
+				var d := Vector2.from_angle(a)
+				var p := d * front * (0.92 if i % 2 == 0 else 0.65)
+				draw_line(p * (0.45 + out * 0.55), p, Color(tint, alpha * 0.85), 0.65, true)
+				draw_arc(Vector2.ZERO, front * 0.88, a + 0.07, a + 0.45, 10, tint, 0.55, true)
+				_spark(p, 2.6 * (1.0 - t), core)
+		Effect.PERCEPTION:
+			draw_arc(Vector2.ZERO, 8.0 + 39.0 * t, 0, TAU, 90, tint, 0.6, true)
+			var p := Vector2(0, -13.0 - out * 2.0)
+			for side in [-1, 1]:
+				draw_polyline(PackedVector2Array([p-Vector2(6,0),p+Vector2(-3,side*2.2),p+Vector2(0,side*3),p+Vector2(3,side*2.2),p+Vector2(6,0)]), tint, 0.7, true)
+			draw_circle(p, 1.6, core)
+		Effect.UNLOCK:
+			var p := Vector2(0, -7.0 - out * 5.0)
+			draw_arc(p + Vector2(0, -1.8 - 2.1 * out), 2.3, PI, TAU, 16, tint, 0.9, true)
+			draw_line(p + Vector2(-2.3, -4), p, tint, 0.9, true)
+			draw_rect(Rect2(p - Vector2(3.6, 1.5), Vector2(7.2, 5)), tint)
+			draw_circle(p + Vector2.DOWN, 0.95, Color("#432e61", alpha))
+			_spark(p + Vector2(5.0, -4.0), 2.0, core)
+		Effect.MUSCLE:
+			for i in 2:
+				var p := Vector2(0, -7.0 - 9.0 * out - i * 3.2)
+				draw_polyline(PackedVector2Array([p+Vector2(-4,2),p,p+Vector2(4,2)]),tint,1.35,true)
+		Effect.BLADE:
+			for i in 3:
+				var p := Vector2((i - 1) * 5, 2 - i * 2)
+				var d := Vector2(6, -11)
+				var tip := p + d * (2.0 * out - 1.0)
+				var edge := d.orthogonal().normalized() * 0.7
+				draw_colored_polygon(PackedVector2Array([p-d*(1.0-t),tip-edge,tip+edge]), tint)
+				_spark(tip, 1.6, core)
+		Effect.CALM:
+			for i in 6:
+				var a := TAU * i / 6 + out * 0.45
+				var p := Vector2.from_angle(a) * (7.0 + out * 5.0)
+				draw_arc(p, 3.5 * out, a - 1.95, a + 1.95, 24, tint, 0.6, true)
+				_spark(p, 1.5, core)
+		Effect.INVISIBLE, Effect.DECOY:
+			for i in 10:
+				var d := Vector2.from_angle(TAU * i / 10.0)
+				var p := d * (8 + out * 5) - Vector2.DOWN * (i % 3) * 3 * out
+				if effect == Effect.INVISIBLE:
+					draw_line(p, p + Vector2.DOWN * 5.0 * (1.0 - t), tint, 0.65, true)
+				_spark(p, (1.7 if i % 2 else 2.4) * (1.0 - t), tint)
+		_:
+			for i in 6:
+				var p := Vector2.from_angle(i * TAU / 6.0) * (11.0 - out * 4.0)
+				draw_line(p, p * 0.8, tint, 0.65, true)

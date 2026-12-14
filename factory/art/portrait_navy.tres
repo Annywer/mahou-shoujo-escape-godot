@@ -1,0 +1,57 @@
+[gd_resource type="SpriteFrames" format=3]
+
+[ext_resource type="Texture2D" path="res://factory/art/portrait_navy.png" id="1"]
+
+[sub_resource type="AtlasTexture" id="ArmsFullNavy"]
+atlas = ExtResource("1")
+region = Rect2(32, 32, 482, 579)
+margin = Rect2(89, 440, 180, 1831)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="ArmsLowNavy"]
+atlas = ExtResource("1")
+region = Rect2(578, 32, 480, 397)
+margin = Rect2(91, 543, 182, 2013)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="ArmsHighNavy"]
+atlas = ExtResource("1")
+region = Rect2(32, 675, 482, 397)
+margin = Rect2(89, 543, 180, 2013)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="BeltNavy"]
+atlas = ExtResource("1")
+region = Rect2(578, 675, 454, 264)
+margin = Rect2(102, 940, 208, 2146)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="BeltFullNavy"]
+atlas = ExtResource("1")
+region = Rect2(1122, 32, 74, 241)
+margin = Rect2(300, 968, 588, 2169)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="ChestFullNavy"]
+atlas = ExtResource("1")
+region = Rect2(32, 1136, 473, 164)
+margin = Rect2(111, 669, 189, 2246)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="ChestNavy"]
+atlas = ExtResource("1")
+region = Rect2(569, 1136, 484, 152)
+margin = Rect2(105, 677, 178, 2258)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="CollarNavy"]
+atlas = ExtResource("1")
+region = Rect2(1096, 675, 142, 90)
+margin = Rect2(245, 398, 520, 2320)
+filter_clip = true
+
+[resource]
+animations = [{"name": &"arms", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("ArmsLowNavy")}, {"duration": 1.0, "texture": SubResource("ArmsHighNavy")}, {"duration": 1.0, "texture": SubResource("ArmsFullNavy")}]},
+{"name": &"belt", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("BeltNavy")}, {"duration": 1.0, "texture": SubResource("BeltFullNavy")}]},
+{"name": &"chest", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("ChestNavy")}, {"duration": 1.0, "texture": SubResource("ChestFullNavy")}]},
+{"name": &"collar", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("CollarNavy")}]}]

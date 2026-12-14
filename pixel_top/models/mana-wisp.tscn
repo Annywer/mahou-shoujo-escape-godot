@@ -1,0 +1,161 @@
+[gd_scene format=3]
+
+[sub_resource type="StandardMaterial3D" id="Mist"]
+albedo_color = Color(0.247, 0.471, 0.776, 1)
+emission_enabled = true
+emission = Color(0.247, 0.471, 0.776, 1)
+emission_energy_multiplier = 0.35
+
+[sub_resource type="StandardMaterial3D" id="Sky"]
+albedo_color = Color(0.4, 0.725, 0.949, 1)
+emission_enabled = true
+emission = Color(0.4, 0.725, 0.949, 1)
+emission_energy_multiplier = 0.35
+
+[sub_resource type="StandardMaterial3D" id="Light"]
+albedo_color = Color(0.733, 0.961, 1.0, 1)
+emission_enabled = true
+emission = Color(0.733, 0.961, 1.0, 1)
+emission_energy_multiplier = 0.35
+
+[sub_resource type="SphereMesh" id="CoreMesh"]
+material = SubResource("Mist")
+radius = 0.27
+height = 0.62
+radial_segments = 8
+rings = 4
+
+[sub_resource type="CylinderMesh" id="FlameMesh"]
+material = SubResource("Sky")
+top_radius = 0.013
+bottom_radius = 0.19
+height = 0.42
+radial_segments = 8
+rings = 0
+
+[sub_resource type="CylinderMesh" id="WickMesh"]
+material = SubResource("Light")
+top_radius = 0.008
+bottom_radius = 0.11
+height = 0.31
+radial_segments = 8
+rings = 0
+
+[sub_resource type="TorusMesh" id="Halo0Mesh"]
+material = SubResource("Sky")
+inner_radius = 0.521
+outer_radius = 0.55
+rings = 20
+ring_segments = 4
+
+[sub_resource type="TorusMesh" id="Halo1Mesh"]
+material = SubResource("Sky")
+inner_radius = 0.371
+outer_radius = 0.4
+rings = 20
+ring_segments = 4
+
+[sub_resource type="CylinderMesh" id="Mote0TopMesh"]
+material = SubResource("Light")
+top_radius = 0
+bottom_radius = 0.053
+height = 0.11
+radial_segments = 4
+rings = 0
+
+[sub_resource type="CylinderMesh" id="Mote0BaseMesh"]
+material = SubResource("Light")
+top_radius = 0.053
+bottom_radius = 0
+height = 0.11
+radial_segments = 4
+rings = 0
+
+[sub_resource type="CylinderMesh" id="Mote1TopMesh"]
+material = SubResource("Light")
+top_radius = 0
+bottom_radius = 0.053
+height = 0.11
+radial_segments = 4
+rings = 0
+
+[sub_resource type="CylinderMesh" id="Mote1BaseMesh"]
+material = SubResource("Light")
+top_radius = 0.053
+bottom_radius = 0
+height = 0.11
+radial_segments = 4
+rings = 0
+
+[sub_resource type="CylinderMesh" id="Mote2TopMesh"]
+material = SubResource("Light")
+top_radius = 0
+bottom_radius = 0.053
+height = 0.11
+radial_segments = 4
+rings = 0
+
+[sub_resource type="CylinderMesh" id="Mote2BaseMesh"]
+material = SubResource("Light")
+top_radius = 0.053
+bottom_radius = 0
+height = 0.11
+radial_segments = 4
+rings = 0
+
+[node name="ManaWisp" type="Node3D"]
+
+[node name="Core" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, 0)
+rotation = Vector3(0, 0, 0)
+mesh = SubResource("CoreMesh")
+
+[node name="Flame" type="MeshInstance3D" parent="."]
+position = Vector3(-0.06, 0.35, 0.01)
+rotation = Vector3(0, 0, 0.29)
+mesh = SubResource("FlameMesh")
+
+[node name="Wick" type="MeshInstance3D" parent="."]
+position = Vector3(0.14, 0.21, 0.13)
+rotation = Vector3(0, 0, -0.29)
+mesh = SubResource("WickMesh")
+
+[node name="Halo0" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.2, 0)
+rotation = Vector3(0.21, 0, -0.18)
+mesh = SubResource("Halo0Mesh")
+
+[node name="Halo1" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.35, 0)
+rotation = Vector3(-0.22, 0, 0.1)
+mesh = SubResource("Halo1Mesh")
+
+[node name="Mote0Top" type="MeshInstance3D" parent="."]
+position = Vector3(-0.42, 0.295, 0.04)
+rotation = Vector3(0, 0, 0)
+mesh = SubResource("Mote0TopMesh")
+
+[node name="Mote0Base" type="MeshInstance3D" parent="."]
+position = Vector3(-0.42, 0.185, 0.04)
+rotation = Vector3(0, 0, 0)
+mesh = SubResource("Mote0BaseMesh")
+
+[node name="Mote1Top" type="MeshInstance3D" parent="."]
+position = Vector3(0.39, 0.435, -0.08)
+rotation = Vector3(0, 0, 0)
+mesh = SubResource("Mote1TopMesh")
+
+[node name="Mote1Base" type="MeshInstance3D" parent="."]
+position = Vector3(0.39, 0.325, -0.08)
+rotation = Vector3(0, 0, 0)
+mesh = SubResource("Mote1BaseMesh")
+
+[node name="Mote2Top" type="MeshInstance3D" parent="."]
+position = Vector3(0.23, -0.055, 0.36)
+rotation = Vector3(0, 0, 0)
+mesh = SubResource("Mote2TopMesh")
+
+[node name="Mote2Base" type="MeshInstance3D" parent="."]
+position = Vector3(0.23, -0.165, 0.36)
+rotation = Vector3(0, 0, 0)
+mesh = SubResource("Mote2BaseMesh")

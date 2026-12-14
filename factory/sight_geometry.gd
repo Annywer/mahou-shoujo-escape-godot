@@ -1,0 +1,103 @@
+extends RefCounted
+
+# Convex, positive-winding world-space polygons. Splitting into convex pieces keeps
+# holes (e.g. an old cast inside today's view) out of the renderer's triangulation.
+static func rectangle(r: Rect2) -> PackedVector2Array:
+	return PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])
+
+static func bounds(points: PackedVector2Array) -> Rect2:
+	var rect := Rect2(points[0], Vector2.ZERO)
+	for point: Vector2 in points:
+		rect = rect.expand(point)
+	return rect
+
+static func clip_edge(poly: PackedVector2Array, a: Vector2, b: Vector2) -> PackedVector2Array:
+	var result := PackedVector2Array()
+	if poly.is_empty():
+		return result
+	var edge := b - a
+	var prev := poly[-1]
+	var d := edge.cross(prev - a)
+	for curr: Vector2 in poly:
+		var e := edge.cross(curr - a)
+		if (e < 0.0) != (d < 0.0):
+			var cut := prev.lerp(curr, d / (d - e))
+			if result.is_empty() or result[-1].distance_squared_to(cut) > 0.00000001:
+				result.append(cut)
+		if e >= 0.0 and (result.is_empty() or result[-1].distance_squared_to(curr) > 0.00000001):
+			result.append(curr)
+		prev = curr
+		d = e
+	if result.size() > 1 and result[0].distance_squared_to(result[-1]) <= 0.00000001:
+		result.resize(result.size()-1)
+	if result.size() < 3:
+		return PackedVector2Array()
+	var twice_area := 0.0
+	for i in range(1, result.size()-1):
+		twice_area += (result[i]-result[0]).cross(result[i+1]-result[0])
+	return result if twice_area > 0.00002 else PackedVector2Array()
+
+static func _inside_edge(poly: PackedVector2Array, a: Vector2, b: Vector2) -> bool:
+	var edge := b - a
+	for point: Vector2 in poly:
+		if edge.cross(point - a) < 0.0:
+			return false
+	return true
+
+static func intersection(poly: PackedVector2Array, other: PackedVector2Array) -> PackedVector2Array:
+	return _intersect(poly, other, null)
+
+# Subtraction needs the incoming polygon only for edges that can cut it.
+# A repeated vertex has no outside half-plane.
+static func _intersect(poly: PackedVector2Array, other: PackedVector2Array, stages) -> PackedVector2Array:
+	# The first cut also removes duplicate vertices and rejects degenerate input.
+	for i in other.size():
+		if i > 0 and _inside_edge(poly, other[i-1], other[i]):
+			continue
+		if stages != null and other[i-1] != other[i]:
+			stages[i] = poly
+		poly = clip_edge(poly, other[i-1], other[i])
+		if poly.is_empty():
+			break
+	return poly
+
+static func subtract(pieces: Array[PackedVector2Array], cut: PackedVector2Array) -> Array[PackedVector2Array]:
+	var result: Array[PackedVector2Array] = []
+	var cut_bounds := bounds(cut)
+	var stages: Dictionary[int, PackedVector2Array] = {}
+	for piece in pieces:
+		stages.clear()
+		if not cut_bounds.intersects(bounds(piece), true) or _intersect(piece, cut, stages).is_empty():
+			result.append(piece)
+			continue
+		for i in stages:
+			var outside := clip_edge(stages[i], cut[i], cut[i-1])
+			if not outside.is_empty():
+				result.append(outside)
+	return result
+
+static func center(poly: PackedVector2Array) -> Vector2:
+	var total := Vector2.ZERO
+	for p in poly:
+		total += p
+	return total / poly.size()
+
+static func paint(canvas: CanvasItem, poly: PackedVector2Array, tint: Color) -> void:
+	# Convex clipping can leave nearly collinear corners at a jamb. Submit a fan
+	# directly, so very thin pieces do not depend on ear-clipping tolerances.
+	var indices := PackedInt32Array()
+	for i in range(1, poly.size()-1):
+		if (poly[i]-poly[0]).cross(poly[i+1]-poly[0]) > 0.000001:
+			indices.append_array(PackedInt32Array([0, i, i+1]))
+	if not indices.is_empty():
+		RenderingServer.canvas_item_add_triangle_array(canvas.get_canvas_item(), indices, poly, PackedColorArray([tint]))
+
+static func closest(poly: PackedVector2Array, to: Vector2) -> Vector2:
+	if Geometry2D.is_point_in_polygon(to, poly):
+		return to
+	var best := poly[0]
+	for i in poly.size():
+		var p := Geometry2D.get_closest_point_to_segment(to, poly[i-1], poly[i])
+		if p.distance_squared_to(to) < best.distance_squared_to(to):
+			best = p
+	return best

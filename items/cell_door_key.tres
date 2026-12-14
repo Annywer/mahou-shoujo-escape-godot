@@ -1,0 +1,16 @@
+[gd_resource type="Resource" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://items/item.gd" id="1"]
+[ext_resource type="Texture2D" path="res://items/cell_door_key.png" id="2"]
+
+[ext_resource type="PackedScene" path="res://items/models/cell_door_key.glb" id="3"]
+
+[resource]
+script = ExtResource("1")
+display_name = "牢门钥匙"
+icon = ExtResource("2")
+inspect_model = ExtResource("3")
+inspection_note = "蓝色方环下是一把银灰色钥匙。齿口与牢门的锁芯相配。"
+use_method = 5
+key_for = &"cell_door"
+reusable = true

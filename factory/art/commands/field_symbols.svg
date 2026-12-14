@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="480" height="480" viewBox="0 0 160 160" stroke-linejoin="round" stroke-linecap="round">
+  <defs>
+    <g id="lips">
+      <path d="M2 16c4-2 7-8 11-8 1.2 0 2.3.7 3 1.8C17.2 8.6 18.2 8 19.8 8c4.2 0 6 5.8 10.2 8-4.1 5.4-8.9 8.5-14 8.5S6.1 21.4 2 16Z" fill="#e1d9ff" stroke="#37364e" stroke-width="1.5"/>
+      <path d="M5 16c3.7.1 7.4-2.4 11-1.1 3.4-1.3 7.1 1.2 11 1.1-3.4.6-7.2 3.5-11 3.5S8.7 16.6 5 16Z" fill="#605670"/>
+    </g>
+    <g id="palm">
+      <path d="M10 28c-2.3-3.7-5.5-7.5-7.4-11.6-1.1-2.2 1.2-4 3-2.4l3.8 3.4L7.6 6.7c-.3-2.2 2.7-3.1 3.4-.8l2.5 8.8L12.4 4.1c-.2-2.5 3.2-3 3.6-.4l1.6 10.1.1-9c0-2.7 3.5-2.6 3.5 0l.2 9.4 1.5-6.4c.6-2.2 3.6-1.8 3.3 1l-1.4 12.9c-.3 2.8-1.6 5.2-3.6 7.2Z" fill="#d7e5ff" stroke="#353d58" stroke-width="1.4"/>
+      <path d="M10 18q4 1 5.5 5" fill="none" stroke="#647391" stroke-width="2"/>
+    </g>
+    <g id="eye">
+      <path d="M1.7 16Q16-2.8 30.3 16 16 34.8 1.7 16Z" fill="#d8e9ff" stroke="#373b5d" stroke-width="1.5"/>
+      <circle cx="16" cy="16" r="5.5" fill="#4f5b80"/><circle cx="17.5" cy="14.5" r="1.6" fill="#fff"/>
+    </g>
+    <g id="unavailable" fill="none">
+      <path d="m3.5 28 25-24" stroke="#24273f" stroke-width="6"/>
+      <path d="m3.5 28 25-24" stroke="#e6dbf8" stroke-width="2.8"/>
+    </g>
+  </defs>
+
+  <g id="punch">
+    <path d="m3 14 5-5 4 1 3-3 3.6.6L22 6l4 1.6.5 4 2.5 1.2-.4 6.4-5.5 4L20 27l-9-1-1-4-5-2Z" fill="#8da2e4" stroke="#dce7ff" stroke-width="1.5"/>
+    <path d="m9 11 3 1-1 5-3-1zm6-2 3 1-1 6-3-.6zm6-.3 3 .8-1 5.5-3 .7z" fill="#e8efff"/>
+    <path d="m12 19 6-3.2 3.8 1.5-2.5 3-5.8 2.8Z" fill="#485382"/><path d="m2 24 5-.7m-3.5 4.5 4.5-1" fill="none" stroke="#a5c7ff" stroke-width="1.7"/>
+  </g>
+  <g id="kick" transform="translate(32)">
+    <path d="m17.5 2.8 7 3.7-7 12.1 5.4 2.6 4.6-1.4 2.4 3.1-2.8 3.9-9.6.1L5.8 21l1.5-4.8 4.4-.3Z" fill="#8797d7" stroke="#dce9ff" stroke-width="1.5"/>
+    <path d="m18.2 5.5 3 1.4-5.4 10.6-2.4-1.2zM8 18.2l8.1 3.8 9 2-8.4.1L7.6 20z" fill="#dceaff"/>
+    <path d="M2.5 8q5.9.8 8.4 5.1M3 3q5.2 1 7 3.5" fill="none" stroke="#91c3fa" stroke-width="1.8"/>
+  </g>
+  <g id="perception" transform="translate(64)">
+    <path d="m16 1.5 3.5 5.4L16 5.5l-3.5 1.4zM4.5 9.4 7 11.1l-2.6 3.3L2 12.7zm23 0 2.5 3.3-2.4 1.7-2.6-3.3z" fill="#b3ddff"/>
+    <path d="M1.8 17q14.2-17.5 28.4 0Q16 33.1 1.8 17Z" fill="#8797e6" stroke="#e0eaff" stroke-width="1.7"/>
+    <path d="M4.7 17q11.5-11.3 22.6 0-11 10.1-22.6 0Z" fill="#384069"/>
+    <path d="m16 9.7 5.2 6.9-5.2 7.6-5.2-7.6z" fill="#cdecff"/><path d="m16 13.2 2.1 3.4-2.1 3.6-2.1-3.6z" fill="#6965ad"/>
+    <path d="m12 26.4 4 1.4 4-1.4-4 4z" fill="#a5a1e5"/>
+  </g>
+  <g id="bolt" transform="translate(96)">
+    <path d="m2 29 4.1-11.4 1.1 3.1L15 6.6a8.2 8.2 0 1 1 10.6 11.9L12 25.3l2.5-4.3z" fill="#8b9cf7" stroke="#c4e3ff" stroke-width="1.55"/>
+    <path d="m5.4 25.5 12.4-15-.6 4.4 4.5-.1z" fill="#b6dfff"/><circle cx="21.8" cy="10.8" r="5.6" fill="#e5f7ff"/><circle cx="23.3" cy="9.4" r="2.1" fill="#fff"/>
+    <path d="m3 15.5 6-7.2m9.7 16.9 6.2-4" fill="none" stroke="#9ebeff" stroke-width="1.75"/>
+  </g>
+  <g id="unlock" transform="translate(128)">
+    <path d="M10 15V9a6.9 6.9 0 0 1 13.8-.5" fill="none" stroke="#505378" stroke-width="5"/><path d="M10 15V9a6.9 6.9 0 0 1 13.8-.5" fill="none" stroke="#d6dbff" stroke-width="3.1"/>
+    <path d="m5.5 14.2 9.1-2.5L25 14v10.4l-9.6 5.3-9.9-4.3Z" fill="#9b87d9" stroke="#e2d7ff" stroke-width="1.5"/>
+    <path d="m15.4 28 8-4.5v-8.2l-8.1 2.3z" fill="#7167aa"/>
+    <path d="M17.9 19a2.8 2.8 0 1 0-4.4 2.3l-.6 3.2h3.9l-.6-3.2a2.7 2.7 0 0 0 1.7-2.3Z" fill="#33324f"/>
+    <path d="m26 7 1.8-2.7m-.4 6 2.8-.7" fill="none" stroke="#d4edff" stroke-width="1.7"/>
+  </g>
+  <!-- Movement controls retain their original monochrome marks. -->
+  <g fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(0 32)"><circle cx="16" cy="5" r="2.6" fill="#fff" stroke="none"/><path d="m11 16 2-6h6l2 6m-6-5v8l-4 9m6-17v8l4 9"/></g>
+    <g transform="translate(32 32)"><circle cx="11.5" cy="6" r="2.8" fill="#fff" stroke="none"/><path d="m11 11 1 8h9l1 8h4M8 12l1 10h8M9 22v5"/></g>
+    <g transform="translate(64 32)"><circle cx="7" cy="16" r="2.7" fill="#fff" stroke="none"/><path d="m12 17 6 2 4-5 6 5M3 23h26m-24 0v3m22-3v3"/></g>
+    <g transform="translate(96 32)"><circle cx="19" cy="5" r="2.6" fill="#fff" stroke="none"/><path d="m8 15 6-4 4-1 3 5 5 1m-9-4-3 7-6 7m6-7 6 2 3 6"/></g>
+    <g transform="translate(128 32)"><path d="M26 22v-5a5 5 0 0 0-5-5H8m6-6-7 6 7 6"/><path d="M6 7v10"/></g>
+  </g>
+  <g id="muscle" transform="translate(0 64)">
+    <path d="m5.4 25-1.2-5.6L8.7 7.1l4.7-2.7L18.9 7l-1.8 5.4-4.4-.5-.8 6q4.1-5.1 9.4-4.2 7.4.8 7.1 8.6-7.4 8.7-23 2.7Z" fill="#94bce3" stroke="#e4f4ff" stroke-width="1.6"/>
+    <path d="M7.2 22.7q4.4 2.9 10.2 1.6 6.4-1.3 9.2-4.7l-.3 2.6q-7.7 7.2-18.5 3.2z" fill="#5a73b5"/>
+    <path d="m9.3 9.7 2.5-2.7 3 1.1M16.3 17.5q3.1-3.1 6.1-1.1M23 9l1.6-4m2.3 6 3.1-2.1" fill="none" stroke="#e1f2ff" stroke-width="1.7"/>
+  </g>
+  <g id="decoy" transform="translate(32 64)">
+    <path d="M3.2 24.6q.4-5.1 5.3-8.2-2.7-2.5-2.1-5.8.7-4.5 5.2-4.5 4.8.4 5.1 5.2-.1 3.7-2.7 5.3l4.2 6.1-8.8 4Z" fill="#747cad" stroke="#b3c7ef" stroke-width="1.6"/>
+    <path d="M11.5 28.7q-.3-6.8 4.9-11.2-2-2.5-2-5.3 0-5.8 5.7-6.3 6.6-.4 7 5.4.3 4-3.6 7.2 4.1 3.5 5.2 7.3-6.3-.6-9.7 2.1z" fill="#a89ce5" stroke="#eae2ff" stroke-width="1.7"/>
+    <path d="m16.1 11.4 5.1 1.7 4.4-1.4-2 4-2.4.5-2.4-.8z" fill="#575483"/><path d="m16 23.9 3.8-4.6 3.4 1.8z" fill="#dbd7fc"/>
+  </g>
+  <g id="invisible" transform="translate(64 64)">
+    <path d="M6.1 14.7Q7.4 5 17.1 2.9q7.1 4.5 8.3 12.7l-3.8 2.2.5 2.1-13.9 2.8 2.7-4.4z" fill="#8097c9" stroke="#c7e9ff" stroke-width="1.55"/>
+    <path d="M11.4 13.6q3.8-2 6.7-6.5 2.9 3.4 3.6 7.6l-5.7 3.7z" fill="#343e64"/>
+    <path d="m5.6 23.4 20.6-3.6 2.6 2.7-23.9 4.6zm4.1 4.9 13.8-2.6-2.2 3.1-10.4 2z" fill="#bedcf6"/><path d="m2.6 21 3.5-.7m19.3-3 4-.7" fill="none" stroke="#8bb6da" stroke-width="1.6"/>
+  </g>
+  <g id="calm" transform="translate(96 64)">
+    <path d="M16 3.1q9.6 8.8 0 17.3-9.6-8.6 0-17.3Z" fill="#d9c3ff" stroke="#f1dcff" stroke-width="1.3"/>
+    <path d="M2.6 10q9.9.1 13.4 11.5Q3.7 21.6 2.6 10Zm26.8 0q-1.1 11.6-13.4 11.5Q19.5 10.1 29.4 10Z" fill="#9c91e4" stroke="#dcd7ff" stroke-width="1.4"/>
+    <path d="M12.7 15.1 16 10l3.3 5.1-3.3 4.2z" fill="#eee6ff"/>
+    <path d="M3.3 24q6.6 3 12.7.9 6.2 2.1 12.7-.9M8 28.5q8 2.4 16 0" fill="none" stroke="#a2caed" stroke-width="1.8"/>
+  </g>
+  <g id="burst" transform="translate(128 64)">
+    <path d="m17.4 2.5 1.8 8.9 7.3-4.5-3.7 7.8 7 2.5-8.8 2.6 3.9 7.7-8.7-4.4-6.9 6.2 1-9.6-9.1-.8 8.5-5.2-4.1-7.3 8.6 4z" fill="#a28bea" stroke="#e7d7ff" stroke-width="1.4"/>
+    <path d="m16.9 9.7 1.5 5.1 5.5-.1-4.4 3.5 1 4.2-4.2-2.9-5.3 2 2.7-4.3-3.2-2.4 4.7-.6z" fill="#f0e9ff"/>
+    <path d="m25 2 2.8 2.8-3.7.9zM2 11.2l3.4 1.7-2.6 1.2zm25.3 13.3 3.1.9-1.5 2.9z" fill="#a4d5ff"/>
+  </g>
+  <g id="blade" transform="translate(0 96)">
+    <path d="m10.2 20.9 4-8L28.7 2.5l-4.2 13.8-9.4 7.2z" fill="#9ec5f2" stroke="#e0f3ff" stroke-width="1.6"/>
+    <path d="m11.7 21.1 15.5-16-5.4 10.8-7.3 5.8z" fill="#666ac1"/>
+    <path d="m5.1 17.3 4.6 1 5.4 6.4 1 4-4-2.3-4.1-5.2z" fill="#c5adfc" stroke="#e9dcff" stroke-width="1.15"/>
+    <path d="m8.2 22 2.4 2.3-5.1 5.4-2.8-2.6z" fill="#aaa0e0"/><path d="m3.9 27.1 2.8 1.4" fill="none" stroke="#e6eaff" stroke-width="1.3"/>
+  </g>
+  <g id="remote-unlock" transform="translate(32 96)">
+    <path d="m3.1 26.4 12-12a6.9 6.9 0 1 1 4.1 3.2l-2.3 2.3.2 3.7-3.6-.1-1.7 1.8v2.9H8.5l-2.6 2z" fill="#a195df" stroke="#e3daff" stroke-width="1.5"/>
+    <path d="m18 10.8 3.8-3.1 3 3.6-3.9 3.1z" fill="#363757"/>
+    <path d="m5.6 27.7 10.8-10.6" fill="none" stroke="#d0d5fa" stroke-width="1.6"/>
+    <path d="M3.5 13.3q.4-8.9 9.5-10M7.3 13.2q.2-4.9 5.5-5.8" fill="none" stroke="#a9dbff" stroke-width="2"/>
+  </g>
+  <use transform="translate(64 96)" xlink:href="#lips"/>
+  <use transform="translate(96 96)" xlink:href="#palm"/>
+  <use transform="translate(128 96)" xlink:href="#eye"/>
+  <g transform="translate(0 128)"><use opacity=".55" xlink:href="#lips"/><use xlink:href="#unavailable"/></g>
+  <g transform="translate(32 128)"><use opacity=".55" xlink:href="#palm"/><use xlink:href="#unavailable"/></g>
+  <g transform="translate(64 128)"><use opacity=".55" xlink:href="#eye"/><use xlink:href="#unavailable"/></g>
+  <g id="telekinesis" transform="translate(96 128)">
+    <path d="m13 7 6-5 6 5-6 7z" fill="#c4b6fc" stroke="#ede4ff" stroke-width="1.35"/>
+    <path d="M19 3.5 21 7l-2 5.2L17 7z" fill="#827bc4"/>
+    <path d="m2.4 23.7 5.3-9 3.4 1.2-1.2 5.6 5.2-.8 8.9-5.1c2.3-1.4 4.3.9 2.5 2.7L17 27l-9.2 2.5z" fill="#9cbce4" stroke="#e1edff" stroke-width="1.6"/>
+    <path d="m9 25 7.4-1.9 6.2-4.4" fill="none" stroke="#677cb2" stroke-width="1.3"/>
+    <path d="M5.4 8.8 7 6.5m3.7 5.8 2 1.6m12.7-1.6 2.2-2.5" fill="none" stroke="#bbdfff" stroke-width="1.6"/>
+  </g>
+  <g id="crouch" transform="translate(128 128)" fill="none" stroke="#fff" stroke-width="2.4">
+    <circle cx="20" cy="7" r="2.8" fill="#fff" stroke="none"/>
+    <path d="m17 11-8 10 12-3-6 9h7M15 14l5 2h7M9 21l4 6"/>
+  </g>
+</svg>

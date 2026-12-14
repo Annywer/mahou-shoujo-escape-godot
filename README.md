@@ -1,0 +1,18 @@
+# 魔法少女又白给了 · 逃出地下工厂
+
+Godot 版游戏工程。使用 Godot 4.7.2 打开 `project.godot`，按 F5 运行。
+
+[下载 Windows 正式版和 Android 安装包](https://github.com/Nerou2/mahou-shoujo-escape-godot/releases)
+
+## 本地构建
+
+安装对应版本的 Godot 导出模板，在工程目录用 PowerShell 7 运行以下命令。可通过 `-Godot` 指定 Godot 控制台程序路径。
+
+```powershell
+pwsh -File ./build-both.ps1
+pwsh -File ./build-android.ps1
+```
+
+Windows 脚本会分别验证调试版和正式版，生成 `build/基地白盒.exe` 和 `build/发布版/逃出地下工厂.exe`。两个版本的存档相互独立。
+
+Android 构建需要 Android SDK 和 JDK。脚本使用本机的签名密钥，生成 `build/手机版/逃出地下工厂.apk`。更新已有安装时需要沿用原签名。

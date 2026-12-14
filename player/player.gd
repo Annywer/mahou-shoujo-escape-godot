@@ -1,0 +1,1656 @@
+extends CharacterBody2D
+
+enum Posture { STANDING, SITTING, SUPINE, CROUCHING }
+enum PhysicalCue { EXHAUSTED, UNSTEADY, STEADIED, FELL }
+enum NoiseCue { HEELS, CONTAINER, FALL, VENT, ALARM, CLIMAX }
+signal noise_made(cue: NoiseCue, origin: Vector2)
+signal hop_landed(sprinting: bool)
+signal walked(distance: float, delta: float)
+signal physical_reaction(cue: PhysicalCue)
+signal posture_changed(value: Posture)
+signal crouch_pickup_ready(request: Dictionary)
+signal stamina_changed
+signal stamina_depleted
+signal voluntary_action
+signal mana_changed(amount: float)
+signal mana_storage_changed
+signal gait_changed
+signal reverse_mode_changed
+signal motion_requested(motion: Vector2)
+signal action_resolved(success: bool)
+signal grip_invalidated
+signal enemy_stamina_lost(amount: float)
+signal impacted
+signal actions_interrupted
+signal action_reported(message: String, cue: StringName)
+signal spell_cast(spell: Resource, result: int, method: int)
+
+const Body := preload("res://player/body_parts.gd")
+const Bed := preload("res://factory/bed.gd")
+const EscapeActions := preload("res://player/escape_actions.gd")
+const Contact := Body.Contact
+const SLEEVE_PROFILES := [&"upper_arm", &"forearm", &"hand"]
+const Inventory := preload("res://player/inventory.gd")
+const Item := preload("res://items/item.gd")
+const Spell := preload("res://player/spell.gd")
+const INVISIBLE_SECONDS := 40.0
+const MUSCLE_USES := 3
+const BLADE_USES := 3
+const PERCEPTION: Spell = preload("res://player/perception_spell.tres")
+const UNLOCK: Spell = preload("res://player/unlock_spell.tres")
+const BOLT: Spell = preload("res://player/magic_bolt_spell.tres")
+# Charge lasts five quick casts at the same casting speed.
+const BOLT_CHARGE_CASTS := 5.0
+const BOLT_MIN_DAMAGE := 3
+const BOLT_MAX_DAMAGE := 9
+const BOLT_DEVIATION_PER_LEVEL := 0.15
+signal bolt_fired(direction: Vector2, target: Node2D, charge: float, damage: int)
+var bolt_charge := 0.0
+var _bolt_source: StringName
+var casting: Spell
+var cast_progress := 0.0
+var _cast_slot: StringName
+var _cast_target: Object
+var scene_lock_in_reach: Callable
+
+const Talents := preload("res://player/talent_build.gd")
+const MUSCLE := Talents.MUSCLE
+@export var debug_all_spells := false:
+	set(value): debug_all_spells = value and preload("res://factory/build_mode.gd").allows_tools()
+var build := Talents.new()
+signal visibility_spell_changed(active: bool)
+signal burst_at(point: Vector2)
+signal decoy_cast
+signal blade_changed
+var invisible_left := 0.0
+var blade_uses := 0
+var scene_lock_visible: Callable
+var _cast_location := Vector2.INF
+
+func unlock_spell() -> Spell:
+	return Talents.REMOTE if not debug_all_spells and Talents.REMOTE in build.loadout else UNLOCK
+
+func casting_equipment_spell() -> bool:
+	return casting != null and _cast_slot != &"" and casting.effect in [Spell.Effect.UNLOCK, Spell.Effect.BLADE]
+
+func _valid_blade_target(point: StringName, target: Object) -> bool:
+	return is_instance_valid(target) and body.binding_at(point) == target and target.allows(Body.Binding.Method.CUT)
+
+func cut_with_blade(point: StringName) -> bool:
+	if blade_uses <= 0 or busy_for_spell():
+		return false
+	if not _valid_blade_target(point, body.binding_at(point)):
+		return false
+	blade_uses -= 1
+	body.apply_tool(point, Body.Binding.Method.CUT, preload("res://items/sharp_knife.tres").effect_fraction, true)
+	blade_changed.emit()
+	return true
+
+func busy_for_spell() -> bool:
+	return locked or escape.target != null or posture_target >= 0 or (bed and bed.transferring)
+
+var muscle_uses := 0
+var muscle_active := false
+var mana_clock := 0.0
+var mana_limit: float:
+	get: return Talents.mana_capacity(magic_proficiency)
+const RESERVE_REFILL_RATE := 5.0
+@export_range(0, 1000) var mana_storage_capacity := 100
+var mana_stored := 0.0
+var mana_refill_limit := 100.0
+var mana_room: float:
+	get: return (mana_limit - mana) + (mana_storage_capacity - mana_stored)
+var mana := 100.0:
+	set(next):
+		var bounded := clampf(next, 0.0, mana_limit)
+		var difference := bounded - mana
+		mana = bounded
+		if difference != 0.0:
+			mana_changed.emit(difference)
+const FallBalance := preload("res://player/fall_balance.gd")
+var balance := FallBalance.new()
+var _hop_supported := false
+var _hop_sprinting := false
+const BOUNCE_SECONDS := 0.56
+var bounce_left := 0.0
+signal fall_item_dropped(item: Item)
+const Pleasure := preload("res://player/pleasure.gd")
+var pleasure := Pleasure.new()
+var stamina_limit: float:
+	get: return Talents.stamina_capacity(strength) * (0.5 if pleasure.after_left > 0.0 else 1.0)
+var current_strength: int:
+	get: return maxi(0, strength + (2 if muscle_active else 0) - pleasure.penalty())
+var current_dexterity: int:
+	get: return maxi(0, dexterity + (2 if muscle_active else 0) - pleasure.penalty())
+var movement_locked: bool:
+	get: return being_escorted or pleasure.lock_left > 0.0 or balance.checking()
+var cast_move_factor: float:
+	get: return Spell.CHANT_MOVE_FACTOR if casting else 1.0
+var being_escorted := false
+var restraint_controls := false
+var menu_paused := false
+var locked: bool:
+	get: return casting != null or movement_locked
+var spell_rng := RandomNumberGenerator.new()
+const Footprint := preload("res://player/footprint.gd")
+const RIM_RADIUS := Footprint.RADIUS
+const HAND_EXTENSION := [12.4, 9.6, 6.8, 4.0]
+const HAND_HALF_ANGLE := [PI, 3.0 * PI / 4.0, PI / 2.0, PI / 4.0]
+const EXTRA_HOP_COST := [0.0, 0.0, 1.0, 2.0]
+const BODY_PROPORTIONS := Footprint.PROPORTIONS
+const INVENTORY_PROFILES := [&"mouth", &"hand", &"foot"]
+const PICKUP_ORDER := [Inventory.Slot.LEFT_HAND, Inventory.Slot.RIGHT_HAND, Inventory.Slot.MOUTH, Inventory.Slot.FEET]
+signal item_to_ground(item: Item, at_side: bool)
+const MovementStep := preload("res://player/movement_step.gd")
+const HOP_WINDUP := 2.0
+const HOP_DISTANCE := 12.0
+const HOP_DURATION := 0.12
+const HOP_COST := 3.0
+const HOP_SPRINT_COST := 4.5
+const SCOOT_DISTANCE := 6.0
+const SCOOT_DURATION := 0.075
+const SPEED_FACTORS := [1.0, 0.85, 0.35, 0.18, 0.09]
+const FOOT_CARRY_WALK_PENALTY := 4
+const BACK_CONTACT_GAP := 2.0
+const BRACED_TIME_FACTOR := 0.70
+
+const POSTURE_MOVEMENT := {
+	Posture.STANDING: {"move": 1.0, "turn": 1.0, "drain": 0.0},
+	Posture.CROUCHING: {"move": 0.50, "turn": 0.85, "drain": 4.0},
+	Posture.SITTING: {"move": 0.50, "turn": 0.75, "drain": 4.0},
+	Posture.SUPINE: {"move": 0.25, "turn": 0.60, "drain": 8.0},
+}
+const BASE_STAMINA := 100.0
+const REFERENCE_STRENGTH := 5
+const RESUME_FRACTION := 0.5
+const BASE_REST_RECOVERY := 3.0
+const RECOVERY_PER_STRENGTH := 0.1
+const SPRINT_MULTIPLIER := 1.5
+const SPRINT_EXTRA_DRAIN := 8.0
+
+@export_range(0, 10, 1) var magic_proficiency := 5
+@export var speed := 64.0
+@export_range(0, 10, 1) var strength := 5:
+	set(value):
+		strength = clampi(value, 0, 10)
+		if is_node_ready():
+			_sync_stamina_limit()
+@export_range(0, 10, 1) var dexterity := 5:
+	set(value): dexterity = clampi(value, 0, 10)
+@export_range(30.0, 720.0, 5.0, "suffix:°/s") var turn_speed_degrees := 300.0
+@onready var marker: Footprint = $Marker
+@onready var body: Body = $BodyParts
+@onready var escape := EscapeActions.new(self, body)
+const Techniques := preload("res://player/techniques.gd")
+@onready var techniques := Techniques.new(self)
+const CORNER_STRENGTH := 2
+const SCREW_STRENGTH := 3
+var screw_sources: Array[Node2D] = []
+var hook_sources: Array[Node2D] = []
+var corner_sources: Array[Node2D] = []
+var bed: Bed
+var step := MovementStep.new()
+const POCKET_COST := 5
+var inventory := Inventory.new()
+var transfer_destination := -1
+var transfer_progress := 0.0
+var _transfer_source := -1
+var _transfer_outgoing: Item
+var _transfer_returning: Item
+var windup_elapsed := 0.0
+var _hop_chain_started := false
+var _travel_reported := false
+const HOP_TAP_WINDOW_MS := 300
+const MOVE_KEYS := [&"move_west", &"move_east", &"move_north", &"move_south"]
+var jump_preparation := false:
+	set(value):
+		jump_preparation = value
+		_clear_hop_keys()
+		_cancel_windup()
+var _first_tap: StringName
+var _first_tap_ms := 0
+var _held_hop_key: StringName
+var _stick_grace_left := 0.0
+var _touch_axis := Vector2.ZERO
+var _touch_sprint := false
+var _touch_tap: StringName
+var _prefer_hop := true
+var _prefer_scoot := false
+var reverse_mode := false
+var _pending_posture := -1
+var posture: Posture = Posture.STANDING
+var crouch_pickup := {}
+var posture_target := -1:
+	set(value):
+		posture_target = value
+		if value != Posture.CROUCHING:
+			crouch_pickup = {}
+var posture_progress := 0.0
+var exhausted := false
+var _last_stamina_limit := 0.0
+var stamina := BASE_STAMINA:
+	set(value):
+		# Movement discards subpixel energy. A timed posture can still use it on its final tick.
+		var next := clampf(value, 0.0, stamina_limit)
+		if posture_target < 0 and next < 0.001:
+			next = 0.0
+		if stamina != next:
+			stamina = next
+			if stamina == 0.0:
+				var newly_exhausted := not exhausted
+				exhausted = true
+				_cancel_windup()
+				if newly_exhausted:
+					physical_reaction.emit(PhysicalCue.EXHAUSTED)
+				stamina_depleted.emit()
+			elif stamina > stamina_limit * RESUME_FRACTION:
+				exhausted = false
+			stamina_changed.emit()
+var door_resistance: Callable
+var _gripped_move: Callable
+var _grip_reverse_axis := Vector2.ZERO
+var _contact_offset := Vector2.ZERO
+var _holding_round_knob := false
+var _grip_aim_rotation := 0.0
+var _drag_goal: Callable
+var _mouse_swivel: Callable
+var _pending_swivel := 0.0
+var _drag_displacement := Vector2.ZERO
+var _drag_needs_origin := false
+var pointer_steering := false
+var posture_just_changed := false
+
+func _enter_tree() -> void:
+	if debug_all_spells:
+		build.loadout.assign(Talents.OPTIONS)
+	strength = build.points.x
+	dexterity = build.points.y
+	magic_proficiency = build.points.z
+	mana_storage_capacity = Talents.mana_capacity(magic_proficiency)
+	mana_refill_limit = mana_limit
+	mana = mana_limit
+
+func _ready() -> void:
+	for site: StringName in Talents.SENSITIVE_SITES:
+		body.set_sensitivity(site, build.sensitivity.get(site, 0))
+	_last_stamina_limit = stamina_limit
+	stamina = stamina_limit
+	pleasure.changed.connect(_sync_stamina_limit)
+	pleasure.climax.connect(_on_climax)
+	inventory.can_access_pocket = can_access_pocket
+	inventory.pocket_used.connect(func(): mana -= POCKET_COST)
+	inventory.changed.connect(_validate_transfer)
+	inventory.feet_occupancy_changed.connect(gait_changed.emit)
+	body.equipment_changed.connect(_equipment_changed)
+	_equipment_changed()
+
+# -1 uses the unbound illustration, 0 uses the bound base, and 1–5 use its face plates.
+func portrait_expression_tier() -> int:
+	if body.restraint_count == 0 and body.active_gear.is_empty() and not body.wearing_heels:
+		return -1
+	if pleasure.lock_left > 0.0:
+		return 5
+	var by_pleasure := floori(5.0 * pleasure.value / Pleasure.MAXIMUM)
+	var by_count := floori(body.restraint_count / 3.0)
+	return clampi(maxi(by_pleasure, by_count), 0, 4)
+
+func voice_tier() -> int:
+	var face := portrait_expression_tier()
+	if face < 0:
+		return pleasure.voice_tier()
+	return clampi(face - 1, Pleasure.ExpressionStage.COOL, Pleasure.ExpressionStage.BREATHLESS)
+
+func stamina_label() -> String:
+	var shown := stamina_limit if is_equal_approx(stamina, stamina_limit) else floorf(stamina)
+	return "%s / %s" % [String.num(shown, 1).trim_suffix(".0"), String.num(stamina_limit, 1).trim_suffix(".0")]
+
+func _sync_stamina_limit() -> void:
+	var limit := stamina_limit
+	if is_equal_approx(limit, _last_stamina_limit):
+		return
+	_last_stamina_limit = limit
+	if stamina > limit:
+		stamina = limit
+	else:
+		if exhausted and stamina > limit * RESUME_FRACTION:
+			exhausted = false
+		stamina_changed.emit()
+
+func tool_time_factor(tool: Item) -> float:
+	return tool.use_time_factor
+
+func action_time_factor(force := -1) -> float:
+	return attribute_time_factor(current_strength if force < 0 else clampi(force, 0, 10))
+
+func attribute_time_factor(attribute: int) -> float:
+	var speed_factor := 1.0 + 0.04 * (attribute - REFERENCE_STRENGTH)
+	return body.action_time_factor / speed_factor
+
+func hop_distance() -> float:
+	return HOP_DISTANCE * (1.0 + 0.06 * (current_strength - REFERENCE_STRENGTH)) * (0.5 if body.wearing_heels else 1.0)
+
+func _equipment_changed() -> void:
+	if casting == BOLT and body.blindfold_level > 0:
+		_cast_target = null
+	pleasure.gain_factor = body.pleasure_factor
+	var hands := 2 - body.palm_finger_count
+	var feet := body.can_hold_with_toes
+	var mouth := not body.is_worn(&"mouth")
+	var slot := inventory.handle_slot
+	if (_holding_round_knob and not _can_hold_knob(slot)) or (slot == Inventory.Slot.MOUTH and not mouth) or (slot == Inventory.Slot.FEET and not feet) or (Inventory.is_hand(slot) and (hands == 0 or not in_operation_area(slot, grip_contact(), false))):
+		grip_invalidated.emit()
+	for dropped in inventory.set_limits(hands, feet, mouth):
+		item_to_ground.emit(dropped, false)
+	inventory.apply_posture(_held_heights())
+	marker.queue_redraw()
+	gait_changed.emit()
+
+func cast_chance(spell: Spell, method: Spell.Method) -> float:
+	if method == Spell.Method.NONE:
+		return 0.0
+	var chance := spell.success_chance(method, body, pleasure.value / Pleasure.MAXIMUM)
+	return minf(1.0, chance + (0.05 * magic_proficiency if magic_proficiency >= 10 else 0.0))
+
+func cast_seconds(spell: Spell) -> float:
+	if spell == MUSCLE:
+		return 0.0
+	var proficiency_rate := 1.0 + 0.1 * (clampi(magic_proficiency, 0, 10) - 5)
+	return maxf(0.1, spell.mana_cost * 0.1) * action_time_factor() / proficiency_rate * (0.8 if magic_proficiency >= 10 else 1.0)
+
+func cast_windup_seconds(spell: Spell) -> float:
+	return 0.0 if spell == BOLT and magic_proficiency >= 5 else cast_seconds(spell)
+
+func casting_scene_unlock() -> bool:
+	return casting != null and casting.effect == Spell.Effect.UNLOCK and _cast_slot == &""
+
+func casting_fixture() -> Node2D:
+	return _cast_target as Node2D if casting_scene_unlock() and is_instance_valid(_cast_target) else null
+
+# A scene lock can be freed between cast ticks; accept that value for validation here.
+func _valid_cast_lock(spell: Spell, point: StringName, target: Variant) -> bool:
+	if not is_instance_valid(target):
+		return false
+	if point != &"":
+		return target == body.binding_at(point) and target.has_lock
+	if spell == Talents.REMOTE and target is Node2D and scene_lock_visible.is_valid() and scene_lock_visible.call(target):
+		return true
+	return target is Node2D and scene_lock_in_reach.is_valid() and scene_lock_in_reach.call(target)
+
+func cast_spell(spell: Spell, point: StringName = &"", fixture: Node2D = null, held_by: StringName = &"", location := Vector2.INF) -> Spell.Result:
+	if spell == UNLOCK:
+		spell = unlock_spell()
+	if spell == Talents.BURST and not location.is_finite():
+		action_reported.emit("%s · 先选择目标位置" % spell.resource_name, &"blocked")
+		return Spell.Result.NO_TARGET
+	if (spell.slot_cost > 0 and spell not in build.loadout) or busy_for_spell():
+		var reason := "未装备该法术" if spell.slot_cost > 0 and spell not in build.loadout else "当前动作尚未结束"
+		action_reported.emit("%s · %s" % [spell.resource_name, reason], &"blocked")
+		return Spell.Result.INTERRUPTED
+	var method := spell.best_method(body)
+	var target: Object = fixture if fixture else body.binding_at(point)
+	var result := Spell.Result.STARTED
+	if spell.effect == Spell.Effect.UNLOCK and not _valid_cast_lock(spell, point, target):
+		result = Spell.Result.NO_TARGET
+	elif spell == Talents.BLADE and point != &"" and not _valid_blade_target(point, target):
+		result = Spell.Result.NO_TARGET
+	elif method == Spell.Method.NONE:
+		result = Spell.Result.NO_METHOD
+	elif mana < spell.mana_cost:
+		result = Spell.Result.NO_MANA
+	else:
+		voluntary_action.emit()
+		mana -= spell.mana_cost
+		cancel_transfer()
+		casting = spell
+		_cast_location = location
+		_cast_slot = point
+		_cast_target = null if spell == BOLT and body.blindfold_level > 0 else target
+		if spell == BOLT:
+			_bolt_source = held_by
+			bolt_charge = 0.0
+			marker.queue_redraw()
+		cast_progress = 0.0
+	spell_cast.emit(spell, result, method)
+	if result == Spell.Result.STARTED and spell == MUSCLE:
+		_advance_cast(0.0)
+	if result == Spell.Result.STARTED and spell == BOLT and magic_proficiency >= 5 and held_by == &"" and casting == BOLT:
+		_advance_cast(0.0)
+	return result
+
+func _finish_cast(result: Spell.Result, method: Spell.Method) -> void:
+	var spell := casting
+	var point := _cast_slot
+	var target := _cast_target
+	casting = null
+	_cast_target = null
+	_cast_slot = &""
+	cast_progress = 0.0
+	if spell == BOLT:
+		if result == Spell.Result.SUCCESS:
+			var direction := Vector2.UP.rotated(marker.global_rotation)
+			var level := body.blindfold_level
+			if level > 0:
+				target = null
+				if spell_rng.randf() < level * BOLT_DEVIATION_PER_LEVEL:
+					direction = direction.rotated(deg_to_rad(spell_rng.randf_range(-30.0, 30.0)))
+			var damage := roundi(lerpf(BOLT_MIN_DAMAGE, BOLT_MAX_DAMAGE, bolt_charge))
+			bolt_fired.emit(direction, target if is_instance_valid(target) else null, bolt_charge, damage)
+		_bolt_source = &""
+		bolt_charge = 0.0
+		marker.queue_redraw()
+	if result == Spell.Result.SUCCESS:
+		match spell.effect:
+			Spell.Effect.MUSCLE: muscle_uses = MUSCLE_USES
+			Spell.Effect.CALM: pleasure.calm()
+			Spell.Effect.DECOY: decoy_cast.emit()
+			Spell.Effect.INVISIBLE:
+				invisible_left = INVISIBLE_SECONDS
+				visibility_spell_changed.emit(true)
+			Spell.Effect.BURST: burst_at.emit(_cast_location)
+			Spell.Effect.BLADE:
+				blade_uses = BLADE_USES
+				# Casting from the spell bar only prepares charges. A targeted cast spends one.
+				if point != &"" and _valid_blade_target(point, target):
+					cut_with_blade(point)
+				else:
+					blade_changed.emit()
+	if result == Spell.Result.SUCCESS and spell.effect == Spell.Effect.UNLOCK:
+		var unlocked: bool = target.unlock() if point == &"" else body.unlock(point)
+		if not unlocked:
+			result = Spell.Result.NO_TARGET
+	spell_cast.emit(spell, result, method)
+
+func release_bolt(source: StringName) -> void:
+	if casting == BOLT and _bolt_source == source:
+		_bolt_source = &""
+		if magic_proficiency >= 5:
+			_advance_cast(0.0)
+
+func cancel_cast() -> void:
+	if casting:
+		_finish_cast(Spell.Result.INTERRUPTED, Spell.Method.NONE)
+
+func _advance_cast(delta: float) -> void:
+	var method := casting.best_method(body)
+	if method == Spell.Method.NONE or (casting.effect == Spell.Effect.UNLOCK and not _valid_cast_lock(casting, _cast_slot, _cast_target)):
+		cancel_cast()
+		return
+	if casting == Talents.BLADE and _cast_slot != &"" and not _valid_blade_target(_cast_slot, _cast_target):
+		cancel_cast()
+		return
+	var seconds := cast_windup_seconds(casting)
+	var quick_left := (1.0 - cast_progress) * seconds
+	if seconds == 0.0:
+		cast_progress = 1.0
+		quick_left = 0.0
+	else:
+		cast_progress = minf(1.0, cast_progress + delta / seconds)
+	if casting == BOLT:
+		marker.queue_redraw()
+	if not is_equal_approx(cast_progress, 1.0):
+		return
+	if casting == BOLT and _bolt_source != &"":
+		bolt_charge = minf(1.0, bolt_charge + maxf(0.0, delta - quick_left) / (cast_seconds(BOLT) * BOLT_CHARGE_CASTS))
+		return
+	var chance := cast_chance(casting, method)
+	var success := chance >= 1.0 or (chance > 0.0 and spell_rng.randf() < chance)
+	_finish_cast(Spell.Result.SUCCESS if success else Spell.Result.FAILED, method)
+
+func _can_transfer_from(source: int) -> bool:
+	return (inventory.slot_enabled(source) and source != inventory.handle_slot and inventory.item_at(source) != null
+			and not locked and posture_target < 0 and not (bed and bed.transferring))
+
+func can_start_transfer(source: int) -> bool:
+	return transfer_destination < 0 and _can_transfer_from(source)
+
+# Negative excludes a destination, zero moves immediately, positive uses the impairment timer.
+func _destination_grade(source: int, destination: int) -> int:
+	if source == destination or destination == inventory.handle_slot or not inventory.slot_enabled(destination):
+		return -1
+	var involves_feet := source == Inventory.Slot.FEET or destination == Inventory.Slot.FEET
+	if involves_feet and posture != Posture.SITTING:
+		return -1
+	if body.arm_impairment < 2 and not body.hands_bound:
+		return 0
+	if involves_feet and (Inventory.is_hand(source) or Inventory.is_hand(destination)) and inventory.has_empty_slot():
+		return maxi(body.arm_grade, body.leg_grade())
+	return -1
+
+func can_access_pocket(reserved_mana := 0) -> bool:
+	return magic_proficiency >= 5 and mana >= POCKET_COST + reserved_mana and not locked and posture_target < 0 and transfer_destination < 0
+
+func can_move_pocket(source: int, destination: int) -> bool:
+	var count := Inventory.Slot.size()
+	if not can_access_pocket():
+		return false
+	if mini(source, destination) < 0 or maxi(source, destination) >= count + 2 or (source >= count) == (destination >= count):
+		return false
+	var held := mini(source, destination)
+	var from := inventory.drag_item(source)
+	var target := inventory.drag_item(destination)
+	return inventory.slot_enabled(held) and held != inventory.handle_slot and from != null and (not target or Inventory.can_stack(target, from))
+
+func move_pocket(source: int, destination: int) -> bool:
+	if not can_move_pocket(source, destination):
+		return false
+	var height := held_height(destination) if destination < Inventory.Slot.size() else 0
+	var label := inventory.drag_item(source).inventory_label()
+	inventory.move_pocket_item(source, destination, height)
+	action_reported.emit(("收起了%s" if destination >= Inventory.Slot.size() else "取出了%s") % label, &"info")
+	return true
+
+func transfer_targets(source: int) -> int:
+	if not can_start_transfer(source):
+		return 0
+	var targets := 0
+	for slot: int in PICKUP_ORDER:
+		if _destination_grade(source, slot) >= 0:
+			targets |= 1 << slot
+	return targets
+
+func transfer_item(source: int, destination: int) -> bool:
+	if not can_start_transfer(source):
+		return false
+	var grade := _destination_grade(source, destination)
+	if grade < 0:
+		return false
+	voluntary_action.emit()
+	if grade == 0:
+		_commit_transfer(source, destination)
+	else:
+		_transfer_source = source
+		transfer_destination = destination
+		_transfer_outgoing = inventory.item_at(source)
+		_transfer_returning = inventory.item_at(destination)
+		transfer_progress = 0.0
+	return true
+
+func cancel_transfer() -> void:
+	_transfer_source = -1
+	transfer_destination = -1
+	_transfer_outgoing = null
+	_transfer_returning = null
+	transfer_progress = 0.0
+
+func _pending_transfer_grade() -> int:
+	if not _can_transfer_from(_transfer_source) or inventory.item_at(_transfer_source) != _transfer_outgoing or inventory.item_at(transfer_destination) != _transfer_returning:
+		return -1
+	return _destination_grade(_transfer_source, transfer_destination)
+
+func _validate_transfer() -> void:
+	if transfer_destination >= 0 and _pending_transfer_grade() < 0:
+		cancel_transfer()
+
+func _advance_transfer(delta: float) -> void:
+	var grade := _pending_transfer_grade()
+	if grade < 0:
+		cancel_transfer()
+		return
+	if grade > 0:
+		var seconds: float = EscapeActions.TOOL_SECONDS[grade] * action_time_factor()
+		transfer_progress = minf(1.0, transfer_progress + delta / seconds)
+		if not is_equal_approx(transfer_progress, 1.0):
+			return
+	_commit_transfer(_transfer_source, transfer_destination)
+
+func _commit_transfer(source: int, destination: int) -> void:
+	cancel_transfer()
+	inventory.swap_held(source, destination, held_height(source), held_height(destination))
+	action_resolved.emit(true)
+	action_reported.emit("你把%s换到了%s" % [inventory.item_at(destination).inventory_label(), inventory.slot_label(destination)], &"transfer")
+
+func discard_selected() -> void:
+	discard_slot(inventory.selected)
+
+func discard_slot(slot: int) -> void:
+	if locked:
+		return
+	var item := inventory.remove_at(slot)
+	if item:
+		voluntary_action.emit()
+		item_to_ground.emit(item, false)
+		action_resolved.emit(true)
+		action_reported.emit("你放下了%s" % item.inventory_label(), &"discard")
+
+func uses_standing_hop() -> bool:
+	if posture != Posture.STANDING:
+		return false
+	if step.active or body.forefoot_binding_count > 0:
+		return true
+	return _prefer_hop and can_switch_gait()
+
+func uses_scoot() -> bool:
+	if posture == Posture.CROUCHING:
+		return _prefer_scoot or body.forefoot_binding_count > 0
+	return posture in [Posture.SITTING, Posture.SUPINE]
+
+func can_switch_gait() -> bool:
+	if posture == Posture.CROUCHING:
+		return body.forefoot_binding_count == 0
+	return posture == Posture.STANDING and (body.ankles_only or inventory.feet_occupied())
+
+func gait_label() -> String:
+	if uses_standing_hop():
+		return "跳跃"
+	return "挪动" if uses_scoot() else "步行"
+
+func toggle_reverse_mode() -> void:
+	if not movement_locked and not uses_standing_hop():
+		reverse_mode = not reverse_mode
+		reverse_mode_changed.emit()
+		action_reported.emit("开始后退" if reverse_mode else "停止后退", &"info")
+
+func toggle_gait() -> void:
+	if not movement_locked and can_switch_gait():
+		_cancel_windup()
+		_clear_hop_keys()
+		if posture == Posture.CROUCHING:
+			_prefer_scoot = not _prefer_scoot
+		else:
+			_prefer_hop = not _prefer_hop
+		gait_changed.emit()
+		action_reported.emit("切换为" + gait_label(), &"info")
+
+func has_back_support() -> bool:
+	var center := marker.global_position
+	var height := supported_heights([Item.Height.HIGH, Item.Height.MEDIUM, Item.Height.LOW, Item.Height.MEDIUM][posture])
+	if posture in [Posture.STANDING, Posture.CROUCHING]:
+		return marker.solid_in_reach(BACK_CONTACT_GAP, height)
+	var ray := PhysicsRayQueryParameters2D.create(center, center, height, [get_rid()])
+	for angle: float in [0.0, -PI/6.0, PI/6.0]:
+		var direction := Vector2.DOWN.rotated(marker.global_rotation + angle)
+		ray.to = center + direction * (marker.radius_toward(posture, direction) + BACK_CONTACT_GAP)
+		if not get_world_2d().direct_space_state.intersect_ray(ray).is_empty():
+			return true
+		# The walkable bed has no blocking layer. Its actual footprint can brace from the floor.
+		if bed and not bed.on_surface and bed.surface_height_at(ray.to) == Item.Height.MEDIUM:
+			return true
+	return false
+
+func direct_rise(value: Posture) -> bool:
+	return strength >= 5 and posture == Posture.SUPINE and value == Posture.STANDING and not body.wearing_heels
+
+func _requires_back_support(value: Posture) -> bool:
+	return not direct_rise(value) and value == Posture.STANDING and body.fully_bound and body.arm_grade > 0
+
+func _heels_block_rising(target: Posture) -> bool:
+	return target == Posture.STANDING and posture == Posture.SITTING and body.wearing_heels and body.fully_bound and body.arm_grade >= 2
+
+func _posture_path(value: Posture) -> bool:
+	match posture:
+		Posture.STANDING: return value in [Posture.CROUCHING, Posture.SITTING]
+		Posture.CROUCHING: return value in [Posture.STANDING, Posture.SITTING]
+		Posture.SITTING: return value in [Posture.STANDING, Posture.SUPINE]
+		Posture.SUPINE: return value == Posture.SITTING or direct_rise(value)
+	return false
+
+func can_request_posture(value: Posture) -> bool:
+	if locked or not _posture_path(value) or posture_target >= 0 or (bed and bed.transferring):
+		return false
+	return not _heels_block_rising(value) and (not _requires_back_support(value) or has_back_support())
+
+func _posture_center(value: Posture, heading: float) -> Vector2:
+	var at := marker.fit_center(value, global_position, heading, true)
+	return at if at != Vector2.INF and support_allows_pose(at, heading, value) else Vector2.INF
+
+func set_posture(value: Posture, automatic := false) -> void:
+	if not can_request_posture(value):
+		if value == posture or value == posture_target:
+			return
+		var reason := "当前动作尚未结束"
+		if not locked and posture_target < 0 and not (bed and bed.transferring):
+			if not _posture_path(value):
+				reason = "先站起来" if value == Posture.CROUCHING else ("先坐起来" if posture == Posture.SUPINE else "先坐下")
+			elif _heels_block_rising(value):
+				reason = "穿着高跟鞋，站不起来"
+			else:
+				reason = "靠墙才能站起来"
+		action_reported.emit(reason, &"blocked")
+		return
+	if step.active:
+		_pending_posture = value
+		return
+	var at := _posture_center(value, marker.global_rotation)
+	if at == Vector2.INF:
+		action_reported.emit("空间不足，无法换姿势", &"blocked")
+		return
+	if not automatic and (value == Posture.SUPINE or stamina > 0.0):
+		voluntary_action.emit()
+	_cancel_windup()
+	if value == Posture.SUPINE:
+		apply_fitted_posture(value, at)
+		return
+	cancel_transfer()
+	posture_target = value
+	posture_progress = 0.0
+	if stamina <= 0.0:
+		_fail_posture_change()
+
+func _advance_posture(delta: float) -> void:
+	var target := posture_target as Posture
+	var braced := has_back_support()
+	var needs_support := _requires_back_support(target)
+	if _heels_block_rising(target) or (needs_support and not braced):
+		_fail_posture_change()
+		return
+	var grade := body.leg_grade()
+	var seconds := 1.0
+	var rate := 1.0 + 0.5 * body.arm_grade
+	if posture == Posture.SUPINE:
+		grade = maxi(grade, body.arm_grade)
+		seconds = 1.6
+		rate = 1.5
+	elif target == Posture.STANDING:
+		seconds = 2.0
+		rate = 2.5 + body.arm_grade
+	if posture == Posture.CROUCHING or target == Posture.CROUCHING:
+		seconds *= 0.5
+	if direct_rise(target):
+		rate = 1.5 + body.leg_grade()
+		grade = body.leg_grade()
+	seconds *= action_time_factor() * (1.0 + 0.4 * grade) * (1.0 - 0.006 * (REFERENCE_STRENGTH + current_dexterity))
+	if body.wearing_heels:
+		seconds *= 2.0
+	if braced and not needs_support:
+		seconds *= BRACED_TIME_FACTOR
+	var remaining := (1.0 - posture_progress) * seconds
+	var used := minf(delta, remaining)
+	var cost := used * rate
+	var budget := stamina_budget()
+	var funded := budget + 0.000001 >= cost
+	var completes := remaining <= used + 0.000001
+	var left := budget - cost
+	spend_stamina(budget if completes and left <= 0.000001 else cost)
+	if locked:
+		return
+	if not funded or (stamina == 0.0 and not completes):
+		_fail_posture_change()
+	elif completes:
+		var at := _posture_center(target, marker.global_rotation)
+		if at == Vector2.INF:
+			_fail_posture_change()
+		else:
+			var request := crouch_pickup
+			var rising := posture == Posture.CROUCHING and target == Posture.STANDING
+			apply_fitted_posture(target, at)
+			if rising:
+				if braced or has_back_support():
+					balance.clear()
+				elif _add_fall_gain():
+					_interrupt_movement()
+			elif target == Posture.CROUCHING and not request.is_empty():
+				crouch_pickup_ready.emit(request)
+				if not locked and posture == Posture.CROUCHING:
+					set_posture(Posture.STANDING, true)
+	else:
+		posture_progress += used / seconds
+
+func _fail_posture_change() -> void:
+	var message := "没能站起来" if posture_target == Posture.STANDING else "没能坐起来"
+	action_reported.emit("没能蹲下" if posture_target == Posture.CROUCHING else message, &"blocked")
+	var fall := posture in [Posture.SITTING, Posture.CROUCHING] and posture_target == Posture.STANDING
+	posture_target = -1
+	posture_progress = 0.0
+	if not fall:
+		return
+	_land_fall(Posture.SUPINE, true)
+
+func landing_pose(pose: Posture) -> Transform2D:
+	# In a narrow passage the fallen body can settle along the obstacle.
+	for offset: float in [0.0, PI/8, -PI/8, PI/4, -PI/4, 3*PI/8, -3*PI/8, PI/2]:
+		var heading := marker.global_rotation + offset
+		var at := _posture_center(pose, heading)
+		if at != Vector2.INF:
+			return Transform2D(heading, at)
+	return Transform2D(0.0, Vector2.INF)
+
+func _fit_landing(pose: Posture) -> void:
+	var landing := landing_pose(pose)
+	if landing.origin != Vector2.INF:
+		marker.global_rotation = landing.get_rotation()
+		apply_fitted_posture(pose, landing.origin)
+
+func apply_fitted_posture(value: Posture, at: Vector2) -> void:
+	_travel_reported = false
+	if value != posture:
+		if value in [Posture.SITTING, Posture.SUPINE]:
+			balance.clear_accumulation()
+		_clear_hop_keys()
+		cancel_transfer()
+	posture_target = -1
+	posture_progress = 0.0
+	_cancel_windup()
+	global_position = at
+	posture = value
+	marker.use_pose(posture)
+	posture_just_changed = true
+	inventory.apply_posture(_held_heights())
+	posture_changed.emit(value)
+	gait_changed.emit()
+
+func in_operation_area(slot: Inventory.Slot, point: Vector2, on_support_surface: bool, hand_contact := Vector2.INF) -> bool:
+	var profile: StringName = INVENTORY_PROFILES[Inventory.PART_BY_SLOT[slot]]
+	if profile == &"hand" and hand_contact != Vector2.INF:
+		point = hand_contact
+	return _in_contact_area(profile, point, on_support_surface)
+
+func environment_contact(part: StringName, point: Vector2, target_height: int, on_support := false) -> bool:
+	if global_position.distance_squared_to(point) > Footprint.CONTACT_REACH * Footprint.CONTACT_REACH:
+		return false
+	if part == &"":
+		for profile: StringName in Contact.PROFILES:
+			if _profile_contacts(profile, point, target_height, on_support):
+				return true
+		return false
+	if body.covered_by_armbinder(part):
+		return false
+	if part == &"armbinder":
+		for profile: StringName in SLEEVE_PROFILES:
+			if _profile_contacts(profile, point, target_height, on_support):
+				return true
+		return false
+	var item := body.binding_at(part)
+	if item and item.gear:
+		for covered in item.gear.covered:
+			if _part_contacts(covered, point, target_height, on_support):
+				return true
+		return false
+	return _part_contacts(part, point, target_height, on_support)
+
+func _part_contacts(part: StringName, point: Vector2, target_height: int, on_support: bool) -> bool:
+	return _profile_contacts(body.contact_profile(part), point, target_height, on_support)
+
+func _profile_contacts(profile: StringName, point: Vector2, target_height: int, on_support: bool) -> bool:
+	if profile == &"":
+		return false
+	var common_height := _contact_heights(profile) & target_height
+	if on_support:
+		common_height &= support_height()
+	if common_height == 0:
+		return false
+	return _in_contact_area(profile, point, on_support)
+
+func has_sharp_corner(part: StringName = &"") -> bool:
+	if body.covered_by_armbinder(part):
+		return false
+	for source in corner_sources:
+		if source.supports_part(self, part):
+			return true
+	return false
+
+func has_protruding_screw(part: StringName = &"") -> bool:
+	if body.covered_by_armbinder(part):
+		return false
+	for source in screw_sources:
+		if source.screw_contacts(self, part):
+			return true
+	return false
+
+func environment_strength(corner: bool, screw: bool) -> int:
+	return (CORNER_STRENGTH if corner else 0) + (SCREW_STRENGTH if screw else 0)
+
+func has_thin_hook(part: StringName = &"") -> bool:
+	for hook in hook_sources:
+		if hook.contacts(self, part): return true
+	return false
+
+func dexterity_at(part: StringName) -> int:
+	return current_dexterity * (2 if part != &"" and has_thin_hook(part) else 1)
+
+func strength_at(part: StringName) -> int:
+	return current_strength + environment_strength(has_sharp_corner(part), has_protruding_screw(part))
+
+func struggle_strength_at(part: StringName) -> int:
+	if not muscle_active and muscle_uses > 0:
+		return maxi(0, strength + 2 - pleasure.penalty()) + environment_strength(has_sharp_corner(part), has_protruding_screw(part))
+	return strength_at(part)
+
+func support_height() -> int:
+	return Item.Height.MEDIUM if bed and bed.on_surface else Item.Height.LOW
+
+func support_height_at(point: Vector2) -> int:
+	return bed.surface_height_at(point) if bed else Item.Height.LOW
+
+func support_allows_pose(at: Vector2, heading: float, pose: Posture) -> bool:
+	return not bed or bed.stays_on_side(at, heading, pose, bed.on_surface)
+
+func _in_contact_area(profile: StringName, point: Vector2, on_ground: bool) -> bool:
+	var offset := marker.to_local(point)
+	if profile == &"hand" and not offset.is_zero_approx():
+		var rim := marker.radius_toward(posture, point - global_position)
+		var reach: float = rim + HAND_EXTENSION[body.arm_grade]
+		var distance := offset.length()
+		if distance > reach and not is_equal_approx(distance, reach):
+			return false
+		if absf(Vector2.DOWN.angle_to(offset)) > HAND_HALF_ANGLE[body.arm_grade] + 0.00001:
+			return false
+	return Contact.in_area(profile, posture, offset, on_ground)
+
+# Preview only. Height checks for actual transfers still use the current posture.
+func can_crouch_pickup(slot: int, height: int) -> bool:
+	return (posture == Posture.STANDING and height == Item.Height.LOW and body.arm_grade == 0
+		and Inventory.is_hand(slot) and Inventory.is_hand(inventory.selected) and inventory.handle_slot < 0
+		and not step.active and support_height() == Item.Height.LOW)
+
+func crouch_receiving_slot(item: Item, height: int, point: Vector2) -> int:
+	var selected := inventory.selected
+	if not can_crouch_pickup(selected, height) or not in_operation_area(selected, point, false):
+		return -1
+	if inventory.can_receive(selected, item):
+		return selected
+	var other := Inventory.Slot.RIGHT_HAND if selected == Inventory.Slot.LEFT_HAND else Inventory.Slot.LEFT_HAND
+	return other if inventory.can_receive(other,item) else -1
+
+func begin_crouch_pickup(target: Node2D, item: Item, slot: int) -> bool:
+	if posture_target >= 0 or not inventory.can_receive(slot,item):
+		return false
+	set_posture(Posture.CROUCHING, true)
+	if posture_target != Posture.CROUCHING:
+		return false
+	crouch_pickup = {"target":target, "item":item, "slot":slot, "selected":inventory.selected}
+	return true
+
+func pickup_slot(item: Item, point: Vector2, on_support_surface := false, hand_contact := Vector2.INF) -> int:
+	var crouched_slot := crouch_receiving_slot(item, item.height, hand_contact if hand_contact != Vector2.INF else point)
+	if crouched_slot >= 0:
+		return crouched_slot
+	var existing := inventory.stack_slot(item)
+	if existing >= 0 and existing < Inventory.Slot.size() and _can_pickup(existing,item,point,on_support_surface,hand_contact):
+		return existing
+	if _can_pickup(inventory.selected, item, point, on_support_surface, hand_contact):
+		return inventory.selected
+	var relocation := -1
+	for slot: Inventory.Slot in PICKUP_ORDER:
+		if slot == inventory.selected or not _can_pickup(slot, item, point, on_support_surface, hand_contact):
+			continue
+		if inventory.has_room(slot):
+			return slot
+		if relocation < 0:
+			relocation = slot
+	return relocation
+
+func _held_heights() -> Array:
+	var heights: Array[int] = []
+	for profile: StringName in INVENTORY_PROFILES:
+		heights.append(_contact_heights(profile))
+	return heights
+
+func part_heights(part: StringName) -> int:
+	if part == &"armbinder":
+		var heights := 0
+		for profile: StringName in SLEEVE_PROFILES:
+			heights |= _contact_heights(profile)
+		return heights
+	var profile := body.contact_profile(part)
+	return _contact_heights(profile) if profile != &"" else 0
+
+func _contact_heights(profile: StringName) -> int:
+	return supported_heights(Contact.heights(profile, posture, body.arm_grade))
+
+func supported_heights(heights: int) -> int:
+	if support_height() == Item.Height.MEDIUM:
+		return ((heights & (Item.Height.LOW | Item.Height.MEDIUM)) << 1) | (heights & Item.Height.HIGH)
+	return heights
+
+func held_height(slot: Inventory.Slot) -> int:
+	return _contact_heights(INVENTORY_PROFILES[Inventory.PART_BY_SLOT[slot]])
+
+func _can_pickup(slot: Inventory.Slot, item: Item, point: Vector2, on_support_surface: bool, hand_contact: Vector2) -> bool:
+	if not inventory.can_receive(slot,item) and not inventory.moves_to_side(slot):
+		return false
+	return reaches_item(slot, item, point, on_support_surface, hand_contact)
+
+func reaches_item(slot: Inventory.Slot, item: Item, point: Vector2, resting: bool, hand_contact := Vector2.INF) -> bool:
+	return reaches_height(slot, item.height, point, resting, hand_contact)
+
+func reaches_height(slot: Inventory.Slot, height: int, point: Vector2, resting := false, hand_contact := Vector2.INF) -> bool:
+	var same_support := resting and support_height_at(point) == support_height()
+	var common_height := held_height(slot) & height
+	if same_support:
+		common_height &= support_height()
+	return common_height != 0 and in_operation_area(slot, point, same_support, hand_contact)
+
+func _can_hold_knob(slot: int) -> bool:
+	if Inventory.is_hand(slot):
+		return body.palm_finger_count == 0
+	return slot == Inventory.Slot.FEET and body.can_hold_with_toes
+
+func grip_slot(handle := Vector2.INF, round_knob := false, height := Item.Height.MEDIUM) -> int:
+	if inventory.handle_slot >= 0:
+		return inventory.handle_slot
+	if handle == Vector2.INF:
+		return -1
+	var mouth := Inventory.Slot.MOUTH
+	var can_bite := not round_knob and inventory.can_hold_handle(mouth) and (held_height(mouth) & height) != 0 and in_operation_area(mouth, handle, false)
+	if inventory.selected == mouth and can_bite:
+		return mouth
+	if posture == Posture.SUPINE and (held_height(Inventory.Slot.FEET) & height) != 0 and inventory.can_hold_handle(Inventory.Slot.FEET) and in_operation_area(Inventory.Slot.FEET, handle, false):
+		return Inventory.Slot.FEET
+	if (posture in [Posture.STANDING, Posture.CROUCHING] or height == Item.Height.LOW) and (held_height(Inventory.Slot.LEFT_HAND) & height) != 0 and (not round_knob or _can_hold_knob(Inventory.Slot.LEFT_HAND)):
+		if Inventory.is_hand(inventory.selected) and inventory.can_hold_handle(inventory.selected) and in_operation_area(inventory.selected, handle, false):
+			return inventory.selected
+		for slot in [Inventory.Slot.LEFT_HAND, Inventory.Slot.RIGHT_HAND]:
+			if inventory.can_hold_handle(slot) and in_operation_area(slot, handle, false):
+				return slot
+	return mouth if can_bite else -1
+
+func difficult_interaction(slot: Inventory.Slot) -> bool:
+	return slot == Inventory.Slot.FEET and (body.leg_impairment >= 2 or body.is_worn(&"ankle"))
+
+func begin_grip(handle: Vector2, pull: Callable, round_knob := false, reverse_axis := Vector2.ZERO) -> void:
+	_grip_reverse_axis = reverse_axis
+	_holding_round_knob = round_knob
+	var offset := handle - global_position
+	if posture == Posture.SUPINE:
+		marker.global_rotation = offset.angle() - PI * 0.5
+		marker.force_update_transform()
+	_contact_offset = offset.rotated(-marker.global_rotation)
+	_grip_aim_rotation = marker.rotation
+	_gripped_move = pull
+	pointer_steering = false
+	queue_redraw()
+
+func end_grip() -> void:
+	_holding_round_knob = false
+	_gripped_move = Callable()
+	_grip_reverse_axis = Vector2.ZERO
+	inventory.release_handle()
+	_end_handle_drag()
+	queue_redraw()
+
+func _end_handle_drag() -> void:
+	_drag_goal = Callable()
+	_mouse_swivel = Callable()
+	_pending_swivel = 0.0
+	pointer_steering = false
+
+func grip_contact() -> Vector2:
+	return global_position + _contact_offset.rotated(marker.global_rotation)
+
+func _pivot_grip(turn: float) -> void:
+	# Sweep the body around the same local contact point on the handle.
+	var anchor := grip_contact()
+	while absf(turn) > 0.00001:
+		var arc := clampf(turn, -Footprint.TURN_STEP, Footprint.TURN_STEP)
+		var heading := marker.global_rotation + arc
+		var center := anchor - _contact_offset.rotated(heading)
+		if not support_allows_pose(center, heading, posture) or test_move(global_transform, center - global_position, null, 0.001) or marker.fit_center(posture, center, heading, false) == Vector2.INF:
+			break
+		global_position = center
+		marker.global_rotation = heading
+		force_update_transform()
+		marker.force_update_transform()
+		turn -= arc
+	queue_redraw()
+
+func _draw() -> void:
+	if not _gripped_move.is_valid():
+		return
+	var tip := to_local(grip_contact())
+	var rim := 9.0 if posture == Posture.SUPINE else 6.4
+	var base := tip.limit_length(rim)
+	draw_line(base, tip, Color("#263a32"), 1.5, true)
+	draw_circle(tip, 1.7, Color("#263a32"), true, -1, true)
+	draw_circle(tip, 0.9, Color("#f3d193"), true, -1, true)
+
+func perform_motion(motion: Vector2, allow_slide := false) -> bool:
+	if bed and bed.transferring:
+		return true
+	if _gripped_move.is_valid():
+		var start := global_position
+		_gripped_move.call(motion)
+		if start.is_equal_approx(global_position) and not _pointer_moves_player():
+			# Pulling against a stop must not swivel a side-on grip around the handle.
+			if not _grip_reverse_axis.is_zero_approx() and motion.normalized().is_equal_approx(_grip_reverse_axis):
+				return true
+			var radial := global_position - grip_contact()
+			if radial.length_squared() > 0.00001:
+				_pivot_grip(radial.cross(motion) / radial.length_squared())
+		return start.distance_squared_to(global_position) < 0.00000001
+	motion_requested.emit(motion)
+	var origin := global_position
+	var blocked := move_and_slide() if allow_slide else move_and_collide(motion) != null
+	if bed and origin != global_position:
+		var allowed := bed.constrain_travel(self, origin, global_position)
+		if allowed != global_position or bed.transferring:
+			global_position = allowed
+			_pending_posture = -1
+			_cancel_windup()
+			return true
+	return blocked
+
+func begin_handle_drag(destination: Callable, initial_displacement := Vector2.ZERO, swivel := Callable()) -> void:
+	_drag_goal = destination
+	_mouse_swivel = swivel
+	_pending_swivel = float(swivel.call(initial_displacement)) if swivel.is_valid() else 0.0
+	_drag_needs_origin = false
+	_drag_displacement = initial_displacement
+	pointer_steering = initial_displacement.length_squared() >= 1.0
+
+func _pointer_moves_player() -> bool:
+	return pointer_steering and (Input.is_action_pressed("move_to_pointer") or (_gripped_move.is_valid() and _drag_goal.is_valid()))
+
+func _pointer_destination() -> Vector2:
+	if _drag_goal.is_valid():
+		return _drag_goal.call(_drag_displacement)
+	return get_global_mouse_position()
+
+func door_motion_factor(motion: Vector2) -> float:
+	return door_resistance.call(motion) if door_resistance.is_valid() else 1.0
+
+func _input(event: InputEvent) -> void:
+	# Release held movement inputs even during a fall.
+	if event is InputEventMouseMotion and not preload("res://factory/playfield.gd").rect(get_viewport_rect().size).has_point(event.position):
+		pointer_steering = false
+		return
+	if event is InputEventKey:
+		for action: StringName in MOVE_KEYS:
+			if event.is_action(action):
+				if not event.echo:
+					_update_hop_key(action, event.pressed)
+				if uses_standing_hop() and not movement_locked:
+					get_viewport().set_input_as_handled()
+				return
+	elif event is InputEventMouseButton and event.device == InputEvent.DEVICE_ID_EMULATION and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed and _drag_goal.is_valid():
+		# Lift ends the direct drag, not the grip. Later touches belong to the virtual stick.
+		_end_handle_drag()
+	elif event.is_action("move_to_pointer") and not _drag_goal.is_valid():
+		pointer_steering = false
+		if event.is_action_released("move_to_pointer"):
+			_end_hops_if_input_released()
+	elif event is InputEventMouseMotion and _drag_goal.is_valid() and not movement_locked:
+		if _drag_needs_origin:
+			_drag_goal.call(Vector2.ZERO, true)
+			_drag_displacement = Vector2.ZERO
+			_pending_swivel = 0.0
+			_drag_needs_origin = false
+		var inverse := get_canvas_transform().affine_inverse()
+		var motion: Vector2 = inverse * event.relative - inverse.origin
+		_drag_displacement += motion
+		if _mouse_swivel.is_valid():
+			_pending_swivel += float(_mouse_swivel.call(motion))
+		if _drag_displacement.length_squared() >= 1.0:
+			pointer_steering = true
+
+func _update_hop_key(action: StringName, pressed: bool) -> void:
+	if not pressed:
+		if action == _held_hop_key:
+			_held_hop_key = &""
+		_end_hops_if_input_released()
+		return
+	if not jump_preparation or not uses_standing_hop() or movement_locked or posture_target >= 0:
+		return
+	var now := Time.get_ticks_msec()
+	if _first_tap == action and now - _first_tap_ms <= HOP_TAP_WINDOW_MS:
+		_held_hop_key = action
+		_first_tap = &""
+	else:
+		_first_tap = action
+		_first_tap_ms = now
+
+func _clear_hop_keys() -> void:
+	_first_tap = &""
+	_held_hop_key = &""
+
+func set_touch_axis(axis: Vector2, sprinting: bool) -> void:
+	_touch_sprint = sprinting
+	if axis.is_zero_approx():
+		if _held_hop_key == _touch_tap: _held_hop_key = &""
+		_touch_tap = &""
+		_touch_axis = Vector2.ZERO
+		return
+	if _touch_axis.is_zero_approx() and jump_preparation and uses_standing_hop():
+		if absf(axis.x) > absf(axis.y):
+			_touch_tap = &"move_west" if axis.x < 0 else &"move_east"
+		else:
+			_touch_tap = &"move_north" if axis.y < 0 else &"move_south"
+		_update_hop_key(_touch_tap, true)
+	_touch_axis = axis
+
+func movement_stick() -> Vector2:
+	if not _touch_axis.is_zero_approx():
+		if jump_preparation and uses_standing_hop() and (_touch_tap == &"" or _held_hop_key != _touch_tap):
+			return Vector2.ZERO
+		return _touch_axis
+	return Input.get_vector("stick_west", "stick_east", "stick_north", "stick_south")
+
+func _keyboard_hop_requested(keys: Vector2) -> bool:
+	return not keys.is_zero_approx() and (not jump_preparation or (_held_hop_key != &"" and Input.is_action_pressed(_held_hop_key)))
+
+func _end_hops_if_input_released() -> void:
+	var keys := Input.get_vector("move_west", "move_east", "move_north", "move_south")
+	if _keyboard_hop_requested(keys) or _pointer_moves_player():
+		return
+	if movement_stick().is_zero_approx():
+		_cancel_windup()
+
+func _notification(what: int) -> void:
+	if menu_paused:
+		if what == NOTIFICATION_PAUSED:
+			_release_controls()
+		elif what == NOTIFICATION_UNPAUSED:
+			menu_paused = false
+			# Releases may have gone to the menu. Resolve the shot on the next game tick.
+			if _bolt_source != &"cast_bolt" or not Input.is_action_pressed("cast_bolt"):
+				_bolt_source = &""
+	elif what == NOTIFICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_clear_field_input()
+
+func set_restraint_controls(active: bool) -> void:
+	restraint_controls = active
+	set_process_input(not active)
+	if active:
+		velocity = Vector2.ZERO
+		_clear_field_input()
+
+func _clear_field_input() -> void:
+	if casting == BOLT:
+		cancel_cast()
+	_release_controls()
+	_cancel_windup()
+	cancel_transfer()
+	posture_target = -1
+	posture_progress = 0.0
+	_pending_posture = -1
+	if bed:
+		bed.cancel_transfer(self)
+
+func _release_controls() -> void:
+	if techniques:
+		techniques.cancel_input()
+	pointer_steering = false
+	_drag_needs_origin = true
+	_clear_hop_keys()
+
+func _cancel_windup() -> void:
+	_hop_chain_started = false
+	_stick_grace_left = 0.0
+	if windup_elapsed > 0.0:
+		windup_elapsed = 0.0
+		marker.queue_redraw()
+
+func _requested_velocity(move_speed: float, delta: float, keys: Vector2, stick: Vector2) -> Vector2:
+	if _pointer_moves_player():
+		var to_pointer := _pointer_destination() - global_position
+		return (to_pointer / delta).limit_length(move_speed) if to_pointer.length_squared() > 4.0 else Vector2.ZERO
+	return (keys if not keys.is_zero_approx() else stick) * move_speed
+
+func base_move_speed() -> float:
+	return speed * (1.2 if dexterity >= 10 else 1.0)
+
+func tethered_motion(delta: float) -> Vector2:
+	if restraint_controls or pleasure.lock_left > 0.0:
+		return Vector2.ZERO
+	var keys := Input.get_vector("move_west", "move_east", "move_north", "move_south")
+	var stick := movement_stick()
+	var pace: float = base_move_speed() * POSTURE_MOVEMENT[posture].move * SPEED_FACTORS[body.movement_penalty(false)]
+	return _requested_velocity(pace, delta, keys, stick) * delta
+
+func fall_baseline() -> float:
+	return 0.0 if dexterity >= 10 else pleasure.value
+
+func fall_limit() -> float:
+	return FallBalance.limit(Pleasure.MAXIMUM, current_dexterity, dexterity >= 10)
+
+func in_jump() -> bool:
+	return posture == Posture.STANDING and (step.active or (_hop_chain_started and step.cooldown > 0.0) or windup_elapsed > 0.0)
+
+func answer_balance(key: int) -> void:
+	match balance.press(key):
+		FallBalance.Result.SAVED:
+			action_resolved.emit(true)
+			physical_reaction.emit(PhysicalCue.STEADIED)
+		FallBalance.Result.FALLEN:
+			action_resolved.emit(false)
+			_lose_balance()
+
+func _lose_balance() -> void:
+	_land_fall(Posture.SUPINE if posture != Posture.STANDING or body.leg_grade() >= 2 else Posture.SITTING, true)
+
+func _physics_process(delta: float) -> void:
+	advance_condition(delta, true)
+	posture_just_changed = false
+
+# Paused panels tick conditions and casts without polling world controls.
+func advance_condition(delta: float, with_controls := false) -> bool:
+	if invisible_left > 0.0:
+		invisible_left = maxf(0.0, invisible_left - delta)
+		if invisible_left == 0.0:
+			visibility_spell_changed.emit(false)
+	_refill_mana(delta)
+	var was_locked := locked
+	var could_move := not movement_locked
+	if being_escorted and with_controls:
+		recover_stamina(delta)
+	pleasure.advance(delta, body.restraint_count)
+	if bounce_left > 0.0:
+		bounce_left = maxf(0.0, bounce_left - delta)
+		marker.queue_redraw()
+	if (balance.added > 0.0 or balance.extra_letters > 0 or balance.checking()) and has_back_support():
+		balance.clear()
+	elif balance.remaining > 0.0:
+		balance.remaining = maxf(0.0, balance.remaining - delta)
+		if balance.remaining <= 0.000001:
+			action_resolved.emit(false)
+			_lose_balance()
+	elif not balance.checking():
+		balance.rest(delta, in_jump() and windup_elapsed <= 0.0, fall_limit())
+	body.stimulate(delta, 0.0, pleasure.gain)
+	if with_controls:
+		techniques.advance(delta, not was_locked and not restraint_controls)
+		if not restraint_controls and transfer_destination >= 0:
+			_advance_transfer(delta)
+		if could_move and not movement_locked:
+			if not restraint_controls:
+				_update_motion(delta)
+			elif not escape.target:
+				_rest(delta)
+	# Resolve the shot after steering and any interruption caused by movement.
+	if casting:
+		_advance_cast(delta)
+	return not was_locked and not locked
+
+func set_mana_refill_limit(value: float) -> void:
+	var next := clampf(roundf(value), 0.0, mana_limit)
+	if next != mana_refill_limit:
+		mana_refill_limit = next
+		mana_storage_changed.emit()
+
+func recover_mana(amount: float) -> float:
+	var accepted := clampf(amount, 0.0, mana_room)
+	var direct := minf(accepted, mana_limit - mana)
+	var overflow := accepted - direct
+	mana += direct
+	if overflow > 0.0:
+		mana_stored += overflow
+		mana_storage_changed.emit()
+	return accepted
+
+func _refill_mana(delta: float) -> void:
+	mana_clock += delta
+	if mana_clock >= 5.0:
+		recover_mana(floorf(mana_clock / 5.0) * 0.5 * magic_proficiency)
+		mana_clock = fmod(mana_clock, 5.0)
+	var transfer := minf(minf(mana_stored, mana_refill_limit - mana), RESERVE_REFILL_RATE * delta)
+	if transfer > 0.0:
+		mana_stored -= transfer
+		mana += transfer
+		mana_storage_changed.emit()
+
+func stamina_budget(available: float = stamina) -> float:
+	return available / body.stamina_cost_factor
+
+func spend_stamina(cost: float) -> float:
+	var paid := minf(stamina, maxf(0.0, cost) * body.stamina_cost_factor)
+	if paid > 0.0:
+		stamina -= paid
+		body.stimulate(0.0, paid, pleasure.gain)
+	return paid
+
+func _interrupt_movement() -> void:
+	_travel_reported = false
+	techniques.cancel_input()
+	cancel_transfer()
+	cancel_cast()
+	escape.cancel()
+	grip_invalidated.emit()
+	if bed:
+		bed.cancel_transfer(self)
+	step.active = false
+	step.cooldown = 0.0
+	_pending_posture = -1
+	posture_target = -1
+	posture_progress = 0.0
+	velocity = Vector2.ZERO
+	pointer_steering = false
+	_clear_hop_keys()
+	_cancel_windup()
+	actions_interrupted.emit()
+
+func interrupt_for_defeat() -> void:
+	balance.clear()
+	_interrupt_movement()
+
+var _resolving_impact := false
+
+func _land_fall(landing: Posture, trigger_equipment: bool) -> void:
+	balance.clear()
+	# A fall that triggers a climax has already emitted its one loud impact.
+	if not _resolving_impact:
+		noise_made.emit(NoiseCue.FALL if trigger_equipment else NoiseCue.CLIMAX, global_position)
+	if trigger_equipment:
+		physical_reaction.emit(PhysicalCue.FELL)
+		_resolving_impact = true
+		pleasure.gain(body.fall_stimulus())
+		_resolving_impact = false
+		if pleasure.lock_left > 0.0:
+			return # The synchronous climax already resolved this landing.
+	_interrupt_movement()
+	for slot: Inventory.Slot in Inventory.Slot.values():
+		var dropped := inventory.remove_at(slot)
+		if dropped:
+			fall_item_dropped.emit(dropped)
+	if posture != landing:
+		_fit_landing(landing)
+	bounce_left = BOUNCE_SECONDS
+	marker.queue_redraw()
+
+func _on_climax(scale: float) -> void:
+	var landing := posture if has_back_support() else Posture.SUPINE
+	mana = maxf(0.0, mana - mana_limit * 0.2 * scale)
+	stamina = maxf(0.0, stamina - _last_stamina_limit * 0.2 * scale)
+	_land_fall(landing, false)
+
+func _advance_step(delta: float) -> void:
+	var airborne := posture == Posture.STANDING
+	var landed_cost := step.advance(self, delta)
+	if airborne and landed_cost > 0.0:
+		hop_landed.emit(_hop_sprinting)
+		if body.wearing_heels:
+			noise_made.emit(NoiseCue.HEELS, global_position)
+	if not airborne and not _travel_reported and not velocity.is_zero_approx():
+		_travel_reported = true
+		voluntary_action.emit()
+		action_reported.emit("你挪动了身体", &"scoot")
+	spend_stamina(landed_cost)
+	if movement_locked:
+		return
+	if airborne:
+		var supported := has_back_support()
+		_hop_supported = _hop_supported or supported
+		if supported:
+			balance.clear()
+		marker.queue_redraw()
+		if exhausted and not supported and landed_cost > 0.0:
+			_lose_balance()
+			return
+		if not step.active and landed_cost > 0.0 and not _hop_supported and not (bed and bed.transferring):
+			if _add_fall_gain():
+				_interrupt_movement()
+				return
+	if not step.active:
+		if _pending_posture >= 0:
+			set_posture(_pending_posture as Posture)
+			_pending_posture = -1
+		if airborne:
+			gait_changed.emit()
+
+func _add_fall_gain() -> bool:
+	var fall_dex := dexterity if dexterity >= 10 else current_dexterity
+	var factor := FallBalance.multiplier(body.arm_grade, body.leg_grade(), body.impairment_sources, body.forefoot_binding_count, body.fall_factor, fall_dex)
+	var gain := FallBalance.BASE_GAIN * (2.0 if body.wearing_heels else 1.0)
+	return balance.accumulate(fall_baseline(), fall_limit(), factor, gain)
+
+func recover_stamina(delta: float) -> void:
+	stamina += (BASE_REST_RECOVERY + strength * RECOVERY_PER_STRENGTH) * delta
+
+func _rest(delta: float) -> void:
+	_travel_reported = false
+	if not casting and not posture_just_changed and not techniques.spent_this_tick:
+		recover_stamina(delta)
+
+func hop_windup_duration() -> float:
+	return HOP_WINDUP * action_time_factor()
+
+func _prepare_hop(distance: float, move_speed: float, sprinting: bool, alignment: float, delta: float) -> void:
+	var cost: float = (HOP_SPRINT_COST if sprinting else HOP_COST) + EXTRA_HOP_COST[body.arm_grade]
+	if exhausted or stamina <= 0.0:
+		_cancel_windup()
+		return
+	if not _hop_chain_started:
+		var duration := hop_windup_duration()
+		if windup_elapsed == 0.0:
+			voluntary_action.emit()
+		windup_elapsed = minf(windup_elapsed + delta, duration)
+		marker.queue_redraw()
+		if not is_equal_approx(windup_elapsed, duration):
+			return
+	if alignment < 0.985:
+		return
+	_hop_supported = has_back_support()
+	_hop_sprinting = sprinting
+	_hop_chain_started = true
+	action_reported.emit("你跳了起来", &"hop")
+	windup_elapsed = 0.0
+	step.begin(Vector2.UP.rotated(_travel_rotation()), distance, HOP_DURATION, hop_distance() / move_speed, cost, false)
+	_advance_step(delta)
+
+func _start_scoot(direction: Vector2, distance: float, move_speed: float, cost_per_unit: float, delta: float) -> void:
+	distance = minf(distance, stamina_budget() / cost_per_unit)
+	step.begin(direction, distance, SCOOT_DURATION, SCOOT_DISTANCE / move_speed, distance * cost_per_unit, true)
+	_advance_step(delta)
+
+func _travel_rotation() -> float:
+	return _grip_aim_rotation if _gripped_move.is_valid() else marker.rotation
+
+func _update_motion(delta: float) -> void:
+	velocity = Vector2.ZERO
+	if posture_target >= 0:
+		_advance_posture(delta)
+		return
+	if bed and bed.transferring:
+		var intent := Input.get_vector("move_west", "move_east", "move_north", "move_south")
+		if reverse_mode and not uses_standing_hop() and Input.is_action_pressed("move_south"):
+			intent = Vector2.DOWN.rotated(marker.rotation)
+		elif intent.is_zero_approx():
+			intent = movement_stick()
+		if _pointer_moves_player():
+			intent = global_position.direction_to(_pointer_destination())
+		bed.advance(self, delta, intent)
+		return
+	if step.active:
+		_advance_step(delta)
+		return
+	var between_steps := step.cooldown > 0.00001
+	if between_steps:
+		step.advance(self, delta)
+	var movement: Dictionary = POSTURE_MOVEMENT[posture]
+	var sprinting := Input.is_action_pressed("sprint") or _touch_sprint
+	var hopping := uses_standing_hop()
+	var walking := not hopping and not uses_scoot()
+	var penalty := body.movement_penalty(walking)
+	if walking and inventory.feet_occupied():
+		penalty = maxi(penalty, FOOT_CARRY_WALK_PENALTY)
+	var posture_speed: float = base_move_speed() * movement.move * (SPRINT_MULTIPLIER if sprinting else 1.0)
+	var move_speed: float = posture_speed * SPEED_FACTORS[penalty] * (0.5 if pleasure.after_left > 0.0 else 1.0)
+	var stick := movement_stick()
+	var keys := Input.get_vector("move_west", "move_east", "move_north", "move_south")
+	if _drag_goal.is_valid() and (not stick.is_zero_approx() or not keys.is_zero_approx()):
+		pointer_steering = false
+		_drag_needs_origin = true
+		_pending_swivel = 0.0
+	elif _pointer_moves_player() and _mouse_swivel.is_valid() and not exhausted and not is_zero_approx(_pending_swivel):
+		var limit := deg_to_rad(turn_speed_degrees) * float(movement.turn) * delta
+		var arc := clampf(_pending_swivel, -limit, limit)
+		_pivot_grip(arc)
+		_pending_swivel -= arc
+	var backing := reverse_mode and not hopping and (Input.is_action_pressed("move_south") or stick.y > 0.5)
+	var backward := Vector2.DOWN.rotated(marker.rotation) if _grip_reverse_axis.is_zero_approx() else _grip_reverse_axis
+	var input_speed := move_speed * cast_move_factor if walking else move_speed
+	var requested := backward * input_speed if backing else _requested_velocity(input_speed, delta, keys, stick)
+	var aiming := not requested.is_zero_approx()
+	var alignment := 1.0
+	if aiming and not exhausted and not backing:
+		var target_angle := requested.angle() + PI / 2.0
+		var turn_rate: float = turn_speed_degrees * movement.turn
+		var heading := rotate_toward(_travel_rotation(), target_angle, deg_to_rad(turn_rate) * delta)
+		if _gripped_move.is_valid():
+			_grip_aim_rotation = heading
+			if not (_pointer_moves_player() and _drag_goal.is_valid()):
+				var turn := rotate_toward(marker.rotation, target_angle, deg_to_rad(turn_rate) * delta)
+				_pivot_grip(angle_difference(marker.rotation, turn))
+		else:
+			var at := marker.turn_center(posture, global_rotation + heading, true)
+			if at != Vector2.INF and support_allows_pose(at, global_rotation + heading, posture):
+				if not is_zero_approx(angle_difference(marker.rotation, heading)):
+					voluntary_action.emit()
+				global_position = at
+				marker.rotation = heading
+				marker.force_update_transform()
+			heading = marker.rotation
+		alignment = cos(angle_difference(heading, target_angle))
+
+	var pointer_active := not backing and _pointer_moves_player()
+	var input_amount := requested.length() / move_speed
+	if hopping:
+		var keyboard_hop := _keyboard_hop_requested(keys)
+		if not stick.is_zero_approx() and not keyboard_hop and not pointer_active:
+			_stick_grace_left = 0.15
+		elif not keyboard_hop and not pointer_active and _stick_grace_left > 0.0 and (windup_elapsed > 0.0 or _hop_chain_started) and not exhausted:
+			# Preserve aim while the stick passes through neutral.
+			_stick_grace_left = maxf(0.0, _stick_grace_left - delta)
+			return
+		else:
+			_stick_grace_left = 0.0
+		var wants_jump := aiming and (keyboard_hop or pointer_active or not stick.is_zero_approx())
+		if not wants_jump or exhausted:
+			_cancel_windup()
+			if not between_steps:
+				_rest(delta)
+		elif not between_steps:
+			var distance := hop_distance() * input_amount
+			if pointer_active:
+				distance = minf(distance, global_position.distance_to(_pointer_destination()))
+			_prepare_hop(distance, move_speed, sprinting, alignment, delta)
+		return
+
+	_cancel_windup()
+	if not aiming or exhausted:
+		_rest(delta)
+		return
+	if between_steps:
+		return
+	var drain: float = movement.drain + (SPRINT_EXTRA_DRAIN if sprinting else 0.0)
+	if not walking:
+		if alignment >= 0.985:
+			# Normalize full input after the Vector2 round trip so two full steps
+			# reach an exact stamina threshold even with a fractional move speed.
+			var distance := SCOOT_DISTANCE if is_equal_approx(input_amount, 1.0) else SCOOT_DISTANCE * input_amount
+			if pointer_active:
+				distance = minf(distance, global_position.distance_to(_pointer_destination()))
+			var direction := backward if backing else Vector2.UP.rotated(_travel_rotation())
+			# Slowing the next scoot must not bill its cooldown as movement.
+			_start_scoot(direction, distance, move_speed, drain / posture_speed, delta)
+		return
+
+	velocity = requested * clampf(alignment, 0.0, 1.0)
+	var cost_per_unit := drain / move_speed
+	if cost_per_unit > 0.0:
+		velocity = velocity.limit_length(stamina_budget() / (cost_per_unit * delta))
+	velocity *= door_motion_factor(velocity * delta)
+	var start := global_position
+	var planned_distance := velocity.length() * delta
+	perform_motion(velocity * delta, true)
+	var actual := global_position - start
+	if not _travel_reported and not actual.is_zero_approx():
+		_travel_reported = true
+		voluntary_action.emit()
+		action_reported.emit("你迈开了步子", &"walk")
+	# Collision recovery at a stationary wall can move the body by a few thousandths.
+	var walked_distance := actual.length()
+	if walked_distance > 0.01:
+		walked.emit(walked_distance, delta)
+	if _gripped_move.is_valid():
+		velocity = actual / delta
+	if cost_per_unit > 0.0:
+		spend_stamina(minf(planned_distance, walked_distance) * cost_per_unit)

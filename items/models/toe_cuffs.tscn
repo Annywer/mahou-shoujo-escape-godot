@@ -1,0 +1,45 @@
+[gd_scene format=3]
+
+[sub_resource type="StandardMaterial3D" id="Silver"]
+albedo_color = Color(0.83, 0.86, 0.9, 1)
+metallic = 0.82
+roughness = 0.25
+
+[sub_resource type="TorusMesh" id="Band"]
+material = SubResource("Silver")
+inner_radius = 0.39
+outer_radius = 0.54
+rings = 64
+ring_segments = 32
+
+[sub_resource type="BoxMesh" id="Joint"]
+material = SubResource("Silver")
+size = Vector3(0.19, 0.25, 0.20)
+
+[sub_resource type="StandardMaterial3D" id="Recess"]
+albedo_color = Color(0.12, 0.14, 0.17, 1)
+metallic = 0.45
+roughness = 0.48
+
+[sub_resource type="BoxMesh" id="Keyway"]
+material = SubResource("Recess")
+size = Vector3(0.059, 0.023, 0.004)
+
+[node name="ToeCuffs" type="Node3D"]
+
+[node name="LeftBand" type="MeshInstance3D" parent="."]
+position = Vector3(-0.54, 0, 0)
+scale = Vector3(1, 2.1, 1.08)
+mesh = SubResource("Band")
+
+[node name="RightBand" type="MeshInstance3D" parent="."]
+position = Vector3(0.54, 0, 0)
+scale = Vector3(1, 2.1, 1.08)
+mesh = SubResource("Band")
+
+[node name="Link" type="MeshInstance3D" parent="."]
+mesh = SubResource("Joint")
+
+[node name="LockSlot" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, 0.101)
+mesh = SubResource("Keyway")

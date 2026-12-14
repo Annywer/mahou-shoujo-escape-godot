@@ -1,0 +1,159 @@
+[gd_scene format=3]
+
+[sub_resource type="StandardMaterial3D" id="Steel"]
+albedo_color = Color(0.325, 0.396, 0.471, 1)
+
+[sub_resource type="StandardMaterial3D" id="Silver"]
+albedo_color = Color(0.647, 0.733, 0.765, 1)
+
+[sub_resource type="StandardMaterial3D" id="Panel"]
+albedo_color = Color(0.157, 0.259, 0.318, 1)
+
+[sub_resource type="StandardMaterial3D" id="Light"]
+albedo_color = Color(0.533, 0.945, 0.906, 1)
+emission_enabled = true
+emission = Color(0.533, 0.945, 0.906, 1)
+emission_energy_multiplier = 0.35
+
+[sub_resource type="CylinderMesh" id="ShellMesh"]
+material = SubResource("Steel")
+top_radius = 0.43
+bottom_radius = 0.43
+height = 1.24
+radial_segments = 8
+rings = 0
+
+[sub_resource type="CylinderMesh" id="ShoulderMesh"]
+material = SubResource("Steel")
+top_radius = 0.29
+bottom_radius = 0.43
+height = 0.21
+radial_segments = 8
+rings = 0
+
+[sub_resource type="CylinderMesh" id="CapMesh"]
+material = SubResource("Silver")
+top_radius = 0.29
+bottom_radius = 0.29
+height = 0.14
+radial_segments = 8
+rings = 0
+
+[sub_resource type="CylinderMesh" id="FootMesh"]
+material = SubResource("Steel")
+top_radius = 0.43
+bottom_radius = 0.29
+height = 0.2
+radial_segments = 8
+rings = 0
+
+[sub_resource type="CylinderMesh" id="UpperRingMesh"]
+material = SubResource("Silver")
+top_radius = 0.445
+bottom_radius = 0.445
+height = 0.11
+radial_segments = 8
+rings = 0
+
+[sub_resource type="CylinderMesh" id="LowerRingMesh"]
+material = SubResource("Silver")
+top_radius = 0.445
+bottom_radius = 0.445
+height = 0.11
+radial_segments = 8
+rings = 0
+
+[sub_resource type="BoxMesh" id="PanelMesh"]
+material = SubResource("Panel")
+size = Vector3(0.55, 0.45, 0.08)
+
+[sub_resource type="BoxMesh" id="Pulse0Mesh"]
+material = SubResource("Light")
+size = Vector3(0.104, 0.025, 0.015)
+
+[sub_resource type="BoxMesh" id="Pulse1Mesh"]
+material = SubResource("Light")
+size = Vector3(0.14438404810405298, 0.025, 0.015)
+
+[sub_resource type="BoxMesh" id="Pulse2Mesh"]
+material = SubResource("Light")
+size = Vector3(0.26284734276258603, 0.025, 0.015)
+
+[sub_resource type="BoxMesh" id="Pulse3Mesh"]
+material = SubResource("Light")
+size = Vector3(0.21759273071502333, 0.025, 0.015)
+
+[sub_resource type="BoxMesh" id="Pulse4Mesh"]
+material = SubResource("Light")
+size = Vector3(0.09600609733428361, 0.025, 0.015)
+
+[sub_resource type="BoxMesh" id="Pulse5Mesh"]
+material = SubResource("Light")
+size = Vector3(0.104, 0.025, 0.015)
+
+[node name="ShockCapsule" type="Node3D"]
+
+[node name="Shell" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, 0)
+rotation = Vector3(0, 0, 0)
+mesh = SubResource("ShellMesh")
+
+[node name="Shoulder" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.725, 0)
+rotation = Vector3(0, 0, 0)
+mesh = SubResource("ShoulderMesh")
+
+[node name="Cap" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.9, 0)
+rotation = Vector3(0, 0, 0)
+mesh = SubResource("CapMesh")
+
+[node name="Foot" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.72, 0)
+rotation = Vector3(0, 0, 0)
+mesh = SubResource("FootMesh")
+
+[node name="UpperRing" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.49, 0)
+rotation = Vector3(0, 0, 0)
+mesh = SubResource("UpperRingMesh")
+
+[node name="LowerRing" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.49, 0)
+rotation = Vector3(0, 0, 0)
+mesh = SubResource("LowerRingMesh")
+
+[node name="Panel" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, 0.4)
+rotation = Vector3(0, 0, 0)
+mesh = SubResource("PanelMesh")
+
+[node name="Pulse0" type="MeshInstance3D" parent="."]
+position = Vector3(-0.195, 0.0, 0.449)
+rotation = Vector3(0, 0, 0.0)
+mesh = SubResource("Pulse0Mesh")
+
+[node name="Pulse1" type="MeshInstance3D" parent="."]
+position = Vector3(-0.11499999999999999, 0.055, 0.449)
+rotation = Vector3(0, 0, 1.0040671092713904)
+mesh = SubResource("Pulse1Mesh")
+
+[node name="Pulse2" type="MeshInstance3D" parent="."]
+position = Vector3(-0.0325, -0.0049999999999999975, 0.449)
+rotation = Vector3(0, 0, -1.1790963873574725)
+mesh = SubResource("Pulse2Mesh")
+
+[node name="Pulse3" type="MeshInstance3D" parent="."]
+position = Vector3(0.0575, -0.027499999999999997, 0.449)
+rotation = Vector3(0, 0, 1.1401038154083887)
+mesh = SubResource("Pulse3Mesh")
+
+[node name="Pulse4" type="MeshInstance3D" parent="."]
+position = Vector3(0.125, 0.0325, 0.449)
+rotation = Vector3(0, 0, -0.9151007005533606)
+mesh = SubResource("Pulse4Mesh")
+
+[node name="Pulse5" type="MeshInstance3D" parent="."]
+position = Vector3(0.195, 0.0, 0.449)
+rotation = Vector3(0, 0, 0.0)
+mesh = SubResource("Pulse5Mesh")

@@ -1,0 +1,16 @@
+[gd_resource type="Resource" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://items/item.gd" id="1"]
+[ext_resource type="Texture2D" path="res://items/rusty_saw.png" id="2"]
+
+[ext_resource type="PackedScene" path="res://items/models/rusty_saw.glb" id="3"]
+
+[resource]
+script = ExtResource("1")
+display_name = "生锈的锯条"
+icon = ExtResource("2")
+inspect_model = ExtResource("3")
+inspection_note = "锯齿间留着深褐色的锈迹，断面仍有金属光泽。可用来切割拘束具。"
+exposed_blade_length = 1.7
+maximum_uses = 3
+effect_fraction = 0.05

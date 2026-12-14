@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+ <defs>
+  <radialGradient id="halo"><stop stop-color="#95f5ff"/><stop offset=".23" stop-color="#4dc9ff" stop-opacity=".85"/><stop offset=".55" stop-color="#296bff" stop-opacity=".44"/><stop offset="1" stop-color="#435dff" stop-opacity="0"/></radialGradient>
+  <radialGradient id="core" cx=".43" cy=".37" r=".68"><stop stop-color="#fff"/><stop offset=".28" stop-color="#c6ffff"/><stop offset=".65" stop-color="#62e4ff"/><stop offset="1" stop-color="#3475ef"/></radialGradient>
+  <linearGradient id="ribbon" x2=".7" y2="1"><stop stop-color="#ecffff"/><stop offset=".42" stop-color="#7be6ff"/><stop offset="1" stop-color="#5287ff" stop-opacity=".15"/></linearGradient>
+ </defs>
+ <circle cx="64" cy="65" r="60" fill="url(#halo)"/>
+ <path d="M40 84C25 70 37 52 51 43c11-7 16-14 18-22 4 16-3 24-12 33-11 10-18 19-17 30Z" fill="url(#ribbon)"/>
+ <path d="M92 46c8 18 0 32-14 42-10 7-15 11-19 21 0-13 7-22 15-29 12-10 19-20 18-34Z" fill="url(#ribbon)"/>
+ <path d="M52 77c-6-9-1-18 7-24 6-5 8-9 9-14 4 7 2 13 2 16 8 2 12 12 7 20-5 10-19 12-25 2Z" fill="url(#core)"/>
+ <path d="M45 65c7-14 23-20 40-19M38 87c13 7 39-1 53-16" fill="none" stroke="#adf7ff" stroke-width="1.5" stroke-linecap="round"/>
+ <g fill="#d4ffff"><path d="m92 27 1.6 5.4L99 34l-5.4 1.6L92 41l-1.6-5.4L85 34l5.4-1.6Z"/><path d="m30 74 1 3.3 3.3 1-3.3 1-1 3.3-1-3.3-3.3-1 3.3-1Z"/><circle cx="78" cy="20" r="1.6"/><circle cx="42" cy="99" r="2"/></g>
+</svg>

@@ -1,0 +1,16 @@
+[gd_resource type="Resource" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://items/item.gd" id="1"]
+[ext_resource type="Texture2D" path="res://items/exit_keycard.png" id="2"]
+
+[ext_resource type="PackedScene" path="res://items/models/exit_keycard.glb" id="3"]
+
+[resource]
+script = ExtResource("1")
+display_name = "大门钥匙卡"
+icon = ExtResource("2")
+inspect_model = ExtResource("3")
+inspection_note = "卡面压着一组金色触点。把它贴近出口门禁的读卡器。"
+use_method = 5
+key_for = &"exit_access"
+reusable = true

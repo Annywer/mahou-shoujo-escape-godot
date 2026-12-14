@@ -1,0 +1,208 @@
+extends RefCounted
+
+const Binding := preload("res://player/restraint.gd")
+signal zone_scored
+signal hold_lost
+enum Phase { READY, ACTIVE, FINISHED }
+const DRAIN := 4.0
+const RAIL_LENGTH := 13.0
+const REST_LENGTH := [8.60, 7.76, 6.92, 6.08, 5.24]
+const EXTENSION_PER_STRENGTH := 0.12
+const SIDE_SHIFT := 3.15
+const ZONE_STOP_LEVEL := 5
+const ZONE_SPEED_PER_LEVEL := 0.12
+const FINAL_REFERENCE := [0.0, 2.6, 3.4, 7.2, 9.2]
+# Distances are measured from the center to the inner edge of a zone.
+const SINGLE_NEAR := [4.82, 5.37, 5.87, 6.26, 5.89]
+
+var phase := Phase.READY
+const DEX_MARGIN := 0.025
+var strength: int
+var dexterity: int
+var level: int
+var other_region_levels := 0
+var zone_speed: float:
+	get: return ZONE_SPEED_PER_LEVEL * maxi(0, ZONE_STOP_LEVEL - level - other_region_levels)
+var result_damage := 0.0
+var total_pairs: int
+var ordinary_zones: int:
+	get: return 2 * (total_pairs - 1)
+var completed := 0
+var active_side: int
+var second_side := false
+var zones: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]
+var hold_factor := 1.0
+var _base_hold := 0.0
+var hold_seconds: float:
+	get: return _base_hold * hold_factor
+var held := [false, false]
+var ends := Vector2.ZERO
+var dwell := 0.0
+var rest_half: float
+var extension: float
+var _strokes := Vector2.ZERO
+var pull_fraction: Vector2:
+	get: return _strokes
+var _final_starts: Vector2
+var _single_near: float
+var _single_span: float
+var _single_width: float
+var _single_hold: float
+var _tension: float
+var _rng := RandomNumberGenerator.new()
+
+func _init(binding: Binding, effective_strength: int, layout_seed: int = randi(), effective_dexterity := 0) -> void:
+	_rng.seed = layout_seed
+	level = binding.level
+	var tight := binding.state() == Binding.State.TIGHT
+	total_pairs = 3 if tight else 2
+	var tier := binding.level - 1
+	rest_half = 0.5 * REST_LENGTH[tier]
+	ends = Vector2(rest_half, rest_half)
+	var wear := binding.remaining_ratio(Binding.Method.STRUGGLE)
+	var excess := maxf(0.0, wear - 1.0)
+	var tension := wear + excess * (1.0 + 0.5 * excess)
+	_tension = tension
+	set_attributes(effective_strength, effective_dexterity)
+	active_side = _rng.randi_range(0, 1)
+	var reference := maxf(0.0, FINAL_REFERENCE[tier] + 5.0 * (tension - 1.0))
+	var stagger := 0.18 + 0.025 * tier
+	# At the reference force one stroke is full and the other trails by stagger.
+	var center := rest_half + EXTENSION_PER_STRENGTH * reference * (1.0 - 0.5 * stagger)
+	_final_starts = Vector2(center - SIDE_SHIFT * stagger, center + SIDE_SHIFT * stagger)
+	if active_side == 1:
+		_final_starts = Vector2(_final_starts.y, _final_starts.x)
+	_single_near = maxf(SINGLE_NEAR[tier] + 0.24 * (tension - 0.5), maxf(_final_starts.x, _final_starts.y) + 0.12)
+	_single_span = maxf(1.0, 2.45 - 0.43 * tier) + 0.55 * (tension - 0.5)
+	_place_targets()
+
+func set_attributes(value: int, dex: int) -> void:
+	var old_margin := DEX_MARGIN * dexterity
+	dexterity = maxi(0, dex)
+	strength = value
+	extension = EXTENSION_PER_STRENGTH * strength
+	_single_width = (2.05 + 0.10 * strength - 0.20 * (level-1)) / (0.35 + 0.65 * _tension)
+	_single_width *= 0.85 if total_pairs == 3 else 1.0
+	_single_hold = (1.35 + 0.11 * (level-1) - 0.025 * strength) * (0.65 + 0.35 * _tension)
+	var final := is_final_pair()
+	_base_hold = _single_hold * (1.25 if final else 1.0)
+	for side in 2:
+		if zones[side].y > 0.0:
+			zones[side] = _window(zones[side].x + old_margin, final)
+	_move_ends(0.0)
+
+func _window(inner: float, final: bool) -> Vector2:
+	var margin := dexterity * DEX_MARGIN
+	return Vector2(inner - margin, inner + _single_width * (0.80 if final else 1.0) + margin)
+
+func is_final_pair() -> bool:
+	return completed == total_pairs - 1
+
+func _place_targets() -> void:
+	dwell = 0.0
+	if is_final_pair():
+		_base_hold = 1.25 * _single_hold
+		for side in 2:
+			var inner := _final_starts[side]
+			zones[side] = _window(inner, true)
+	else:
+		_base_hold = _single_hold
+		var inner := _single_near + _single_span * pow(_rng.randf(), 3.0)
+		zones[active_side] = _window(inner, false)
+		zones[1 - active_side] = Vector2.ZERO
+
+func press(side: int, down: bool) -> void:
+	if phase == Phase.FINISHED:
+		return
+	held[side] = down
+	if down:
+		phase = Phase.ACTIVE
+
+func on_target(side: int) -> bool:
+	var zone := zones[side]
+	return zone.y > 0.0 and ends[side] >= zone.x and ends[side] <= zone.y
+
+func _move_ends(step: float) -> void:
+	for side in 2:
+		var rate := 0.98 if held[side] else 0.73
+		_strokes[side] = move_toward(_strokes[side], float(held[side]), rate * step)
+	# Unequal pulls shift the whole strap. Equal pulls stretch it about the center.
+	var half_length := rest_half + extension * (_strokes.x + _strokes.y) * 0.5
+	var shift_limit := half_length - 0.65
+	var shift := clampf(SIDE_SHIFT * (_strokes.y - _strokes.x), -shift_limit, shift_limit)
+	ends = Vector2(half_length - shift, half_length + shift)
+
+func _advance_targets(step: float) -> void:
+	var travel := zone_speed * step
+	if travel > 0.0:
+		for side in 2:
+			var zone := zones[side]
+			if not held[side] or _strokes[side] < 1.0 or zone.y == 0.0:
+				continue
+			var width := zone.y - zone.x
+			var grip := ends[side]
+			if grip < zone.x:
+				var inner := move_toward(zone.x, grip, travel)
+				zones[side] = Vector2(inner, inner + width)
+			elif grip > zone.y:
+				var outer := move_toward(zone.y, grip, travel)
+				zones[side] = Vector2(outer - width, outer)
+	var final_pair := is_final_pair()
+	var aligned := on_target(0) and on_target(1) if final_pair else on_target(active_side)
+	if not aligned:
+		if dwell >= 0.2:
+			hold_lost.emit()
+		dwell = 0.0
+		return
+	dwell += step
+	if dwell + 0.000001 < hold_seconds:
+		return
+	if final_pair:
+		completed += 1
+		phase = Phase.FINISHED
+		zone_scored.emit()
+		return
+	active_side = 1 - active_side
+	if second_side:
+		completed += 1
+	second_side = not second_side
+	_place_targets()
+	zone_scored.emit()
+
+# Returns stamina spent over the portion of this tick actually played.
+func advance(delta: float, stamina: float) -> float:
+	if phase != Phase.ACTIVE:
+		return 0.0
+	var pulling: bool = held[0] or held[1]
+	var allowed := delta
+	if pulling:
+		allowed = minf(allowed, stamina / DRAIN)
+	var played := 0.0
+	while played < allowed and phase == Phase.ACTIVE:
+		var step := minf(1.0 / 60.0, allowed - played)
+		_move_ends(step)
+		_advance_targets(step)
+		played += step
+	var spent := minf(stamina, played * DRAIN) if pulling else 0.0
+	if stamina - spent <= 0.00001:
+		phase = Phase.FINISHED
+	return spent
+
+func quality_after(steps: int) -> float:
+	if steps == ordinary_zones + 1:
+		return 1.0
+	return 0.5 * steps / ordinary_zones
+
+func scored_steps() -> int:
+	if completed == total_pairs:
+		return ordinary_zones + 1
+	return 2 * completed + int(second_side)
+
+func quality() -> float:
+	return quality_after(scored_steps())
+
+func zone_damage(neighbor_divisor: int = 1) -> int:
+	@warning_ignore("integer_division")
+	var bonus := strength / (4 * level * maxi(1, neighbor_divisor))
+	var per_zone := 1 + bonus if total_pairs == 3 else 3 + 2 * bonus
+	return per_zone * ordinary_zones if completed == total_pairs else per_zone

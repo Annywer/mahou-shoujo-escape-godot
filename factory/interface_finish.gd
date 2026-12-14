@@ -1,0 +1,201 @@
+extends RefCounted
+
+const LockIcon := preload("res://factory/art/commands/locked_slot.svg")
+const WornIcon := preload("res://factory/art/commands/worn_buckle.svg")
+const Display := preload("res://factory/art/fonts/display.otf")
+const Gold := Color("#f3d39a")
+const GoldWash := Color("#493b32")
+const Midnight := Color("#101825")
+const Ocean := Color("#162435")
+const Rim := Color("#34485d")
+const Accent := Color("#594f99")
+const Highlight := Color("#b2b9fa")
+const Mint := Color("#91d6c6")
+const Ink := Color("#101426")
+const Edge := Color("#4a526e")
+const Paper := Color("#e8eafa")
+
+const Enamel := Color("#23273d")
+const Inset := Color("#1b1f32")
+const Quiet := Color("#b9c2dc")
+const Plate := Color("#272d47")
+const Print := Color("#e2e7fa")
+const PrintedGreen := Color("#83d4bc")
+const Height := preload("res://items/item.gd").Height
+const HeightColors := {Height.LOW: Color("#78d2ff"), Height.MEDIUM: Color("#c1a6ff"), Height.HIGH: Color("#ffa6c5")}
+
+static func removal_action(button: Button) -> void:
+	for state in ["normal", "hover", "pressed"]:
+		var tint := Gold if state == "normal" else (Color("#ffe7b3") if state == "hover" else Color("#dfb478"))
+		button.add_theme_stylebox_override(state, box(tint, Gold, 8, 4, 4))
+		button.add_theme_color_override("font_color" if state == "normal" else "font_%s_color" % state, Midnight)
+	button.add_theme_color_override("font_focus_color", Midnight)
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+static func spark(c: CanvasItem, center: Vector2, radius: float, color: Color) -> void:
+	var points := PackedVector2Array()
+	for i in 8:
+		var direction := Vector2.from_angle(i*PI/4.0)
+		points.append(center + direction*Vector2(.79,1)*radius*(1 if i%2==0 else .26))
+	c.draw_colored_polygon(points,color)
+
+# The key is drawn in one ink, with the star punched through the bow.
+static func draw_key(c: CanvasItem, center: Vector2, radius: float, angle: float, ink: Color) -> void:
+	var transform := Transform2D(angle, center).scaled_local(Vector2.ONE * radius)
+	var stem := PackedVector2Array([
+		Vector2(0.82,-0.15), Vector2(3.37,-0.15), Vector2(3.52,0),
+		Vector2(3.52,0.58), Vector2(3.24,0.58), Vector2(3.24,0.30),
+		Vector2(2.99,0.30), Vector2(2.99,0.50), Vector2(2.72,0.50),
+		Vector2(2.72,0.14), Vector2(0.82,0.14)])
+	c.draw_colored_polygon(transform * stem, ink)
+	for i in 10:
+		var a := (i / 10.0) * TAU - PI / 2.0
+		var b := a + TAU / 10.0
+		var inner_a := Vector2.from_angle(a) * (0.57 if i % 2 == 0 else 0.28)
+		var inner_b := Vector2.from_angle(b) * (0.28 if i % 2 == 0 else 0.57)
+		var section := PackedVector2Array([inner_a])
+		for j in 5:
+			section.append(Vector2.from_angle(lerpf(a,b,j / 4.0)))
+		section.append(inner_b)
+		c.draw_colored_polygon(transform * section, ink)
+
+static func portrait_field(c: Control) -> void:
+	var extent := c.size
+	c.draw_rect(Rect2(Vector2.ZERO,extent), Color("#494d6c"))
+	c.draw_colored_polygon(PackedVector2Array([Vector2(0,extent.y*0.74),
+		Vector2(extent.x,extent.y*0.39),extent,Vector2(0,extent.y)]),Color("#373d58"))
+	draw_key(c,Vector2(extent.x*0.79,extent.y*0.22),extent.x*0.62,2.18,Color("#555974"))
+
+static func box(color: Color, line: Color, x: float, y: float, radius := 5) -> StyleBoxFlat:
+	var skin := StyleBoxFlat.new()
+	skin.bg_color = color
+	skin.border_color = line
+	skin.set_border_width_all(1)
+	skin.set_corner_radius_all(radius)
+	skin.content_margin_left = x
+	skin.content_margin_right = x
+	skin.content_margin_top = y
+	skin.content_margin_bottom = y
+	return skin
+
+static func print_header(parent: Container) -> HBoxContainer:
+	var band := PanelContainer.new()
+	band.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var skin := box(Plate,Color.TRANSPARENT,15,8,0)
+	skin.set_border_width_all(0)
+	band.add_theme_stylebox_override("panel",skin)
+	parent.add_child(band)
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation",12)
+	band.add_child(row)
+	return row
+
+static func window() -> StyleBox:
+	return preload("res://factory/folded_page.gd").new()
+
+static func label(caption: String, points: int, color := Paper, heading := false) -> Label:
+	var node := Label.new()
+	node.text = caption
+	node.add_theme_font_size_override("font_size",points)
+	node.add_theme_color_override("font_color",color)
+	if heading: node.add_theme_font_override("font",Display)
+	return node
+
+static func configure(theme: Theme) -> void:
+	var focus := box(Color.TRANSPARENT,Highlight,1,1)
+	focus.draw_center = false
+	focus.set_border_width_all(2)
+	for type in ["Button","CheckButton","OptionButton","MenuButton","HSlider"]:
+		theme.set_stylebox("focus",type,focus)
+	for type in ["Button","OptionButton","MenuButton"]:
+		theme.set_stylebox("normal",type,box(Color("#30364e"),Edge,10,5))
+		theme.set_stylebox("hover",type,box(Color("#3d4663"),Color("#8592b8"),10,5))
+		theme.set_stylebox("pressed",type,box(Color("#464367"),Highlight,10,5))
+		theme.set_stylebox("disabled",type,box(Color("#202439"),Color("#41465d"),10,5))
+		theme.set_color("font_color",type,Paper)
+		theme.set_color("font_disabled_color",type,Color("#9ca5bd"))
+	theme.set_type_variation(&"PrimaryAction", &"Button")
+	for state in ["normal", "hover", "pressed"]:
+		var fill := Accent if state == "normal" else (Color("#665b9c") if state == "hover" else Color("#4a447d"))
+		theme.set_stylebox(state, &"PrimaryAction", box(fill, fill, 14, 6, 3))
+	for color_name in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
+		theme.set_color(color_name, &"PrimaryAction", Paper)
+	theme.set_type_variation(&"SpellSlot", &"Button")
+	var spell_skins := {
+		"normal": [Color("#272942"), Color("#494d73")],
+		"hover": [Color("#464c71b8"), Highlight],
+		"pressed": [Color("#665e98ee"), Paper],
+		"disabled": [Color("#1b2334"), Color("#343f57")],
+	}
+	for state in spell_skins:
+		var colors: Array = spell_skins[state]
+		theme.set_stylebox(state, &"SpellSlot", box(colors[0], colors[1], 3, 4, 4))
+	theme.set_constant("icon_max_width", &"SpellSlot", 30)
+	theme.set_color("icon_normal_color", &"SpellSlot", Color.WHITE)
+	theme.set_color("icon_disabled_color", &"SpellSlot", Color("#82869d"))
+	for worn in [false, true]:
+		var part_type := &"WornBodySlot" if worn else &"BodySlot"
+		theme.set_type_variation(part_type, &"Button")
+		var sensitive_type := &"SensitiveWornBodySlot" if worn else &"SensitiveBodySlot"
+		theme.set_type_variation(sensitive_type, part_type)
+		var base := Color("#214047") if worn else Color("#192638")
+		var over := Color("#305654") if worn else Color("#273f55")
+		var picked := Gold
+		for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed"]:
+			var selected := state == &"pressed" or state == &"hover_pressed"
+			var fill := picked if selected else (over if state == &"hover" else base)
+			var skin := box(fill, Color("#ffebbf") if selected else (Color("#43706f") if worn else Rim), 4, 3, 5)
+			skin.set_border_width_all(1 if selected or worn else 0)
+			skin.border_width_bottom = 2 if selected else 1
+			if worn:
+				skin.content_margin_left = 6
+			theme.set_stylebox(state, part_type, skin)
+			var sensitive_skin := skin.duplicate() as StyleBoxFlat
+			sensitive_skin.content_margin_right = 38
+			theme.set_stylebox(state, sensitive_type, sensitive_skin)
+		theme.set_color("font_color", part_type, Print if worn else Color("#c5cce2"))
+		theme.set_color("font_hover_color", part_type, Print if worn else Paper)
+		theme.set_color("font_focus_color", part_type, Print if worn else Paper)
+		theme.set_color("font_pressed_color", part_type, Midnight)
+		theme.set_color("font_hover_pressed_color", part_type, Midnight)
+		theme.set_font_size("font_size", part_type, 16)
+		theme.set_constant("h_separation", part_type, 2)
+		theme.set_constant("icon_max_width",part_type,14)
+	var slot_mark := Color("#a7fbe6")
+	for state in ["icon_normal_color","icon_hover_color","icon_pressed_color","icon_hover_pressed_color","icon_focus_color"]:
+		theme.set_color(state, &"WornBodySlot", Midnight if "pressed" in state else slot_mark)
+	for type in ["TabBar","TabContainer"]:
+		var selected_tab := box(Accent, Highlight, 10, 5, 2)
+		selected_tab.set_border_width_all(0)
+		selected_tab.border_width_bottom = 3
+		theme.set_stylebox("tab_selected", type, selected_tab)
+		theme.set_stylebox("tab_unselected", type, box(Inset, Edge, 10, 5, 2))
+		theme.set_stylebox("tab_hovered", type, box(Enamel, Quiet, 10, 5, 2))
+		theme.set_color("font_selected_color", type, Print)
+		theme.set_color("font_unselected_color", type, Quiet)
+		theme.set_color("font_hovered_color", type, Paper)
+	var separator := StyleBoxLine.new()
+	separator.color = Color("#3c425c")
+	separator.thickness = 1
+	theme.set_stylebox("separator", "HSeparator", separator)
+	var heart := StyleBoxTexture.new()
+	heart.texture = preload("res://factory/art/commands/sensitivity_heart.svg")
+	theme.set_type_variation(&"SensitivityValue", &"Label")
+	theme.set_stylebox("normal", &"SensitivityValue", heart)
+	theme.set_color("font_color", &"SensitivityValue", Color("#482034"))
+	theme.set_font_size("font_size", &"SensitivityValue", 14)
+	theme.set_stylebox("panel","PopupMenu",box(Color("#1d2236"),Edge,8,6))
+	theme.set_stylebox("hover","PopupMenu",box(Color("#3b3c59"),Highlight,6,4))
+	theme.set_constant("v_separation","PopupMenu",10)
+	theme.set_constant("h_separation","PopupMenu",10)
+	theme.set_stylebox("panel","TooltipPanel",box(Color("#1d2135fa"),Edge,10,6))
+	theme.set_font_size("font_size","TooltipLabel",14)
+	theme.set_stylebox("scroll","VScrollBar",box(Color("#1d2236"),Color.TRANSPARENT,2,2))
+	theme.set_stylebox("grabber","VScrollBar",box(Color("#697495"),Color.TRANSPARENT,3,3))
+	theme.set_stylebox("slider","HSlider",box(Color("#393e57"),Color("#57617e"),3,3))
+	theme.set_stylebox("grabber_area","HSlider",box(Color("#807cc2"),Highlight,3,3))
+
+static func reveal(surface: Control) -> void:
+	surface.modulate.a = 0.38
+	surface.create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS).tween_property(surface,"modulate:a",1.0,0.15).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)

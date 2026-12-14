@@ -1,0 +1,204 @@
+@tool
+extends "res://factory/openable.gd"
+
+const FloorPlan := preload("res://factory/floor.gd")
+const DoorArt := preload("res://factory/art/slide_panel.webp")
+const KnobArt := preload("res://factory/art/round_knob.png")
+const Footprints := preload("res://factory/art/prop_footprints.tres")
+const MAX_ANGLE := deg_to_rad(120.0)
+const OPEN_ANGLE := deg_to_rad(75.0)
+const ANGLE_STEP := deg_to_rad(2.0)
+
+# The pin sits toward the corridor face of the jamb so the leaf can swing clear.
+var hinge := Vector2(15.3, 5.6)
+var leaf_size := Vector2(32.45, 3.4)
+var handle_center := Vector2(-27.7, 2.9)
+var leaf_art := DoorArt
+var angle := 0.0
+var _start_angle := 0.0
+var _leaf: StaticBody2D
+var _query := PhysicsShapeQueryParameters2D.new()
+
+func _ready() -> void:
+	if Engine.is_editor_hint():
+		return
+	_leaf = StaticBody2D.new()
+	_leaf.collision_layer = collision_layer
+	_leaf.name = "HingedPanel"
+	add_child(_leaf)
+	var panel := CollisionShape2D.new()
+	panel.shape = Footprints.shape_for(leaf_art, leaf_size)
+	_leaf.add_child(panel)
+	_leaf.transform = _panel_transform(0.0)
+	_query.shape = panel.shape
+	_query.collision_mask = DOOR_SWEEP_MASK
+
+func panel_pose() -> Transform2D:
+	return global_transform * _panel_transform(angle)
+
+func sight_leaf() -> PackedVector2Array:
+	return panel_pose() * SightShapes.rectangle(Rect2(-leaf_size * 0.5, leaf_size))
+
+func sight_solids() -> Array[PackedVector2Array]:
+	var solids: Array[PackedVector2Array] = [sight_leaf()]
+	# The stop and hinge fill the small clearance between the closed leaf and jambs.
+	var half_opening := (FloorPlan.CELL - FloorPlan.WALL) * 0.5
+	var left_end := hinge.x - leaf_size.x
+	var top := hinge.y - 0.5 * leaf_size.y
+	for trim in [Rect2(-half_opening, top, left_end + half_opening, leaf_size.y), Rect2(hinge.x, top, half_opening - hinge.x, leaf_size.y)]:
+		if trim.has_area():
+			solids.append(global_transform * SightShapes.rectangle(trim))
+	return solids
+
+func map_pointer_bounds() -> Rect2:
+	# Include the full sweep, even between an input event and the next survey update.
+	var radius := maxf(leaf_size.length(), handle_center.length())
+	var sweep := Rect2(hinge, Vector2.ZERO).grow(radius)
+	return (global_transform * sweep).grow(HANDLE_HIT_RADIUS)
+
+func survey_bounds() -> Rect2:
+	var bounds := panel_pose() * Rect2(-leaf_size * 0.5, leaf_size)
+	if double_sided_handle:
+		bounds = bounds.merge(Rect2(interaction_point(-1) - Vector2(2.7,2.7), Vector2(5.4,5.4)))
+	return bounds.merge(Rect2(interaction_point() - Vector2(2.7,2.7), Vector2(5.4,5.4)))
+
+func _arm(a: float) -> Vector2:
+	return Vector2(-cos(a), sin(a))
+
+func _panel_transform(a: float) -> Transform2D:
+	return Transform2D(-a, hinge + _arm(a) * (leaf_size.x * 0.5))
+
+func interaction_point(side := 1) -> Vector2:
+	return to_global(hinge + (handle_center * Vector2(1, side)).rotated(-angle))
+
+func face_normal() -> Vector2:
+	return Vector2(sin(angle), cos(angle)).rotated(global_rotation)
+
+func contains_pointer(point: Vector2) -> bool:
+	if super(point) or points_at_handle(point):
+		return true
+	var local := _panel_transform(angle).affine_inverse() * to_local(point)
+	return absf(local.x) <= leaf_size.x * 0.5 + 1.5 and absf(local.y) <= leaf_size.y * 0.5 + 2.0
+
+func panel_distance(point: Vector2) -> float:
+	var local := _panel_transform(angle).affine_inverse() * to_local(point)
+	var half_size := leaf_size * 0.5
+	return local.distance_to(local.clamp(-half_size, half_size))
+
+func _gripped_panel() -> PhysicsBody2D:
+	return _leaf
+
+func _start_pull() -> void:
+	_start_angle = angle
+
+func passage_panel() -> PackedVector2Array:
+	var hull: ConvexPolygonShape2D = _leaf.get_child(0).shape
+	return _leaf.transform * hull.points
+
+func open_for_enemy(actor: Actor, escorting := false) -> bool:
+	if is_gripped():
+		return false
+	_turn_to(MAX_ANGLE, actor if escorting else null, true)
+	return opened
+
+func close_for_enemy(_actor: Actor) -> bool:
+	if is_gripped():
+		return false
+	_turn_to(0.0, null, true)
+	return is_zero_approx(angle)
+
+func mouse_swivel(motion: Vector2) -> float:
+	var local := motion.rotated(-global_rotation)
+	return local.dot(_arm(_start_angle)) / maxf(8.0, _holder.global_position.distance_to(handle_toward(_holder.global_position)))
+
+func _pull(motion: Vector2) -> void:
+	var radius := to_local(_holder.global_position) - hinge
+	var intent := to_local(_holder.global_position + motion) - hinge
+	var previous := angle
+	_turn_to(angle - radius.angle_to(intent))
+	_check_hand_slip(absf(angle - previous) / MAX_ANGLE)
+
+func drag_destination(displacement: Vector2) -> Vector2:
+	# A straight mouse stroke also follows the handle around the hinge.
+	var tangent := Vector2(sin(_start_angle), cos(_start_angle))
+	var local_drag := displacement.rotated(-global_rotation)
+	var signed_arc := local_drag.dot(tangent)
+	var target := clampf(_start_angle + signed_arc / absf(handle_center.x), 0.0, MAX_ANGLE)
+	var ahead := clampf(target, angle - 0.24, angle + 0.24)
+	var pivot := to_global(hinge)
+	return pivot + (_holder.global_position - pivot).rotated(angle - ahead)
+
+func push_amount(motion: Vector2, actor: Actor) -> float:
+	if has_lock or _holder or motion.is_zero_approx() or to_local(actor.global_position).distance_to(hinge) > leaf_size.x + 14.0 + motion.length():
+		return 0.0
+	var hit := actor.move_and_collide(motion, true)
+	if not hit or hit.get_collider() != _leaf:
+		return 0.0
+	var lever := clampf((to_local(hit.get_position()) - hinge).dot(_arm(angle)), 4.0, leaf_size.x)
+	var normal := hit.get_normal()
+	var pressure := normal * minf(0.0, motion.dot(normal))
+	var tangent := Vector2(sin(angle), cos(angle)).rotated(global_rotation)
+	return pressure.dot(tangent) / lever
+
+func push_if_contact(motion: Vector2, actor: Actor) -> void:
+	var turn := push_amount(motion, actor)
+	if not is_zero_approx(turn):
+		_turn_to(angle + turn)
+
+func _turn_to(target: float, escortee: Actor = null, enemy_access := false) -> void:
+	if has_lock and not enemy_access:
+		return
+	var previous := angle
+	target = clampf(target, 0.0, MAX_ANGLE)
+	# The holder and the panel move as a pair. Both still collide with the room.
+	var excluded: Array[RID] = [get_rid(), _leaf.get_rid()]
+	if _holder:
+		excluded.append(_holder.get_rid())
+	_query.exclude = excluded
+	while absf(target - angle) > 0.00001:
+		var next := move_toward(angle, target, ANGLE_STEP)
+		var pose := _panel_transform(next)
+		_query.transform = global_transform * pose
+		var space := get_world_2d().direct_space_state
+		var hits := space.intersect_shape(_query, 2)
+		if not hits.is_empty():
+			if not escortee or hits.size() != 1 or hits[0].collider != escortee:
+				break
+			# An unconscious passenger in the swing arc moves with the opening leaf.
+			var pivot := to_global(hinge)
+			var target_center := pivot + (escortee.global_position - pivot).rotated(angle - next)
+			var push := target_center - escortee.global_position
+			escortee.add_collision_exception_with(_leaf)
+			var blocked := escortee.test_move(escortee.global_transform, push, null, 0.001)
+			if not blocked:
+				escortee.global_position = target_center
+				escortee.force_update_transform()
+			escortee.remove_collision_exception_with(_leaf)
+			if blocked or not space.intersect_shape(_query, 1).is_empty():
+				break
+		if _holder:
+			var pivot := to_global(hinge)
+			var center := pivot + (_holder.global_position - pivot).rotated(angle - next)
+			if not _move_holder(center, angle - next):
+				break
+		angle = next
+		_leaf.transform = pose
+		_leaf.force_update_transform()
+	if is_equal_approx(previous, angle):
+		return
+	opened = angle + 0.000001 >= OPEN_ANGLE
+	panel_moved.emit()
+	queue_redraw()
+
+func _draw() -> void:
+	var panel := Rect2(-leaf_size.x, -leaf_size.y * 0.5, leaf_size.x, leaf_size.y)
+	if casts_floor_shadow:
+		Shadow.paint(self, panel, 0.9, hinge, -angle)
+	draw_set_transform(hinge, -angle)
+	draw_texture_rect(visual_panel if visual_panel else leaf_art, panel, false)
+	if double_sided_handle:
+		draw_texture_rect(visual_handle if visual_handle else KnobArt, Rect2(handle_center * Vector2(1,-1) - Vector2(2.7,2.7), Vector2(5.4,5.4)), false)
+	draw_texture_rect(visual_handle if visual_handle else KnobArt, Rect2(handle_center - Vector2(2.7,2.7), Vector2(5.4,5.4)), false)
+	draw_circle(Vector2.ZERO, 1.3, Color("#364251"), true, -1, true)
+	draw_circle(Vector2.ZERO, 0.65, Color("#a6b2b4"), true, -1, true)
+	draw_set_transform(Vector2.ZERO)
