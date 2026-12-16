@@ -11,6 +11,8 @@ const MaxRows := 5
 
 var facts := HBoxContainer.new()
 var contents := PanelContainer.new()
+var heading := Style.label("箱内物品",15,Style.Highlight)
+var listed: Array = []
 var scroll := ScrollContainer.new()
 var sensed := VBoxContainer.new()
 var note := Label.new()
@@ -43,7 +45,7 @@ func mount(preview: HBoxContainer, column: VBoxContainer) -> void:
 	eye.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	eye.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	header.add_child(eye)
-	header.add_child(Style.label("箱内物品",15,Style.Highlight))
+	header.add_child(heading)
 	header.tooltip_text = "已感知的物品"
 	var line := HSeparator.new()
 	line.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -58,10 +60,10 @@ func _show_items(stacks: Array) -> void:
 	_clear(sensed)
 	scroll.scroll_vertical = 0
 	for stack: Dictionary in stacks:
-		var row := Contents.item_row(stack.label, stack.icon, stack.tier, true)
+		var row := Contents.item_row(stack.label, stack.icon, stack.rarity, true)
 		row.focus_mode = FOCUS_ALL
 		row.mouse_filter = MOUSE_FILTER_PASS
-		row.accessibility_name = "%s，%d级" % [stack.label,stack.tier]
+		row.accessibility_name = "%s，%s" % [stack.label,Contents.Item.RARITY_NAMES[stack.rarity]]
 		row.tooltip_text = stack.label
 		row.focus_entered.connect(row.queue_redraw)
 		row.focus_exited.connect(row.queue_redraw)
@@ -75,12 +77,17 @@ func _show_items(stacks: Array) -> void:
 
 # Reuse controls across frames until the visible door state or sensed stacks change.
 func present(info: Array) -> bool:
-	visible = not info.is_empty() and info.back() is Dictionary and info.back().has("state")
+	var data: Dictionary = info.back() if not info.is_empty() and info.back() is Dictionary else {}
+	visible = data.has("state")
+	var stacks: Array = data.get("cargo",data.get("items",[]))
+	contents.visible = not stacks.is_empty()
+	if contents.visible:
+		heading.text = "携带物品" if data.has("cargo") else "箱内物品"
+		if listed != stacks:
+			_show_items(stacks)
+			listed = stacks
 	if not visible:
-		contents.hide()
 		return false
-	var data: Dictionary = info.back()
-	contents.visible = not data.items.is_empty()
 	if previous == data:
 		return true
 	# Keep keyboard focus on the unchanged row when a lock opens or loot is taken.
@@ -98,8 +105,6 @@ func present(info: Array) -> bool:
 			_remove(facts.get_child(-1))
 		var label: String = States[data.state]
 		_add(facts, data.state, data.hint if data.hint.begins_with(label) else label + "\n" + data.hint)
-	if previous.is_empty() or previous.items != data.items:
-		_show_items(data.items)
 	previous = data
 	return true
 

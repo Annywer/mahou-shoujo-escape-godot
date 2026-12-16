@@ -6,9 +6,12 @@ const Atlas := preload("res://factory/art/commands/status_atlas.png")
 const Buffs := preload("res://factory/art/commands/buff_symbols.svg")
 const CommandFace := preload("res://factory/command_face.gd")
 const Build := preload("res://player/talent_build.gd")
-const SpellBuffs := [Build.MUSCLE, Build.INVISIBLE, Build.CALM, Build.BLADE]
+const SpellBuffs := [Build.MUSCLE, Build.INVISIBLE, Build.CALM]
 static var first_trait := Catalog.NAMES.size()
 static var first_spell := first_trait + Build.TRAITS.size()
+static var first_skill := first_spell + SpellBuffs.size()
+const Skills := Build.Skills
+const SkillIcons := preload("res://factory/art/commands/skills.svg")
 const Style := preload("res://factory/interface_finish.gd")
 const SidebarIconSize := 54
 const SheetIconSize := 46
@@ -32,9 +35,23 @@ var actor
 # Equipment and penalties keep their illustrated atlas. The new atlas starts
 # with environmental effects in Id order, followed by the six build traits.
 static func status_icon(index: int) -> AtlasTexture:
+	if index >= first_skill:
+		var icon := AtlasTexture.new()
+		icon.atlas = SkillIcons
+		icon.region = Rect2((index-first_skill)*64,0,64,64)
+		icon.filter_clip = true
+		return icon
 	if index >= first_spell:
 		return CommandFace.spell_texture(SpellBuffs[index - first_spell])
 	var atlas := AtlasTexture.new()
+	if index == Id.OVERDRIVE:
+		atlas.atlas = preload("res://factory/art/commands/overdrive.svg")
+		atlas.region = Rect2(Vector2.ZERO, atlas.atlas.get_size())
+		return atlas
+	if index == Id.TINGLE:
+		atlas.atlas = preload("res://items/vibration_ring.svg")
+		atlas.region = Rect2(Vector2.ZERO, atlas.atlas.get_size())
+		return atlas
 	if index == Id.MARK:
 		atlas.atlas = preload("res://factory/art/commands/trap_mark.svg")
 		atlas.region = Rect2(Vector2.ZERO, atlas.atlas.get_size())
@@ -56,12 +73,7 @@ static func status_icon(index: int) -> AtlasTexture:
 func setup(inspector: Control) -> void:
 	sheet = inspector
 	actor = sheet.actor
-	# Base points stay fixed for the run. Sample contacts before the sidebar reads them.
 	process_priority = -1
-	for i in 3:
-		for tier in 2:
-			if actor.build.points[i] >= 5 * (tier + 1):
-				trait_mask |= 1 << (first_trait + i * 2 + tier)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(icons)
 	icons.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
@@ -82,6 +94,7 @@ func setup(inspector: Control) -> void:
 	var names: Array = Catalog.NAMES + Build.TRAITS
 	for spell in SpellBuffs:
 		names.append(spell.resource_name)
+	names.append_array(Skills.NAMES.values())
 	var illustration := StyleBoxEmpty.new()
 	var environment := Style.box(Color("#24334e"),Color("#48658a"),4,4,7)
 	var boon := Style.box(Color("#2d2b4c"),Color("#565580"),4,4,7)
@@ -168,7 +181,20 @@ func _process(_delta: float) -> void:
 		_place_name()
 
 func _refresh() -> void:
+	var stats := Vector3i(actor.strength,actor.dexterity,actor.magic_proficiency)
+	trait_mask = 0
+	for i in 3:
+		for tier in 2:
+			if stats[i] >= 5*(tier+1): trait_mask |= 1 << (first_trait+i*2+tier)
 	var mask := equipment_mask | trait_mask
+	var index := first_skill
+	for id in Skills.NAMES:
+		if id == &"focus" and not actor.focus_active:
+			index += 1
+			continue
+		if actor.build.skill(id) and (id != &"home" or actor.home_rank) and (id != &"breath" or actor.breathing_bonus()>0):
+			mask |= 1 << index
+		index += 1
 	if actor.exhausted: mask |= 1 << Id.EXHAUSTED
 	if actor.pleasure.penalty()>0: mask |= 1 << Id.AROUSAL
 	if actor.pleasure.lock_left>0: mask |= 1 << Id.CLIMAX
@@ -181,13 +207,14 @@ func _refresh() -> void:
 	if screw: mask |= 1 << Id.SCREW
 	if corner: mask |= 1 << Id.CORNER
 	if actor.pleasure.mark_left>0: mask |= 1 << Id.MARK
-	if actor.has_thin_hook(): mask |= 1 << Id.THIN_HOOK
+	if actor.overdrive_left > 0.0: mask |= 1 << Id.OVERDRIVE
+	if actor.zipper_hook or _assisted_slot() != &"": mask |= 1 << Id.THIN_HOOK
 	for i in SpellBuffs.size():
 		var spell = SpellBuffs[i]
 		if _spell_count(spell) > 0 or (spell == Build.MUSCLE and actor.muscle_active):
 			mask |= 1 << (first_spell + i)
 	if mask == active_mask:
-		if named >= first_spell or named in [Id.OIL, Id.THIN_HOOK, Id.MARK]:
+		if named >= first_spell or named in [Id.OIL, Id.THIN_HOOK, Id.MARK, Id.AFTERGLOW, Id.TINGLE, Id.OVERDRIVE]:
 			_update_caption()
 		return
 	active_mask = mask
@@ -232,25 +259,33 @@ func _spell_count(spell: Resource) -> int:
 	if spell == Build.MUSCLE: return actor.muscle_uses
 	if spell == Build.INVISIBLE: return ceili(actor.invisible_left)
 	if spell == Build.CALM: return ceili(actor.pleasure.calm_left)
-	if spell == Build.BLADE: return actor.blade_uses
 	return 0
 
-func _hook_detail() -> String:
-	var parts := PackedStringArray()
-	for slot: StringName in sheet.names_by_point:
-		var item = actor.body.binding_at(slot)
-		if slot in actor.body.BAND_SITES: continue # These straps always use zero dexterity.
-		if not item and slot in [&"armbinder", &"footwear"]: continue
-		if actor.has_thin_hook(slot):
-			parts.append(sheet.names_by_point[slot])
-	return "操作灵巧 ×2\n" + "、".join(parts)
+func _assisted_slot() -> StringName:
+	for slot in actor.body.Binding.HOOK_ASSISTS:
+		var strap = actor.body.binding_at(slot)
+		if strap and strap.hook_assisted:
+			return slot
+	return &""
 
 func _update_caption() -> void:
 	var count := 0
-	if named >= first_spell:
+	var skill: StringName = Skills.NAMES.keys()[named-first_skill] if named>=first_skill else &""
+	if skill:
+		count = actor.build.skill(skill)
+		if skill == &"focus": count = int(actor.dodge_ready)
+		if skill == &"breath": count = roundi(actor.breathing_bonus()*1000)
+		if skill == &"blade": count = actor.magic_knife.remaining_uses if actor.has_magic_knife() else 0
+	elif named >= first_spell:
 		count = _spell_count(SpellBuffs[named - first_spell])
+	elif named == Id.TINGLE:
+		count = 10 * actor.body.sensitivity(&"nipples")
+	elif named == Id.AFTERGLOW:
+		count = ceili(actor.pleasure.after_left)
 	elif named == Id.MARK:
 		count = ceili(actor.pleasure.mark_left)
+	elif named == Id.OVERDRIVE:
+		count = ceili(actor.overdrive_left)
 	elif named == Id.OIL:
 		var item = actor.body.binding_at(sheet.selected)
 		if not item:
@@ -260,12 +295,27 @@ func _update_caption() -> void:
 		return
 	shown_count = count
 	var detail := ""
-	if named >= first_spell:
+	if skill:
+		var rank: int = actor.build.skill(skill)
+		detail = "%d 级 · " % rank
+		if skill == &"breath": detail += "体力恢复 +%s%%" % String.num(count/10.0,1).trim_suffix(".0")
+		elif skill == &"blade" and count: detail += "可切割 %d 次" % count
+		elif skill == &"focus":
+			detail += "力量 +2"
+			if rank >= 2: detail += "　灵巧 +2"
+			if rank >= 3: detail += "　闪避 1 次" if count else "　闪避已用"
+		elif skill == &"affinity": detail += ["吸收速度翻倍","吸收速度翻倍，漩涡 +5","吸收速度翻倍，漩涡 +5，回魔 +20%"][rank-1]
+		elif skill == &"toes": detail += ["可用道具","可用道具、辅助挣扎","可用道具、辅助挣扎、施法"][rank-1] + "　脚趾敏感度 +%d" % Skills.TOE_BONUS[rank]
+		elif skill == &"luck": detail += ["特殊频率","特殊频率、成功率高于 75% 必成","特殊频率、成功率高于 75% 必成、稀有掉率 +5 个百分点"][rank-1]
+		elif skill == &"wave": detail += ["可切换远程","可切换远程，近战击退","可切换远程、近战击退和魔力强化"][rank-1]
+		elif skill == &"stride": detail += ["加速消耗 −25%","加速消耗 −50%","加速消耗 −50%，加速时防摔（高潮除外）"][rank-1]
+		elif skill == &"eye": detail += ["挂钩","挂钩、墙缝","挂钩、墙缝、敌人携带物"][rank-1]
+		elif skill == &"sense": detail += ["魔力漩涡","魔力漩涡、敌人","魔力漩涡、敌人、保险箱"][rank-1]
+		else: detail += Skills.description(skill,rank)
+	elif named >= first_spell:
 		var spell = SpellBuffs[named - first_spell]
 		if spell == Build.MUSCLE:
 			detail = "挣扎时力量、灵巧 +2" + ("，剩余 %d 次" % count if count > 0 else "，本次生效")
-		elif spell == Build.BLADE:
-			detail = "剩余切割 %d 次" % count
 		else:
 			detail = "剩余 %d 秒" % count
 	elif named >= first_trait:
@@ -274,10 +324,18 @@ func _update_caption() -> void:
 		detail = "接触部位挣扎力量 +%d" % actor.CORNER_STRENGTH
 	elif named == Id.SCREW:
 		detail = "低处接触部位挣扎力量 +%d" % actor.SCREW_STRENGTH
+	elif named == Id.THIN_HOOK and actor.zipper_hook:
+		detail = "拉链已勾住" if actor.zipper_hook.mount_height != actor.Item.Height.LOW else "拉链已勾住 · 低位"
 	elif named == Id.THIN_HOOK:
-		detail = _hook_detail()
+		detail = "%s更容易滑脱，滑脱伤害 ×2" % sheet.names_by_point.get(_assisted_slot(), "")
+	elif named == Id.TINGLE:
+		detail = "快感自然消退速度 -%d%%" % count if count else "乳头敏感度每增加 1 点，快感自然消退速度降低 10%。"
+	elif named == Id.AFTERGLOW:
+		detail = "快感获取 -50%%　%02d:%02d" % [count/60,count%60]
 	elif named == Id.MARK:
 		detail = "快感获取 ×1.5　%02d:%02d" % [count/60,count%60]
+	elif named == Id.OVERDRIVE:
+		detail = "持续高档 · 不耗电　%02d:%02d" % [count/60,count%60]
 	elif named == Id.BRACED:
 		detail = "你靠着墙，可以借力起身，不会摔倒。"
 	elif named == Id.OIL:

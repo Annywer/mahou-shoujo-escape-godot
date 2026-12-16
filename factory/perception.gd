@@ -21,9 +21,11 @@ const AREAS := [
 	[&"landing", Plan.EXIT_LANDING, "出口", "钢制门槛外是基地出口。"],
 ]
 signal survey_changed
+signal fixture_discovered(subject: Node2D)
 signal scanned(count: int)
 
 var _tags := Node2D.new()
+var directions := preload("res://factory/skill_directions.gd").new()
 var known := {}
 var sensed := {}
 const NO_CONTENTS := {"items": [], "summary": ""}
@@ -59,6 +61,7 @@ var _inspected_open := false
 var _spring_units := -1
 var _shelf_item: Item
 @onready var factory = get_parent()
+@onready var encounter = $"../PatrolEncounter"
 @onready var hud = $"../Overlay/Location"
 @onready var magic_hud = $"../Overlay/Location/MagicHUD"
 
@@ -87,7 +90,10 @@ func _scene_changed(node: Node, added := true) -> void:
 	_world_dirty = true
 
 func observe(subject: Variant) -> void:
+	if known.has(subject): return
 	known[subject] = true
+	if subject is Node2D:
+		fixture_discovered.emit(subject)
 
 func on_spell_cast(spell: Spell, result: Spell.Result, _method: Spell.Method) -> void:
 	if result != Spell.Result.SUCCESS or spell.effect != Spell.Effect.PERCEPTION:
@@ -99,6 +105,7 @@ func on_spell_cast(spell: Spell, result: Spell.Result, _method: Spell.Method) ->
 	new_count = 0
 	_scan(view)
 	_scanning_spell = false
+	directions.scan(factory)
 	_refresh_drawing()
 	survey_changed.emit()
 	scanned.emit(new_count)
@@ -149,16 +156,22 @@ func _scan(view: Rect2) -> void:
 	for fixture in _scan_fixtures:
 		_fixture(fixture, view)
 	if _scanning_spell:
-		for unit:Patrol in factory.get_node("Patrols").get_children():
+		for unit:Patrol in encounter.units:
 			_fixture(unit, view)
 	var floor_node = factory.get_node("Floor")
 	for i: int in sight.room.wall_indices_in(view):
 		var wall: Rect2 = floor_node.walls[i]
 		_fixture(wall, view)
 	if factory.has_method("room_summary"):
-		for patch:Dictionary in floor_node.patches:
-			if patch.area.intersects(view):
-				_record(StringName(patch.name),patch.area,patch.name,factory.room_summary(patch.name))
+		for patch: Dictionary in floor_node.patches:
+			if not patch.area.intersects(view):
+				continue
+			var key := StringName(patch.name)
+			# Multi-part rooms share one entry. Retest when another section enters view.
+			var index: int = indices.get(key, -1)
+			if not _scanning_spell and index >= 0 and findings[index].bounds == patch.area:
+				continue
+			_record(key, patch.area, patch.name, factory.room_summary(patch.name))
 		return
 	for area in AREAS:
 		var tiles: Rect2i = area[1]
@@ -181,22 +194,34 @@ func _fixture(subject: Variant, view: Rect2) -> void:
 	var bounds: Rect2 = subject if subject is Rect2 else subject.survey_bounds()
 	if not bounds.intersects(view):
 		return
+	# The cabinet and its contents share one visibility test, but each item
+	# can be discovered independently (including by a perception spell).
+	var in_sight := false
 	if not recorded:
-		var info: Array = factory.describe_fixture(subject, false)
-		if not info.is_empty():
-			_record(subject, bounds, info[0], fixture_summary(info))
-	if searchable:
-		var concealed: bool = subject.door.has_lock or not subject.door.opened
-		var visible_contents := false
-		for item: Item in subject.loot:
-			if not _can_discover(item, concealed, null):
-				continue
-			# All contents share the cabinet outline for this scan.
-			if not visible_contents:
-				if target_anchor(subject, bounds, null, _scanning_spell) == Vector2.INF:
-					break
-				visible_contents = true
-			_record_visible(item, bounds, item.display_name, "", null, subject, concealed)
+		var hidden: bool = subject is Node and subject.is_in_group(&"survey_secrets")
+		if _can_discover(subject, hidden, null):
+			if target_anchor(subject, bounds, null, _scanning_spell) == Vector2.INF:
+				return
+			in_sight = true
+			if _scanning_spell and subject is Patrol:
+				new_count += subject.cargo.size() - subject.sensed_cargo
+				subject.sensed_cargo = subject.cargo.size()
+			var info: Array = factory.describe_fixture(subject, false)
+			if not info.is_empty():
+				_record_visible(subject, bounds, info[0], fixture_summary(info), null, null, hidden)
+	if not searchable:
+		return
+	var concealed: bool = subject.door.has_lock or not subject.door.opened
+	if subject.kind == "safe" and (concealed or _scanning_spell):
+		return
+	for item: Item in subject.loot:
+		if not _can_discover(item, concealed, null):
+			continue
+		if not in_sight:
+			if target_anchor(subject, bounds, null, _scanning_spell) == Vector2.INF:
+				return
+			in_sight = true
+		_record_visible(item, bounds, item.display_name, "", null, subject, concealed)
 
 static func fixture_summary(info: Array) -> String:
 	# Pixel exhibits include an empty door type before the model path.
@@ -225,17 +250,17 @@ func target_anchor(key: Variant, bounds: Rect2, pickup: Pickup = null, spell := 
 	return sight.visible_anchor(bounds, PackedVector2Array(), spell)
 
 func _record(key: Variant, bounds: Rect2, title: String, detail: String, pickup: Pickup = null) -> void:
-	var hidden: bool = pickup.concealed() if pickup else (key is Node and key.is_in_group(&"survey_secrets"))
+	var hidden: bool = pickup != null and pickup.concealed()
 	if _can_discover(key, hidden, pickup) and target_anchor(key, bounds, pickup, _scanning_spell) != Vector2.INF:
 		_record_visible(key, bounds, title, detail, pickup, null, hidden)
 
 func _can_discover(key: Variant, hidden: bool, pickup: Pickup) -> bool:
 	if _scanning_spell:
-		return restored_view or hidden
+		return restored_view or hidden or (key is Patrol and not key.cargo.is_empty())
 	if not hidden or sensed.has(key):
 		return true
 	if key is WallCrevice:
-		return known.has(key) or (key.in_range(factory.player, WallCrevice.DISCOVERY_RADIUS) and sight.room.sees(key.global_position))
+		return known.has(key) or (factory.player.build.skill(&"eye") >= 2 and sight.can_see(key.global_position,false,true)) or (key.in_range(factory.player, WallCrevice.DISCOVERY_RADIUS) and sight.room.sees(key.global_position))
 	return key is WallVent or (pickup is WallCrevice and known.has(key))
 
 func _record_visible(key: Variant, bounds: Rect2, title: String, detail: String, pickup: Pickup, box: SearchFixture, hidden: bool) -> void:
@@ -264,7 +289,7 @@ func _record_visible(key: Variant, bounds: Rect2, title: String, detail: String,
 	if key is Node:
 		_pickup_area = Rect2()
 		key.tree_exiting.connect(_forget_fixture.bind(key), CONNECT_ONE_SHOT)
-	if (key is SearchFixture and key.searchable) or (key is Node and key.is_in_group(&"survey_secrets")):
+	if key is Patrol or (key is SearchFixture and key.searchable) or (key is Node and key.is_in_group(&"survey_secrets")):
 		_tag_indices.append(index)
 	indices[key] = index
 	findings.append({"key":key, "bounds":bounds, "title":title, "detail":detail, "pickup":null,"box":null})
@@ -308,16 +333,22 @@ func _ground_exited(index: int, ground: GroundPickup) -> void:
 		_locate_item(index, null, null)
 		_refresh_drawing()
 
-# Only settled drops have a fixed visibility point.
-func _far_drop(node: Pickup) -> bool:
-	return node is GroundPickup and node.settled and not _pickup_area.has_point(node.global_position)
+func _in_survey_area(entry: Dictionary, pickup: Pickup) -> bool:
+	# Loose items can move after discovery. Landing invalidates the candidate lists.
+	if pickup:
+		return not pickup is GroundPickup or not pickup.settled or _pickup_area.has_point(pickup.global_position)
+	# A room may span multiple patches. Moving targets can enter a stationary view.
+	var key: Variant = entry.key
+	if key is Patrol or key is HingedDoor or key is StringName:
+		return true
+	return _pickup_area.intersects(entry.get("door_bounds", entry.bounds), true)
 
 func _near_indices(all_indices: Array[int]) -> Array[int]:
 	var nearby: Array[int] = []
 	for i in all_indices:
-		if _far_drop(pickup_for(findings[i])):
-			continue
-		nearby.append(i)
+		var entry := findings[i]
+		if _in_survey_area(entry, pickup_for(entry)):
+			nearby.append(i)
 	return nearby
 
 # Relocation, landing, removal and leaving this area invalidate all three lists.
@@ -419,7 +450,7 @@ func anchor_for(entry: Dictionary) -> Vector2:
 	if box:
 		if not box.loot.has(entry.key):
 			return Vector2.INF
-		if (box.door.has_lock or not box.door.opened) and not sensed.has(entry.key):
+		if (box.door.has_lock or not box.door.opened) and (box.kind == "safe" or not sensed.has(entry.key)):
 			return Vector2.INF
 	if box or not entry.key is Item:
 		return target_anchor(entry.key, entry.bounds)
@@ -433,17 +464,23 @@ func anchor_for(entry: Dictionary) -> Vector2:
 # Tags, the HUD and the model viewer share one snapshot per box. Only newly
 # sensed items, successful pickups and restocking change its contents.
 func sensed_contents(box: SearchFixture) -> Dictionary:
-	if box.searched or sensed.is_empty():
+	if box.kind == "safe" or box.searched or sensed.is_empty():
 		return NO_CONTENTS
 	if _box_contents.has(box):
 		return _box_contents[box]
+	_box_contents[box] = _summarize(box.loot.filter(func(item): return sensed.has(item)))
+	return _box_contents[box]
+
+func sensed_cargo(unit: Patrol) -> Dictionary:
+	if unit.sensed_cargo == 0: return NO_CONTENTS
+	return _summarize(unit.cargo.slice(0,unit.sensed_cargo))
+
+func _summarize(loot: Array) -> Dictionary:
 	var stacks := {}
-	for item: Item in box.loot:
-		if not sensed.has(item):
-			continue
-		var key := [item.key_for, item.document_id, item.icon, item.tier, item.use_method, item.effect_fraction, item.maximum_uses]
+	for item: Item in loot:
+		var key := [item.key_for, item.document_id, item.recording_id, item.icon, item.tier, item.rarity, item.use_method, item.effect_fraction, item.maximum_uses]
 		if not stacks.has(key):
-			stacks[key] = {"name":item.display_name, "icon":item.icon, "count":0, "tier":item.tier}
+			stacks[key] = {"name":item.display_name, "icon":item.icon, "count":0, "rarity":item.rarity}
 		stacks[key].count += item.quantity
 	var items := stacks.values()
 	var labels := PackedStringArray()
@@ -451,12 +488,13 @@ func sensed_contents(box: SearchFixture) -> Dictionary:
 		stack.label = "%s ×%d" % [stack.name, stack.count] if stack.count > 1 else stack.name
 		labels.append(stack.label)
 	var summary := "" if labels.is_empty() else "\n感知到：" + "、".join(labels)
-	_box_contents[box] = {"items":items, "summary":summary}
-	return _box_contents[box]
+	return {"items":items, "summary":summary}
 
 func _has_tag(entry: Dictionary) -> bool:
 	if entry.key is Item and not hud.listed_pickups.is_empty() and pickup_for(entry) in hud.listed_pickups:
 		return false
+	if entry.key is Patrol:
+		return entry.key.sensed_cargo > 0
 	if entry.key is WallVent:
 		return sensed.has(entry.key)
 	if entry.key is SearchFixture:
@@ -625,7 +663,13 @@ func _process(_delta: float) -> void:
 			survey_changed.emit()
 		_refresh_drawing()
 	# A patrol may enter a stationary camera after the static room has already been scanned.
-	for unit: Patrol in factory.get_node("Patrols").get_children():
+	if directions.update(factory): _tags.queue_redraw()
+	var see_cargo: bool = factory.player.build.skill(&"eye") >= 3
+	for unit: Patrol in encounter.units:
+		if see_cargo and unit.visible and unit.sensed_cargo != unit.cargo.size() and sight.can_see(unit.global_position,false,true):
+			unit.sensed_cargo = unit.cargo.size()
+			_tags.queue_redraw()
+			survey_changed.emit()
 		if unit.visible and not indices.has(unit):
 			_fixture(unit, view)
 			if indices.has(unit):
@@ -636,14 +680,15 @@ func _process(_delta: float) -> void:
 	var pointer := viewport.get_mouse_position()
 	var over_ui := viewport.gui_get_hovered_control() != null
 	var canvas := get_canvas_transform()
-	var changed := canvas != last_canvas
+	var tags_changed := canvas != last_canvas
 	last_canvas = canvas
 	for i in _moving_indices:
 		var entry := findings[i]
 		var bounds: Rect2 = entry.key.survey_bounds()
 		if bounds != entry.bounds:
 			entry.bounds = bounds
-			changed = true
+			if i == hovered:
+				queue_redraw()
 	var layout: TagLayout
 	_sync_nearby(view)
 	for i in _near_tags:
@@ -652,7 +697,7 @@ func _process(_delta: float) -> void:
 			var at := anchor_for(entry)
 			if at == Vector2.INF and entry.pickup and not pickup_for(entry):
 				_locate_item(i, null, null)
-				changed = true
+				tags_changed = true
 				continue
 			var label_rect := Rect2()
 			if at != Vector2.INF:
@@ -663,11 +708,11 @@ func _process(_delta: float) -> void:
 			if entry.get("last_point") != at or entry.get("last_tag") != label_rect:
 				entry.last_point = at
 				entry.last_tag = label_rect
-				changed = true
+				tags_changed = true
 	var next := -1 if over_ui else scene_at(get_global_mouse_position())
 	if hovered != next:
 		hovered = next
-		changed = true
+		queue_redraw()
 	if selected >= 0:
 		var subject: Variant = findings[selected].key
 		if anchor_for(findings[selected]) == Vector2.INF:
@@ -680,8 +725,8 @@ func _process(_delta: float) -> void:
 			_inspected_open = subject.opened
 			_shelf_item = factory.locker.shelf.item if factory.locker else null
 			survey_changed.emit()
-	if changed:
-		_refresh_drawing()
+	if tags_changed:
+		_tags.queue_redraw()
 
 # Only cache candidates. Visibility, locks and concealment are checked on each press.
 func _build_cycle_order() -> void:
@@ -692,7 +737,7 @@ func _build_cycle_order() -> void:
 		var key: Variant = entry.key
 		if key is Item:
 			var pickup := pickup_for(entry)
-			if i != selected and not entry.box and (not pickup or _far_drop(pickup)):
+			if i != selected and (not (pickup or entry.box) or not _in_survey_area(entry, pickup)):
 				continue
 			var container: Node = _container_for(pickup) if pickup else entry.box
 			if indices.has(container):
@@ -705,12 +750,9 @@ func _build_cycle_order() -> void:
 		if contents.has(i):
 			_cycle_order.append_array(contents[i])
 		var entry := findings[i]
-		var key: Variant = entry.key
-		# Preserve the cursor across camera jumps. Rooms can span several patches.
-		if i != selected and not (key is Item or key is Patrol or key is StringName or key is HingedDoor):
-			if not _pickup_area.intersects(entry.get("door_bounds", entry.bounds), true):
-				continue
-		_cycle_order.append(i)
+		# Keep the selected cursor across camera jumps, including items inside a box.
+		if i == selected or entry.key is Item or _in_survey_area(entry, null):
+			_cycle_order.append(i)
 
 func cycle() -> void:
 	_sync_nearby(sight.view())
@@ -747,6 +789,7 @@ func _draw_tags() -> void:
 	_sync_nearby(sight.view())
 	var canvas := get_canvas_transform()
 	_tags.draw_set_transform_matrix(_tags.get_global_transform_with_canvas().affine_inverse())
+	if not directions.targets.is_empty(): directions.draw(factory,canvas,_tags)
 	var layout: TagLayout
 	for i in _near_tags:
 		var entry := findings[i]
@@ -771,4 +814,11 @@ func _draw_tags() -> void:
 			_tags.draw_texture_rect(entry.key.icon,Rect2(a+Vector2(4,2),Vector2(22,21)),false)
 			inset = 28
 		_tags.draw_string(hud.ui_font,a+Vector2(inset,18),entry.title,HORIZONTAL_ALIGNMENT_LEFT,-1,15,tint)
+		if entry.key is Patrol and factory.player.build.skill(&"eye") >= 3:
+			var x := a.x
+			for stack in sensed_cargo(entry.key).items:
+				var rect := Rect2(x,b.y+2,24,24)
+				_tags.draw_rect(rect,Color("#11172fed"))
+				_tags.draw_texture_rect(stack.icon,rect.grow(-2),false)
+				x+=25
 

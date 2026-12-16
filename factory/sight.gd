@@ -35,21 +35,27 @@ func sync_exploration(viewport := view()) -> void:
 	_recorded_revision = room.revision
 	_recorded_level = level
 	_aperture.clear()
+	var aperture_bounds := viewport
 	if level > 0:
 		var radius := _radius(viewport)
+		aperture_bounds = Rect2(actor.global_position, Vector2.ZERO).grow(radius)
 		for i in 64:
 			_aperture.append(actor.global_position + Vector2.from_angle(TAU * i / 64.0) * radius)
-	for exposed: PackedVector2Array in room.exposed:
-		var seen := exposed if level == 0 else Shapes.intersection(exposed, _aperture)
-		room.memory.remember(seen)
+	for i in room.exposed.size():
+		if level == 0:
+			room.memory.remember(room.exposed[i])
+		elif aperture_bounds.intersects(room.exposed_bounds[i]):
+			room.memory.remember(Shapes.intersection(room.exposed[i], _aperture))
 	room.refresh_known_walls()
 
 func unrestored_parts(rect: Rect2) -> Array[PackedVector2Array]:
 	sync_exploration()
 	var pieces: Array[PackedVector2Array] = []
 	var region := Shapes.rectangle(rect)
-	for exposed: PackedVector2Array in room.exposed:
-		var part := Shapes.intersection(exposed, region)
+	for i in room.exposed.size():
+		if not rect.intersects(room.exposed_bounds[i]):
+			continue
+		var part := Shapes.intersection(room.exposed[i], region)
 		if not part.is_empty():
 			pieces.append(part)
 	return _without_restored(pieces)
@@ -66,13 +72,16 @@ func _nearby_restored(viewport: Rect2) -> Array[int]:
 	return _near_restored
 
 func _without_restored(pieces: Array[PackedVector2Array], viewport := view()) -> Array[PackedVector2Array]:
-	for i in _nearby_restored(viewport):
-		if not viewport.intersects(_restored_bounds[i]):
-			continue
-		pieces = Shapes.subtract(pieces, restored[i])
-		if pieces.is_empty():
-			break
-	return pieces
+	var nearby := _nearby_restored(viewport)
+	if nearby.is_empty():
+		return pieces
+	var parts := Shapes.new(pieces)
+	for i in nearby:
+		if viewport.intersects(_restored_bounds[i]):
+			parts.subtract(restored[i], _restored_bounds[i])
+			if parts.pieces.is_empty():
+				break
+	return parts.pieces
 
 func restore(rect: Rect2) -> bool:
 	var pieces := unrestored_parts(rect)
@@ -126,8 +135,10 @@ func visible_anchor(bounds: Rect2, outline := PackedVector2Array(), ignore_blind
 			return Vector2.INF
 	if not test_center:
 		sync_exploration(viewport)
-	for exposed: PackedVector2Array in room.exposed:
-		var part := Shapes.intersection(exposed, shape)
+	for i in room.exposed.size():
+		if not window.intersects(room.exposed_bounds[i]):
+			continue
+		var part := Shapes.intersection(room.exposed[i], shape)
 		if part.is_empty():
 			continue
 		if ignore_blindfold or actor.body.blindfold_level == 0:

@@ -2,7 +2,27 @@ extends "res://factory/floor.gd"
 
 const SERVICE_SITES := [[148,395],[1030,402],[880,650],[1273,178]]
 const JOINT := Vector2(720,336)
-static var plan:Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://layout.json"))
+const RANDOM_REVISION := 7
+const RandomLayout := preload("res://factory/random_layout.gd")
+const MONITOR_REVISION := 6
+static var original:Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://layout.json"))
+static var plan := _with_monitoring_room()
+var active_plan := plan
+
+# Old saves index doors, walls and loot by the original generation order.
+static func _with_monitoring_room() -> Dictionary:
+	var next := original.duplicate(true)
+	var room: Dictionary = next.monitoring
+	var label: String = room.floor[4]
+	next.floors.append(room.floor)
+	next.doors.append(room.door)
+	next.walls.erase(room.replaces)
+	next.walls.append_array(room.walls)
+	next.furnishings.append_array(room.furnishings)
+	next.container_types[label] = ["safe"]
+	next.wall_layouts[label] = room.layouts
+	return next
+
 static var PLAN_SCALE:float=plan.world_scale
 # Root the new wing at the existing passage rather than scaling the original rooms.
 static var OFFSET:Vector2=JOINT-Vector2(53.8,372)*PLAN_SCALE
@@ -14,20 +34,35 @@ var _map_bounds := Rect2i()
 static func world(x:float,y:float)->Vector2:
 	return OFFSET+Vector2(x,y)*PLAN_SCALE
 
+func generate(run_seed:int)->void:
+	active_plan = RandomLayout.new().generate(plan,run_seed)
+	var rooms := ["旧工具间","机体测试间","整机测试间","旧件间"]
+	active_plan.services = []
+	for i in SERVICE_SITES.size():
+		var site: Array = SERVICE_SITES[i]
+		var shift: Vector2 = active_plan.shifts[rooms[i]]
+		active_plan.services.append([site[0]+shift.x,site[1]+shift.y])
+
+func service_sites()->Array:
+	return active_plan.get("services",SERVICE_SITES)
+
+func local_world(room:String,x:float,y:float)->Vector2:
+	return world(x,y)+active_plan.get("shifts",{}).get(room,Vector2.ZERO)*PLAN_SCALE
+
 func _ready()->void:
 	signage_font=ThemeDB.fallback_font
-	for r in plan.floors:
+	for r in active_plan.floors:
 		var area:=Rect2(world(r[0],r[1]), Vector2(r[2],r[3])*PLAN_SCALE)
 		var sheet:Texture2D=preload("res://prop-art/deck-store.png")
 		var period:=Vector2(240,144)
-		if r[4]=="环廊" or r[4]=="东侧出口":
+		if r[4] in ["环廊","东侧出口","出口"]:
 			sheet=preload("res://prop-art/deck-hall.png")
 			period=Vector2(576,96)
 		elif r[4] in ["旧工具间","员工休息室","档案室","清洁杂物间","试制间"]:
 			sheet=preload("res://prop-art/deck-cell.png")
 			period=Vector2(192,144)
 		_register_patch({"area":area,"name":r[4],"sheet":sheet,"period":period*PLAN_SCALE/2.5})
-	for edge in plan.walls:
+	for edge in active_plan.walls:
 		_wall_between(world(edge[0],edge[1]),world(edge[2],edge[3]))
 	queue_redraw()
 
@@ -70,10 +105,10 @@ func _draw()->void:
 		_draw_floor_patch(p.area,p.sheet,p.period)
 	_draw_room_edging()
 	# Inspection covers sit clear of the walking line at selected service stations.
-	for site in SERVICE_SITES:
+	for site in service_sites():
 		var center:=world(site[0],site[1])
 		draw_texture_rect_region(ROOMS[0][3],Rect2(center-Vector2(20.8,12.2)*PLAN_SCALE/2.5,Vector2(41.6,24.4)*PLAN_SCALE/2.5),Rect2(759,491,250,147))
-	for d in plan.doors:
+	for d in active_plan.doors:
 		var where:=world(d[0],d[1])
 		draw_set_transform(where,PI/2 if d[2] else 0.0)
 		draw_rect(Rect2(-24,-5,48,10),Color("#4e5d65"))

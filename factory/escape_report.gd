@@ -18,6 +18,8 @@ var alert := 0
 var searched := 0
 var preview := false
 var progress: Progress
+var exit_line := ""
+var tape_summary := ""
 var before := 0
 var target := 0
 var shown_xp := 0
@@ -32,6 +34,22 @@ func present(profile: Progress, carried: Progress.Cargo, alert_value: int, boxes
 	preview = debug
 	before = progress.credit
 	target = mini(Progress.LIMIT, before + progress.unclaimed(cargo.earned(alert)))
+	var lines := PackedStringArray()
+	var added := progress.gains(cargo.recordings)
+	for id in cargo.recordings:
+		var count: int = added.get(id,0)
+		var rank := Progress.Skills.level(count+progress.tapes.get(id,0),id)
+		var label: String = Progress.Skills.NAMES[id]
+		if preview: label += " ×%d" % cargo.recordings[id]
+		elif not count: label += " 已结算"
+		elif rank>progress.skill_level(id): label += " 升至%d级" % rank if rank>1 else " 已学会"
+		elif progress.skill_level(id)==3: label += " 已满级"
+		else: label += " +%d" % count
+		lines.append(label)
+	if lines.size()>4:
+		tape_summary = "　".join(lines.slice(0,4))+"\n"+"　".join(lines.slice(4))
+	else:
+		tape_summary = "　".join(lines)
 	shown_xp = before
 	_save()
 	show()
@@ -47,9 +65,9 @@ func _show_xp(value: int) -> void:
 	page.queue_redraw()
 
 func _save() -> void:
-	saved = not preview and progress.bank(target)
+	saved = not preview and progress.bank(target,cargo.recordings)
 	retry.visible = not preview and not saved
-	error = "经验未保存，请重试后再离开。" if retry.visible else ""
+	error = "进度未保存，请重试后再离开。" if retry.visible else ""
 	if saved and is_visible_in_tree(): home.grab_focus()
 	page.queue_redraw()
 
@@ -111,15 +129,20 @@ func _draw_page() -> void:
 	page.draw_arc(crest,39,PI+.22,TAU-.22,48,Style.Gold,1,true)
 	Style.draw_key(page,crest+Vector2(-10,8),10,-.65,Style.Gold)
 	for side in [-1,1]: Style.spark(page,crest+Vector2(39*side,0),6,Style.Gold)
-	_text(141,71,"撤离成功",40,Style.Gold,-1,true)
-	_text(450,64,"东侧大门　　·　　已搜空 %d 个容器" % searched if searched > 0 else "东侧大门",19,Style.Quiet,486)
+	_text(141,62 if exit_line else 71,"撤离成功",40,Style.Gold,-1,true)
+	if exit_line: _text(143,92,exit_line,16,Style.Paper)
+	_text(450,42 if tape_summary else 64,"基地大门　　·　　已搜空 %d 个容器" % searched if searched > 0 else "基地大门",19,Style.Quiet,486)
+	if tape_summary:
+		var lines := tape_summary.split("\n")
+		for i in lines.size():
+			_text(315,70+25*i if lines.size()>1 else 84,("录像带　" if i==0 else "")+lines[i],16,Style.Gold,620)
 	_text(44,166,"带回资料",26,Style.Paper,-1,true)
 	_text(250,164,"%d 份" % cargo.count,22,Style.Mint,181)
 	for i in 3:
 		var y := 209 + i * 40
 		var tone: Color = [Style.Quiet,Style.Mint,Style.Highlight][i]
 		page.draw_texture_rect(Paper, Rect2(45,y-20,22,22),false,tone)
-		_text(81,y,"%d 级资料" % (i+1),19,tone)
+		_text(81,y,Progress.Inventory.Item.RARITY_NAMES[i+1]+"资料",19,tone)
 		_text(202,y,"× %d" % cargo.tiers[i],19,Style.Quiet)
 		_text(280,y,"%d 点经验" % (cargo.tiers[i]*(i+1)),19,Style.Paper,151)
 	page.draw_line(Vector2(44,309),Vector2(431,309),Style.Edge)

@@ -1,5 +1,6 @@
 {
   "员工休息室": {"id": "lounge", "material": "planks", "base": "#89745f", "trim": "#b9a080", "period": 76},
+  "监控室": {"id": "motor-test", "material": "rubber", "base": "#4f616e", "trim": "#83c9bf", "period": 58},
   "档案室": {"id": "archives", "material": "weave", "base": "#555b70", "trim": "#9b9cac", "period": 58},
   "清洁杂物间": {"id": "janitor", "material": "ceramic", "base": "#7b9994", "trim": "#b5cbc0", "period": 72},
   "旧工具间": {"id": "toolroom", "material": "slab", "base": "#696253", "trim": "#ae986d", "period": 102},

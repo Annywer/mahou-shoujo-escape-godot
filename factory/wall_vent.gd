@@ -7,6 +7,8 @@ var normal: Vector2
 var wall: Rect2
 var other
 var hits := 0
+var _impact_left := 0.0
+const IMPACT := 0.38
 var opened: bool:
 	get: return hits >= REQUIRED_KICKS
 const Grille := preload("res://pixel_top/vent.svg")
@@ -34,19 +36,47 @@ func lip_bounds() -> Rect2:
 	var half := normal.orthogonal().abs() * HALF_WIDTH + normal.abs() * (LIP_DEPTH * 0.5)
 	return Rect2(global_position + normal * (LIP_DEPTH * 0.5) - half, half * 2.0)
 
+func _ready() -> void:
+	set_process(false)
+
+func _process(delta: float) -> void:
+	_impact_left = maxf(0.0, _impact_left - delta)
+	if _impact_left == 0.0: set_process(false)
+	queue_redraw()
+
 func _draw() -> void:
-	draw_set_transform(Vector2.ZERO, normal.angle() - PI / 2)
+	var angle := normal.angle() - PI / 2
+	var fade := _impact_left / IMPACT
+	var shake := sin(fade * TAU * 3.0) * fade * 0.85 if not opened else 0.0
+	draw_set_transform(normal * shake, angle)
 	draw_rect(Rect2(-HALF_WIDTH,0,HALF_WIDTH*2,LIP_DEPTH),Color("#28383f"))
 	for x in [-HALF_WIDTH, HALF_WIDTH-1.5]:
 		draw_rect(Rect2(x,0,1.5,1.5),Color("#82979a"))
 		draw_rect(Rect2(x+0.5,0.5,0.5,0.5),Color("#3a5257"))
+	if _impact_left > 0.0:
+		_draw_impact(fade, angle)
 	if opened:
 		draw_rect(Rect2(-9.5,0,19,1.5),Color("#0c1721"))
 		return
 	draw_rect(Rect2(-9.5,0,19,1.5),Color("#52696f"))
 	draw_rect(Rect2(-9.5,0,19,0.5),Color("#acbfbb"))
-	for x in [-3.0,-0.5,2.0]:
-		draw_rect(Rect2(x,0,1.5,1.5),Color("#e2ab58"))
+	for i in REQUIRED_KICKS:
+		draw_rect(Rect2(-8.5 + 2.5*i,0,1.5,1.5),Color("#1d303a") if i < hits else Color("#e2ab58"))
+
+func _draw_impact(fade: float, angle: float) -> void:
+	var travel := 1.0 - fade * fade
+	for i in 7:
+		var ray := Vector2.DOWN.rotated((i - 3) * 0.41)
+		var tip := ray * (2.0 + travel * (13.0 if opened else 8.0))
+		draw_line(tip - ray * (3.0 * fade), tip, Color(1.0, 0.84, 0.53, fade), 0.85, true)
+	if not opened: return
+	# The grille falls into the room without moving the interaction surface.
+	draw_set_transform(normal * (1.0 + travel * 6.0) + normal.orthogonal() * 6.0 * travel, angle + travel * 0.38, Vector2(1, 0.2 + travel * 0.55))
+	draw_rect(Rect2(-9,-4,18,8), Color(0.12,0.18,0.23,fade))
+	draw_rect(Rect2(-9,-4,18,8), Color(0.68,0.77,0.79,fade), false, 1.0, true)
+	for y in [-2,0,2]:
+		draw_line(Vector2(-7,y), Vector2(7,y), Color(0.53,0.66,0.7,fade), 0.8, true)
+	draw_set_transform(Vector2.ZERO, angle)
 
 func touching(actor: CharacterBody2D) -> bool:
 	var point := actor.global_position
@@ -72,15 +102,22 @@ func kick(point: Vector2, direction: Vector2) -> bool:
 	if absf((point - global_position).dot(normal)) > 0.3:
 		return false
 	hits += 1
-	queue_redraw()
+	_impact()
 	return true
 
 func open_from_inside() -> void:
 	hits = REQUIRED_KICKS
+	_impact()
+
+func _impact() -> void:
+	_impact_left = IMPACT
+	set_process(true)
 	queue_redraw()
 
 func restore_grille() -> void:
 	hits = 0
+	_impact_left = 0.0
+	set_process(false)
 	queue_redraw()
 
 func landing(actor: CharacterBody2D) -> Vector2:

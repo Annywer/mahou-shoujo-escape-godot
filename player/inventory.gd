@@ -18,9 +18,46 @@ var hand_capacity := 2
 var handle_slot := -1
 var _contents: Array[Item] = []
 var pockets: Array[Item] = [null, null]
+const THIGH_START := 6 # Four held slots followed by two magic pockets.
+var thighs: Array[Item] = [null, null]
+var garter: Item
+signal thigh_load_changed(count: int)
 var can_access_pocket: Callable
 
+static func is_thigh(slot: int) -> bool:
+	return slot == THIGH_START or slot == THIGH_START + 1
+
+func thigh_count() -> int:
+	return thighs.size() - thighs.count(null)
+
+func move_thigh_item(hand: int, slot: int, storing: bool, height_at: int) -> void:
+	var index := slot - THIGH_START
+	var source := _contents if storing else thighs
+	var target := thighs if storing else _contents
+	var src := hand if storing else index
+	var dst := index if storing else hand
+	var item := source[src]
+	source[src] = null
+	if target[dst]:
+		_merge_stack(target[dst], item)
+	else:
+		target[dst] = item
+		item.height = height_at
+	thigh_load_changed.emit(thigh_count())
+	changed.emit()
+
+func empty_thighs() -> Array[Item]:
+	var dropped: Array[Item] = []
+	for item in thighs:
+		if item: dropped.append(item)
+	if not dropped.is_empty():
+		thighs.fill(null)
+		thigh_load_changed.emit(0)
+		changed.emit()
+	return dropped
+
 func drag_item(slot: int) -> Item:
+	if is_thigh(slot): return thighs[slot - THIGH_START]
 	return pockets[slot - Slot.size()] if slot >= Slot.size() else item_at(slot)
 
 func move_pocket_item(source: int, destination: int, height_at: int) -> void:
@@ -34,7 +71,7 @@ func move_pocket_item(source: int, destination: int, height_at: int) -> void:
 	else:
 		_contents[source] = null
 	if target:
-		_merge_documents(target, item)
+		_merge_stack(target, item)
 	elif destination >= Slot.size():
 		pockets[destination - Slot.size()] = item
 	else:
@@ -150,20 +187,30 @@ func use_held(slot: int) -> void:
 	elif not item.reusable:
 		changed.emit()
 
-func confiscate(include_pockets := true) -> int:
-	var count := 0
+func custody_protection(rank: int, rng: RandomNumberGenerator) -> Array[int]:
+	var keep: Array[int] = []
+	if rank <= 0: return keep
+	for slot in Slot.values():
+		if slot_enabled(slot) and item_at(slot): keep.append(slot)
+	if rank < 3:
+		while keep.size() > rank: keep.remove_at(rng.randi_range(0,keep.size()-1))
+	return keep
+
+func confiscate(include_pockets := true, keep: Array[int] = []) -> Array[Item]:
+	var seized := empty_thighs()
 	var had_feet := feet_occupied()
-	for item in (_contents + pockets if include_pockets else _contents):
-		if item:
-			count += item.quantity
-	if count:
-		_contents.fill(null)
-		if include_pockets:
-			pockets.fill(null)
-		if had_feet:
-			feet_occupancy_changed.emit()
+	for slot in Slot.values():
+		if slot in keep or not _contents[slot]: continue
+		seized.append(_contents[slot])
+		_contents[slot] = null
+	if include_pockets:
+		for item in pockets:
+			if item: seized.append(item)
+		pockets.fill(null)
+	if not seized.is_empty():
+		if had_feet != feet_occupied(): feet_occupancy_changed.emit()
 		changed.emit()
-	return count
+	return seized
 
 func remove_at(slot: Slot) -> Item:
 	var item := item_at(slot)
@@ -183,7 +230,7 @@ func swap_held(source: Slot, destination: Slot, source_height: int, destination_
 	var moving := _contents[source]
 	var returning := _contents[destination]
 	if can_stack(returning, moving):
-		_merge_documents(returning, moving)
+		_merge_stack(returning, moving)
 		_contents[source] = null
 	else:
 		_contents[source] = returning
@@ -197,18 +244,20 @@ func swap_held(source: Slot, destination: Slot, source_height: int, destination_
 	changed.emit()
 
 static func can_stack(target: Item, item: Item) -> bool:
-	return target != null and item != null and target != item and item.document_id != &"" and target.document_id != &""
+	if not target or not item or target == item: return false
+	if item.document_id: return target.document_id != &""
+	return item.recording_id != &"" and target.recording_id == item.recording_id and target.tier == item.tier
 
-func _merge_documents(stack: Item, incoming: Item) -> void:
-	# Custody and save/load need the identity of every original document.
+func _merge_stack(stack: Item, incoming: Item) -> void:
+	# Custody and save/load need the identity of every original item.
 	stack.quantity += incoming.quantity
-	stack.merged_documents.append(incoming)
-	stack.merged_documents.append_array(incoming.merged_documents)
-	incoming.merged_documents.clear()
+	stack.stack_members.append(incoming)
+	stack.stack_members.append_array(incoming.stack_members)
+	incoming.stack_members.clear()
 	incoming.quantity = 1
 
 func stack_slot(item: Item, reserved_mana := 0) -> int:
-	if not item or not item.document_id:
+	if not item or not item.stackable():
 		return -1
 	if can_access_pocket.is_valid() and can_access_pocket.call(reserved_mana):
 		for i in pockets.size():
@@ -228,14 +277,14 @@ func can_receive(slot: Slot, item: Item, reserved_mana := 0) -> bool:
 
 # A container or spell can supply a different contact height without changing the item.
 func receive(item: Item, slot: Slot, held_height: int, source_height := -1, reserved_mana := 0) -> bool:
-	if not item or _contents.has(item) or pockets.has(item):
+	if not item or _contents.has(item) or pockets.has(item) or thighs.has(item) or item == garter:
 		return false
 	var existing := stack_slot(item, reserved_mana)
 	var height := item.height if source_height < 0 else source_height
 	if not _accepts(slot, existing) or (height & held_height) == 0:
 		return false
 	if existing >= 0:
-		_merge_documents(drag_item(existing), item)
+		_merge_stack(drag_item(existing), item)
 		if existing >= Slot.size():
 			pocket_used.emit()
 	else:

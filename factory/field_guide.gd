@@ -253,7 +253,9 @@ func _exhibit() -> void:
 	if active.has("variants") and active.variants.size() > 1:
 		var options := HBoxContainer.new()
 		info.add_child(options)
-		var labels := Binding.BELT_GRADES if Binding.BELT_NAMES.has(active.variants[0].kind) else ["普通","高级","深蓝"]
+		var base: Binding = active.variants[0]
+		var graded := Binding.BELT_NAMES.has(base.kind) or base.family == Binding.Family.ROPE
+		var labels := Binding.BELT_GRADES if graded else ["普通","高级","深蓝"]
 		for i in active.variants.size():
 			var button := _button(labels[i],94)
 			button.toggle_mode = true

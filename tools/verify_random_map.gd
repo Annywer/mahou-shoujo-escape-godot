@@ -1,0 +1,124 @@
+extends SceneTree
+
+const FloorPlan := preload("res://search_floor.gd")
+const Slots := preload("res://factory/save_slots.gd")
+var failures := 0
+var current := 0
+var digest := HashingContext.new()
+var variants := {}
+var directions := {}
+
+func _initialize() -> void:
+	run.call_deferred()
+
+func check(ok: bool, label: String) -> void:
+	if ok: return
+	failures += 1
+	if failures <= 10: push_error("Layout %d: %s" % [current,label])
+
+func check_geometry(plan: Dictionary) -> void:
+	directions[plan.exit_direction] = true
+	var halls: Array[Rect2] = []
+	var doors := {}
+	var all := {}
+	for f in plan.floors:
+		var r := Rect2(f[0],f[1],f[2],f[3])
+		if f[4]=="环廊": halls.append(r)
+		else: all.get_or_add(f[4],[]).append(r)
+	for room in all:
+		var rect: Rect2 = all[room][0]
+		for patch: Rect2 in all[room]: rect = rect.merge(patch)
+		variants.get_or_add(room, {})[rect.size] = true
+		for patch: Rect2 in all[room]:
+			for hall in halls:
+				check(not patch.grow(-0.01).intersects(hall),"overlapping corridor " + room)
+	# Flood through hall patches, requiring a real crossing rather than a point contact.
+	var queue := [halls.pop_back()]
+	while not queue.is_empty():
+		var r: Rect2 = queue.pop_back()
+		for i in range(halls.size()-1,-1,-1):
+			var overlap := r.intersection(halls[i])
+			if minf(overlap.size.x,overlap.size.y)>14: queue.append(halls.pop_at(i))
+	check(halls.is_empty(),"disconnected halls")
+	for d in plan.doors:
+		var p := Vector2(d[0],d[1])
+		var room: String = "出口" if d[3]=="基地大门" else d[3]
+		doors[room] = doors.get(room,0)+1
+		var n := Vector2.RIGHT if d[2] else Vector2.DOWN
+		if not all[room].any(func(r):return r.has_point(p+n*10)): n = -n
+		check(all[room].any(func(r):return r.has_point(p+n*10)), "door inside " + room)
+		check(plan.floors.any(func(f):return f[4]=="环廊" and Rect2(f[0],f[1],f[2],f[3]).has_point(p-n*10)),"door outside "+room)
+		for w in plan.walls:
+			var wall := Rect2(Vector2(w[0],w[1]),Vector2(w[2]-w[0],w[3]-w[1])).grow(8)
+			check(not wall.intersects(Rect2(p-n*10,n*20).abs(),true),"blocked threshold "+room)
+	check(doors.size()==17 and plan.branches.size()==4,"room count")
+	for room in plan.branches:
+		check(doors[room]==1,"branch access "+room)
+	check(plan.crevices.size()==4 and plan.circuits.size()==10,"wall and patrol counts")
+	for path in plan.circuits:
+		for i in path.size():
+			for f in plan.cover:
+				check(not Rect2(f[0],f[1],f[2],f[3]).grow(7).intersects(Rect2(path[i-1],path[i]-path[i-1]).abs(),true),"patrol blocked")
+	digest.update(var_to_bytes([plan.floors,plan.walls,plan.doors,plan.cover,plan.circuits,plan.crevices]))
+
+func run() -> void:
+	digest.start(HashingContext.HASH_SHA256)
+	for i in 240:
+		current = i
+		check_geometry(FloorPlan.RandomLayout.new().generate(FloorPlan.plan,i))
+	for room in variants:
+		if room!="出口": check(variants[room].size()>5,"size variety "+room)
+	check(directions.size()==4,"exit directions")
+	print("GEOMETRY 240 seeds ",digest.finish().hex_encode()," failures ",failures)
+	var partners := {}
+	var escaped := {}
+	digest.start(HashingContext.HASH_SHA256)
+	for i in 10:
+		current = i
+		var stage = load(Slots.DEBUG_MAP).instantiate()
+		seed(i)
+		root.add_child(stage)
+		current_scene = stage
+		await physics_frame
+		var floor_node = stage.get_node("Floor")
+		var plan: Dictionary = floor_node.active_plan
+		check(floor_node.location_at(stage.player.position)=="旧工具间","start")
+		check(stage.ducts.size()==8 and plan.ducts.size()==4,"pair count")
+		var seen := {}
+		stage.player.apply_fitted_posture(stage.player.Posture.SUPINE,stage.player.position)
+		for vent in stage.ducts:
+			var room: String = floor_node.location_at(vent.position+vent.normal*5)
+			check(room in plan.wall_layouts and room!="监控室" and not seen.has(room),"vent room "+room)
+			seen[room] = true
+			check(vent.other.other==vent and vent.landing(stage.player)!=Vector2.INF,"vent landing "+room)
+		check(seen.has("旧工具间"),"tool vent")
+		var exit = stage._tool_duct[1]
+		partners[floor_node.location_at(exit.position+exit.normal*5)] = true
+		digest.update(var_to_bytes([stage.run_seed,plan.ducts]))
+		if i<2 and OS.get_cmdline_user_args().size() and DisplayServer.get_name()!="headless":
+			stage.open_map()
+			await process_frame
+			await RenderingServer.frame_post_draw
+			root.get_texture().get_image().save_png(OS.get_cmdline_user_args()[0].path_join("layout%d.png"%i))
+			stage.overview.dismissed.emit()
+		var gate = stage.exit_gate
+		var actor = stage.player
+		check(floor_node.location_at(gate.to_global(Vector2(0,20)))=="环廊","exit approach")
+		actor.apply_fitted_posture(actor.Posture.STANDING,gate.front.to_global(Vector2(0,12)))
+		actor.marker.global_rotation = gate.front.global_rotation
+		for tick in 200: gate.advance(1.0/60,actor)
+		check(gate.opened and not stage.escaped,"card scan")
+		actor.global_position = gate.to_global(Vector2(0,18))
+		actor.perform_motion(plan.exit_direction*56.0)
+		stage._physics_process(0.016)
+		check(stage.escaped and stage.report.visible,"cross exit "+str(plan.exit_direction))
+		escaped[plan.exit_direction] = true
+		paused = false
+		unload_current_scene()
+		await process_frame
+	check(partners.size()>2,"random tool destinations")
+	check(escaped.size()==4,"four interactive exit directions")
+	print("ESCAPED ",escaped.keys())
+	print("LIVE 10 maps ",digest.finish().hex_encode()," partners ",partners.keys()," failures ",failures)
+	await create_timer(0.3).timeout
+	quit(int(failures>0))

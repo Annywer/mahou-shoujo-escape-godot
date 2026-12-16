@@ -1,8 +1,10 @@
 extends VBoxContainer
 
 const Actor := preload("res://player/player.gd")
+const Remote := preload("res://items/remote.gd")
 const Inventory := preload("res://player/inventory.gd")
 const HandleIcon := preload("res://factory/art/brass_handle.webp")
+const Style := preload("res://factory/interface_finish.gd")
 const SlotPlate := preload("res://factory/slot_plate.gd")
 const ItemDrag := preload("res://factory/inventory_drag.gd")
 const Dark := Color("#1e2236ed")
@@ -12,10 +14,17 @@ const Highlight := Color("#b2b9fa")
 @onready var inventory: Inventory = player.inventory
 @onready var device = $"../../../InputDevice"
 var shortcut := Button.new()
-signal examine_requested(item: Actor.Item)
+signal examine_requested(item: Actor.Item, locations: Dictionary[Actor.Item, String], launcher: Button)
 var caption := Button.new()
 var item_row := HBoxContainer.new()
 var discard := Button.new()
+var equip := Button.new()
+var thigh_label := Label.new()
+var throw_button := Button.new()
+var remote_button := Button.new()
+var _shown_remote: Remote
+var _remote_seconds := -1
+var _remote_touch := false
 var transfer := MenuButton.new()
 var cancel_transfer := Button.new()
 var transfer_bar := ProgressBar.new()
@@ -36,10 +45,11 @@ func _ready() -> void:
 	caption.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	caption.tooltip_text = "查看持有道具"
 	caption.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	caption.pressed.connect(func(): examine_requested.emit(inventory.item_at(inventory.selected)))
+	caption.pressed.connect(func(): _inspect(inventory.selected, caption))
 	caption.set_drag_forwarding(_begin_drag.bind(caption, -1), Callable(), Callable())
 	caption.add_theme_stylebox_override("normal", _box(Dark, Edge))
-	caption.add_theme_font_size_override("font_size", 14)
+	caption.draw.connect(_draw_wear.bind(caption, -1))
+	caption.add_theme_font_size_override("font_size", 16)
 	caption.size_flags_horizontal = Control.SIZE_SHRINK_END
 	item_row.custom_minimum_size.y = 27
 	item_row.alignment = BoxContainer.ALIGNMENT_END
@@ -68,20 +78,46 @@ func _ready() -> void:
 	hud.pickup_list.set_drag_forwarding(_drag_row, Callable(), Callable())
 	$"../MagicHUD".panel.set_drag_forwarding(_drag_detail, Callable(), Callable())
 	item_row.add_child(caption)
+	equip.text = "佩戴"
+	equip.focus_mode = Control.FOCUS_NONE
+	equip.add_theme_font_size_override("font_size", 15)
+	equip.add_theme_stylebox_override("normal", _box(Color("#1e454c"), Color("#80d6cc")))
+	equip.pressed.connect(player.equip_garter)
+	item_row.add_child(equip)
+	throw_button.text = "投掷"
+	throw_button.focus_mode = Control.FOCUS_NONE
+	throw_button.toggle_mode = true
+	throw_button.custom_minimum_size.x = 54
+	throw_button.add_theme_font_size_override("font_size", 16)
+	throw_button.add_theme_stylebox_override("normal", _box(Color("#1e454c"), Color("#80d6cc")))
+	throw_button.add_theme_stylebox_override("pressed", _box(Color("#644744"), Color("#ffba93")))
+	throw_button.add_theme_stylebox_override("hover_pressed", throw_button.get_theme_stylebox("pressed"))
+	throw_button.toggled.connect(func(active): throw_button.text = "取消" if active else "投掷")
+	item_row.add_child(throw_button)
+	remote_button.name = "UseRemote"
+	remote_button.visible = false
+	remote_button.focus_mode = Control.FOCUS_NONE
+	remote_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	remote_button.add_theme_font_size_override("font_size", 14)
+	remote_button.add_theme_constant_override("icon_max_width", 21)
+	remote_button.add_theme_stylebox_override("normal", _box(Color("#1e454c"), Color("#80d6cc")))
+	remote_button.add_theme_stylebox_override("hover", _box(Color("#295861"), Highlight))
+	remote_button.visibility_changed.connect(_sync_transfer.bind(true))
+	item_row.add_child(remote_button)
 	transfer.focus_mode = Control.FOCUS_NONE
-	transfer.add_theme_font_size_override("font_size", 13)
+	transfer.add_theme_font_size_override("font_size", 15)
 	transfer.add_theme_stylebox_override("normal", _box(Dark, Edge))
 	transfer.about_to_popup.connect(_offer_transfer)
 	transfer.get_popup().id_pressed.connect(_choose_destination)
 	transfer.get_popup().window_input.connect(_transfer_menu_input)
 	item_row.add_child(transfer)
 	cancel_transfer.focus_mode = Control.FOCUS_NONE
-	cancel_transfer.add_theme_font_size_override("font_size", 13)
+	cancel_transfer.add_theme_font_size_override("font_size", 15)
 	cancel_transfer.add_theme_stylebox_override("normal", _box(Dark, Edge))
 	cancel_transfer.pressed.connect(player.cancel_transfer)
 	item_row.add_child(cancel_transfer)
 	discard.focus_mode = Control.FOCUS_NONE
-	discard.add_theme_font_size_override("font_size", 13)
+	discard.add_theme_font_size_override("font_size", 15)
 	discard.add_theme_stylebox_override("normal", _box(Dark, Edge))
 	discard.pressed.connect(player.discard_selected)
 	item_row.add_child(discard)
@@ -92,7 +128,7 @@ func _ready() -> void:
 	add_child(row)
 	shortcut.focus_mode = Control.FOCUS_NONE
 	shortcut.tooltip_text = "切换道具栏"
-	shortcut.add_theme_font_size_override("font_size", 13)
+	shortcut.add_theme_font_size_override("font_size", 15)
 	shortcut.add_theme_stylebox_override("normal", _box(Dark, Edge))
 	shortcut.pressed.connect(_cycle)
 	row.add_child(shortcut)
@@ -119,7 +155,7 @@ func _ready() -> void:
 		var label := Label.new()
 		label.text = Inventory.LABELS[slot]
 		slot_labels.append(label)
-		label.add_theme_font_size_override("font_size", 14)
+		label.add_theme_font_size_override("font_size", 16)
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		group.add_child(label)
 		var cell := Control.new()
@@ -161,16 +197,30 @@ func _ready() -> void:
 	transfer_bar.offset_right = -3
 	transfer_bar.offset_top = -6
 	transfer_bar.offset_bottom = -2
-	if player.magic_proficiency >= 5:
-		for i in inventory.pockets.size():
-			var pocket := Button.new()
-			pocket.custom_minimum_size = Vector2(40, 26)
-			pocket.add_theme_constant_override("icon_max_width", 23)
-			pocket.set_drag_forwarding(_begin_drag.bind(pocket, buttons.size()), Callable(), Callable())
+	thigh_label.text = "大腿根"
+	thigh_label.add_theme_font_size_override("font_size", 13)
+	thigh_label.add_theme_color_override("font_color",Color("#93daca"))
+	row.add_child(thigh_label)
+	# Keep drag indices stable even when the magic pockets are unavailable.
+	for slot in range(Inventory.Slot.size(), Inventory.THIGH_START + inventory.thighs.size()):
+		var thigh := Inventory.is_thigh(slot)
+		var pocket := Button.new()
+		pocket.custom_minimum_size = Vector2(36,38) if thigh else Vector2(42,32)
+		pocket.add_theme_stylebox_override("normal", _box(Color("#1c303a"),Color("#528e89")) if thigh else Style.box(Color("#272540"), Color("#706c9a"), 4, 2))
+		pocket.add_theme_stylebox_override("hover", Style.box(Color("#39365a"), Highlight, 4, 2))
+		pocket.draw.connect(_draw_wear.bind(pocket, slot))
+		pocket.add_theme_constant_override("icon_max_width", 23)
+		if thigh:
+			pocket.pressed.connect(_thigh_pressed.bind(slot))
+			row.add_child(pocket)
+		else:
+			pocket.visible = player.magic_proficiency >= 5
+			pocket.pressed.connect(_inspect.bind(slot,pocket))
 			item_row.add_child(pocket)
-			buttons.append(pocket)
+		pocket.set_drag_forwarding(_begin_drag.bind(pocket, slot), Callable(), Callable())
+		buttons.append(pocket)
 	inventory.changed.connect(_refresh)
-	player.body.equipment_changed.connect(_sync_transfer.bind(true))
+	player.body.equipment_changed.connect(_refresh)
 	player.posture_changed.connect(_sync_transfer.bind(true).unbind(1))
 	device.changed.connect(_show_shortcut)
 	_show_shortcut()
@@ -232,16 +282,50 @@ func drag_world_item(screen: Vector2) -> bool:
 	if not pickup or not survey.sight.can_see(pickup.interaction_point(), false, true): return false
 	return _magic_drag(pickup, pickup.item, null) != null
 
+func _thigh_pressed(slot: int) -> void:
+	if inventory.drag_item(slot):
+		player.take_from_thigh(slot)
+	else:
+		player.move_thigh(inventory.selected,slot)
+
+func _inspect(slot: int, launcher: Button) -> void:
+	var item := inventory.drag_item(slot)
+	if not item: return
+	var locations: Dictionary[Actor.Item, String] = {}
+	for i in buttons.size():
+		var other := inventory.drag_item(i)
+		if other and buttons[i].visible:
+			locations[other] = inventory.slot_label(i) if i < Inventory.Slot.size() else ("大腿根" if Inventory.is_thigh(i) else "空间背包")
+	examine_requested.emit(item, locations, launcher)
+
 func _begin_drag(_at_position: Vector2, origin: Control, slot: int) -> Variant:
 	var source := inventory.selected if slot < 0 else slot
 	if player.locked or not inventory.drag_item(source):
 		return null
-	if manipulate.button_pressed:
+	if manipulate.button_pressed and not Inventory.is_thigh(source):
 		return _magic_drag(source, inventory.drag_item(source), origin)
 	var drag := ItemDrag.new(player, source, panel_bounds, buttons)
 	get_parent().add_child(drag)
 	origin.set_drag_preview(drag.make_preview())
 	return drag.item
+
+func _draw_wear(control: Button, slot: int) -> void:
+	var item := inventory.drag_item(inventory.selected if slot < 0 else slot)
+	if not item:
+		if slot < 0: return
+		var center := (control.size * 0.5).round()
+		if Inventory.is_thigh(slot):
+			control.draw_texture_rect(preload("res://items/garter.svg"), Rect2(center-Vector2(13,13),Vector2(26,26)),false,Color(1,1,1,0.55))
+			return
+		var ink := Color("#b5b1ea")
+		control.draw_arc(center + Vector2.UP * 5, 4, PI, TAU, 12, ink, 1.5, true)
+		control.draw_rect(Rect2(center - Vector2(10, 5), Vector2(20, 14)), ink, false, 1.5)
+		Style.spark(control, center + Vector2.DOWN * 2, 4, ink)
+	elif item.maximum_uses > 1 and not item.stackable() and not item.reusable:
+		var area := Rect2(5, control.size.y - 5, control.size.x - 10, 3)
+		var gap := 1.0 if slot >= 0 else 2.0
+		if area.size.x >= item.maximum_uses * (gap + 1.0):
+			Style.wear_marks(control, area, item, gap)
 
 func _draw_socket(cell: Control, slot: int) -> void:
 	var point := (cell.size*0.5).round()
@@ -255,7 +339,7 @@ func _draw_socket(cell: Control, slot: int) -> void:
 		cell.draw_arc(point,9,2.4,3.9,10,edge,1,true)
 		cell.draw_arc(point,9,-0.74,0.74,10,edge,1,true)
 		cell.draw_circle(point,1.5,Color("#a1acca"),true,-1,true)
-	elif item and not item.document_id and not item.reusable:
+	elif item and not item.stackable() and not item.reusable:
 		var origin := Vector2(5,cell.size.y-1)
 		var end := Vector2(cell.size.x-5,origin.y)
 		cell.draw_line(origin,end,Color("#3e4964"),2)
@@ -274,12 +358,24 @@ func _box(fill: Color, border: Color) -> StyleBoxFlat:
 	return style
 
 func _refresh() -> void:
+	thigh_label.visible = player.body.thigh_storage_site() != &""
+	var held_item := inventory.item_at(inventory.selected)
+	equip.visible = held_item != null and held_item.is_garter
 	for i in range(Inventory.Slot.size(), buttons.size()):
 		var item := inventory.drag_item(i)
 		buttons[i].icon = item.icon if item else null
-		buttons[i].text = ("×%d" % item.quantity if item.document_id else "") if item else "◇"
+		buttons[i].text = "×%d" % item.quantity if item and item.stackable() else ""
+		buttons[i].icon_alignment = HORIZONTAL_ALIGNMENT_LEFT if not buttons[i].text.is_empty() else HORIZONTAL_ALIGNMENT_CENTER
+		buttons[i].mouse_default_cursor_shape = Control.CURSOR_DRAG if item else Control.CURSOR_ARROW
+		buttons[i].queue_redraw()
 		var summary := item.document_summary() if item else ""
 		buttons[i].tooltip_text = "空间背包 · %s · 存取 %d 魔力" % [item.inventory_label() if item else "空位", Actor.POCKET_COST]
+		if Inventory.is_thigh(i):
+			buttons[i].visible = thigh_label.visible
+			buttons[i].modulate = Color.WHITE if player.body.arm_grade <= 1 else Color("#888ca0")
+			buttons[i].tooltip_text = "大腿根 · " + (item.inventory_label() + " · 取出" if item else "从手中放入")
+			if player.body.arm_grade > 1: buttons[i].tooltip_text = "双手受限"
+		buttons[i].accessibility_name = buttons[i].tooltip_text
 		if summary:
 			buttons[i].tooltip_text += "\n" + summary
 	for slot in Inventory.Slot.values():
@@ -301,6 +397,9 @@ func _refresh() -> void:
 		buttons[slot].tooltip_text = line
 		if slot == inventory.selected:
 			caption.text = item.inventory_label() if item else line
+			if item and item.maximum_uses > 1 and not item.stackable() and not item.reusable:
+				caption.text += "　" + item.wear_label()
+			caption.queue_redraw()
 			caption.disabled = item == null
 			caption.visible = not line.is_empty()
 			discard.visible = item != null
@@ -312,8 +411,28 @@ func _refresh() -> void:
 				break
 	_sync_transfer(true)
 
+var _control_clock := 0
+
 func _physics_process(_delta: float) -> void:
+	var tenths := ceili(player.control_left() * 10.0)
+	if _control_clock != tenths:
+		_control_clock = tenths
+		manipulate.text = "%.1fs" % (tenths / 10.0) if tenths else "控物"
 	_sync_transfer()
+
+func show_remote(remote: Remote, now: float) -> void:
+	var seconds := remote.cooldown_left(now) if remote else 0
+	if remote == _shown_remote and seconds == _remote_seconds and device.using_touch == _remote_touch: return
+	_shown_remote = remote
+	_remote_seconds = seconds
+	_remote_touch = device.using_touch
+	remote_button.visible = remote != null
+	if not remote: return
+	remote_button.disabled = seconds > 0
+	remote_button.icon = remote.icon
+	remote_button.tooltip_text = remote.display_name + " · " + remote.rarity_label()
+	var action := "使用" if _remote_touch else "U 使用"
+	remote_button.text = remote.rarity_label() + " " + ("%d秒" % seconds if seconds else action)
 
 func _sync_transfer(refresh_targets := false) -> void:
 	var destination := player.transfer_destination
@@ -326,6 +445,9 @@ func _sync_transfer(refresh_targets := false) -> void:
 			transfer_bar.reparent(buttons[destination], false)
 		transfer_bar.value = player.transfer_progress
 	# Inventory, equipment and pose changes refresh the choices. Only temporary locks and progress need polling.
+	if equip.visible:
+		equip.disabled = not player.can_equip_garter()
+		equip.tooltip_text = "大腿根已占用" if player.body.is_worn(&"thigh_root") else ("需要用手佩戴" if equip.disabled else "佩戴腿环")
 	var eligible := player.can_start_transfer(inventory.selected)
 	if not refresh_targets and eligible == _can_offer:
 		return
@@ -333,7 +455,7 @@ func _sync_transfer(refresh_targets := false) -> void:
 	var slots := player.transfer_targets(inventory.selected) if eligible else 0
 	transfer.visible = slots != 0
 	# Keep the sockets centered until there is an action or a pocket to show.
-	item_row.visible = caption.visible or transfer.visible or cancel_transfer.visible or buttons.size() > Inventory.Slot.size()
+	item_row.visible = remote_button.visible or caption.visible or transfer.visible or cancel_transfer.visible or player.magic_proficiency >= 5
 	for slot in Inventory.Slot.values():
 		buttons[slot].custom_minimum_size.y = 38 if item_row.visible else 54
 	var popup := transfer.get_popup()

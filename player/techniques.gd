@@ -12,6 +12,11 @@ const KICK_COST := 10.0
 const PUNCH_INTERVAL := 0.4
 const KICK_INTERVAL := 1.8
 const AFTERGLOW_INTERVAL_FACTOR := 1.5
+const WAVE_COOLDOWN := 2.0
+const WAVE_MANA := 5.0
+const WAVE_REACH := 150.0
+const WAVE_WINDUP := 0.12
+const PUSH_DISTANCE := 12.0
 const PUNCH_REACH := 20.0
 const KICK_REACH := 26.0
 const REACH_BY_GRADE := [1.0, 0.85, 0.70, 0.55]
@@ -24,6 +29,17 @@ var punch_held := false:
 		punch_held = value
 var _punch_requested := false
 var kick_requested := false
+var ranged := false
+var empowered := false
+var wave_left := 0.0
+var wave_rank: int:
+	get: return actor.build.skill(&"wave")
+var ranged_wave: bool:
+	get: return wave_rank > 0 and ranged
+var strong_wave: bool:
+	get: return wave_rank >= 3 and empowered
+var swing_ranged := false
+var swing_strong := false
 var punch_left := 0.0
 var kick_left := 0.0
 var kick_duration := 0.0
@@ -51,13 +67,15 @@ func ready_for(move: Move) -> bool:
 		return false
 	if actor.inventory.handle_slot >= 0 or (actor.bed and actor.bed.transferring):
 		return false
+	if move == Move.PUNCH and ((ranged_wave and wave_left > 0.0) or (strong_wave and actor.mana < WAVE_MANA)):
+		return false
 	return actor.stamina_budget() >= PUNCH_DRAIN * punch_interval() if move == Move.PUNCH else (kick_left <= 0.0 and actor.stamina_budget() >= KICK_COST)
 
 func punch_interval() -> float:
 	return PUNCH_INTERVAL * _interval_factor() * (1.5 if actor.body.arm_grade == 1 else 1.0)
 
 func kick_interval() -> float:
-	var base := KICK_INTERVAL * _interval_factor()
+	var base: float = actor.skill_cooldown(KICK_INTERVAL) * _interval_factor()
 	if actor.posture == actor.Posture.SITTING:
 		var grade: int = actor.body.movement_penalty(false)
 		return base * (1.5 + 0.5 * grade)
@@ -72,6 +90,7 @@ func cancel_input() -> void:
 	kick_requested = false
 
 func advance(delta: float, can_act: bool) -> void:
+	wave_left = maxf(0.0, wave_left - delta)
 	punch_left = maxf(0.0, punch_left - delta)
 	spent_this_tick = punch_left > 0.000001
 	var wants_punch := punch_held or _punch_requested
@@ -119,6 +138,10 @@ func attack_reach(move: Move) -> float:
 
 func _strike(move: Move) -> void:
 	swing = move
+	swing_ranged = move == Move.PUNCH and ranged_wave
+	swing_strong = move == Move.PUNCH and strong_wave
+	if swing_ranged: wave_left = actor.skill_cooldown(WAVE_COOLDOWN)
+	if swing_strong: actor.mana -= WAVE_MANA
 	swing_left = swing_seconds()
 	swing_angle = actor.marker.global_rotation
 	swing_reach = attack_reach(move)
@@ -126,7 +149,8 @@ func _strike(move: Move) -> void:
 	if move == Move.KICK:
 		damage = 0 if actor.posture == actor.Posture.SITTING else KICK_DAMAGE
 	if damage > 0:
-		damage += floori(float(actor.strength) / STRENGTH_PER_DAMAGE)
+		damage += floori(float(actor.strength + actor.focus_strength) / STRENGTH_PER_DAMAGE)
+	if swing_strong: damage = roundi(damage * 1.5)
 	if actor.pleasure.after_left > 0.0:
 		damage = roundi(damage * 0.5)
 	var heights: int = actor.supported_heights(Height.LOW | Height.MEDIUM)
@@ -134,6 +158,7 @@ func _strike(move: Move) -> void:
 	actor.marker.queue_redraw()
 
 func swing_seconds() -> float:
+	if swing_ranged: return 0.30
 	return 0.18 if swing == Move.PUNCH else 0.26
 
 func draw_swing(marker: Node2D) -> void:
@@ -143,6 +168,15 @@ func draw_swing(marker: Node2D) -> void:
 	var phase := 1.0 - swing_left / swing_seconds()
 	var extension := sin(PI * pow(phase, 0.7))
 	marker.draw_set_transform(Vector2.ZERO, swing_angle - marker.global_rotation)
+	if swing_ranged:
+		var push := smoothstep(0.22,0.55,phase)
+		for side in [-1,1]:
+			var palm := Vector2(side * (4.0 - push),-6.0 - 6.0 * push)
+			var arm := Vector2(5.0 * side,0.0)
+			marker.draw_line(arm,palm,Color("#142544"),3.8,true)
+			marker.draw_line(arm,palm,Color("#86ddff"),2.6,true)
+			marker.draw_circle(palm,1.8,Color("#e0ffff"))
+		return
 	var base := Vector2(3.8 * hand_side if punch else 1.5, -4.2)
 	var tip := Vector2(base.x * (1.0 - extension), -6.6 - (swing_reach - 6.6) * extension)
 	var ink := Color("#192632")
@@ -151,6 +185,8 @@ func draw_swing(marker: Node2D) -> void:
 	marker.draw_line(base, tip, ink, width + 1.2, true)
 	marker.draw_line(base, tip, color, width, true)
 	if punch:
+		if wave_rank:
+			marker.draw_arc(tip, (8.0 if swing_strong else 5.0)*extension,-2.9,-0.24,16,Color("#8aefff"),1.2,true)
 		marker.draw_circle(tip, 2.4, ink, true, -1, true)
 		marker.draw_circle(tip, 1.8, color, true, -1, true)
 	else:

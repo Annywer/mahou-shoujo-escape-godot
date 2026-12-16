@@ -1,0 +1,18 @@
+extends "res://items/item.gd"
+
+const COOLDOWN := 60.0
+var ready_at := 0.0
+
+func _init(rare := false) -> void:
+	display_name = "遥控器"
+	icon = preload("res://items/remote.svg")
+	inspection_note = "按下按钮，向身上的震动装备发送信号。"
+	rarity = Rarity.RARE if rare else Rarity.COMMON
+	reusable = true
+	installable = false
+
+func cooldown_left(now: float) -> int:
+	return maxi(0, ceili(ready_at - now - 0.000001))
+
+func description() -> String:
+	return "%s　%s　高度 %s　冷却 %d 秒" % [display_name, rarity_label(), height_label(), COOLDOWN]

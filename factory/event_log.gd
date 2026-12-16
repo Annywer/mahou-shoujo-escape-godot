@@ -1,10 +1,13 @@
 extends Control
 
 const Actor := preload("res://player/player.gd")
+const Binding := Actor.Body.Binding
+const Kind := Binding.Kind
 const Playfield := preload("res://factory/playfield.gd")
 const Style := preload("res://factory/interface_finish.gd")
 const Face := preload("res://factory/art/fonts/body.otf")
 const Width := 342.0
+const ToggleSize := 32.0
 const Header := 38.0
 const Arrival := 0.34
 const LiveRows := 4
@@ -54,6 +57,11 @@ var last_arrival := Arrival
 var hold_progress: Callable
 var toggle := Button.new()
 var list := Control.new()
+var play_inset := 0.0:
+	set(value):
+		play_inset = value
+		_place()
+var _trial_top := 0.0
 var map_header: Control
 var contents: Control
 
@@ -68,7 +76,7 @@ func _ready() -> void:
 	list.hide()
 	add_child(toggle)
 	toggle.flat = true
-	toggle.size = Vector2(32, 32)
+	toggle.size = Vector2.ONE * ToggleSize
 	toggle.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	toggle.tooltip_text = "事件记录" if OS.has_feature("mobile") else "事件记录  H"
 	toggle.accessibility_name = "事件记录"
@@ -84,22 +92,50 @@ const EquipmentEvents := {
 	&"restored": ["补回了%s", &"equip"],
 	&"locked": ["给%s上了锁", &"equip"],
 	&"unlocked": ["打开了%s的锁", &"unlock"],
-	&"unlocked_removed": ["开锁并取下了%s", &"unequip"],
+	&"unlocked_removed": ["%s解锁后自动脱落", &"unequip"],
+	&"untied": ["解开了%s", &"unequip"],
+	&"detached": ["%s随之脱落", &"unequip"],
 	&"removed": ["取下了%s", &"unequip"],
 	&"escaped": ["挣脱了%s", &"unequip"],
-	&"slipped": ["滑脱了%s", &"unequip"],
+	&"slipped": ["从%s中滑脱", &"unequip"],
 	&"severed": ["切断了%s", &"unequip"],
 	&"cut": ["切割了%s", &"tool"],
 	&"oiled": ["给%s涂了润滑油", &"tool"],
 }
 
-func _equipment_notice(point: StringName, item: Actor.Body.Binding, event: StringName, names: Dictionary) -> void:
+func _equipment_notice(point: StringName, item: Binding, event: StringName, names: Dictionary) -> void:
+	# The hook's action report includes both the pull and the final state of the garment.
+	if event == &"unzipped": return
 	var details: Array = EquipmentEvents[event]
-	var words: String = details[0] % item.display_name
-	if event == &"equipped" and item.has_lock:
-		words += "并上锁"
-	if names.has(point) and not item.gear:
-		words = "%s · %s" % [names[point], words]
+	var site: String = names.get(point, "")
+	var target := item.target_name(point, site)
+	var template: String = details[0]
+	if item.kind == Kind.LATEX_SUIT and event in [&"locked", &"unlocked"]:
+		target = Binding.zipper_label(point)
+	elif item.upper_rope and point == &"":
+		target = "上身绳缚（%s）" % item.display_name
+	elif event == &"detached" and item.is_chest_rope:
+		template = "%s随大臂绳一起脱落"
+	if event == &"equipped":
+		if item.kind == Kind.TAPE_SEPARATE:
+			record("双手分别缠上了胶带", &"equip")
+			return
+		if item.kind == Kind.TAPE_TOGETHER:
+			record("双手被胶带缠在一起", &"equip")
+			return
+		if item.kind in [Kind.LATEX_SUIT, Kind.HIGH_HEELS]: template = "穿上了%s"
+		elif item.is_sleeve: template = "套上了%s"
+		elif item.family == Binding.Family.ROPE: template = "绑上了%s"
+		elif item.kind in Binding.BELT_NAMES or item.kind in [Kind.CROTCH_BELT, Kind.SHOULDER_STRAP, Kind.REINFORCEMENT_BELT]:
+			template = "系上了%s"
+		elif item.kind == Kind.VIBRATION_EGG: template = "放入了%s"
+	elif event == &"removed" and item.kind in [Kind.LATEX_SUIT, Kind.HIGH_HEELS]:
+		template = "脱下了%s"
+	var words := template % target
+	if event == &"equipped" and item.has_lock: words += "并上锁"
+	if not site.is_empty() and not item.gear and not item.upper_rope and not item.is_tape and not item.is_chest_rope and not item.is_sleeve \
+			and item.kind not in [Kind.LATEX_SUIT, Kind.SHOULDER_STRAP, Kind.REINFORCEMENT_BELT]:
+		words = "%s · %s" % [site, words]
 	record(words, details[1])
 
 func spell_result(spell: Actor.Spell, result: int, _method: int) -> void:
@@ -113,7 +149,11 @@ func spell_result(spell: Actor.Spell, result: int, _method: int) -> void:
 		Actor.Spell.Result.FAILED: reason = "施法失败"
 		Actor.Spell.Result.NO_MANA: reason = "魔力不足"
 		Actor.Spell.Result.NO_METHOD: reason = "无法用%s施法" % spell.required_parts_text()
-		Actor.Spell.Result.NO_TARGET: reason = "没有可开的锁" if spell.effect == Actor.Spell.Effect.UNLOCK else "没有可用目标"
+		Actor.Spell.Result.NO_TARGET:
+			match spell.effect:
+				Actor.Spell.Effect.UNLOCK: reason = "没有可开的锁"
+				Actor.Spell.Effect.TELEPORT: reason = "没有合适的落点"
+				_: reason = "没有可用目标"
 		Actor.Spell.Result.INTERRUPTED: reason = "施法中断"
 		_: return
 	record("%s · %s" % [spell.resource_name, reason], &"blocked")
@@ -143,7 +183,28 @@ func attach(header: Control, inventory: Control) -> void:
 	contents.visibility_changed.connect(_place)
 	_place()
 
+# Only transfer the live rows. History, radio and shortcuts belong to the HUD.
+func show_over_trial(panel: Control, top: float) -> void:
+	if expanded: _review()
+	list.reparent(panel, false)
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_trial_top = top
+	_place()
+
+func restore_from_trial(panel: Control) -> void:
+	if list.get_parent() != panel: return
+	list.reparent(self, false)
+	process_mode = Node.PROCESS_MODE_INHERIT
+	list.scale = Vector2.ONE
+	_place()
+
 func _place() -> void:
+	if list.get_parent() != self:
+		# Keep clear of the central board and the exit button on narrow screens.
+		var factor := clampf((size.x * 0.5 - 454.0) / Width, 0.72, 1.0)
+		list.scale = Vector2.ONE * factor
+		list.position = Vector2(size.x - Width * factor - 14.0, _trial_top).round()
+		return
 	var right := Playfield.rect(size).end.x - 12.0
 	var top := 10.0
 	if map_header:
@@ -151,9 +212,9 @@ func _place() -> void:
 		top = map_header.get_rect().get_center().y - toggle.size.y * 0.5
 	toggle.position = Vector2(right - toggle.size.x, top).round()
 	top = (map_header.get_rect().end.y if map_header else toggle.get_rect().end.y) + 6.0
-	if contents and contents.visible:
+	if play_inset == 0.0 and contents and contents.visible:
 		top = maxf(top, contents.position.y + contents.size.y + 7.0)
-	list.position = Vector2(right - Width, top).round()
+	list.position = Vector2(right - Width, top + play_inset).round()
 
 func attempt(words: String) -> void:
 	pending = null if words.is_empty() else Entry.new(words, &"pending")
@@ -197,8 +258,10 @@ func _input(event: InputEvent) -> void:
 	var key := event as InputEventKey
 	var wheel := event as InputEventMouseButton
 	var step := 0
-	if key and key.pressed and not key.echo and not key.is_command_or_control_pressed() and not key.alt_pressed:
-		if key.keycode == KEY_H or (expanded and key.keycode == KEY_ESCAPE):
+	if expanded and event.is_action_pressed("ui_cancel"):
+		_review()
+	elif key and key.pressed and not key.echo and not key.is_command_or_control_pressed() and not key.alt_pressed:
+		if key.keycode == KEY_H:
 			_review()
 		elif expanded and key.keycode in [KEY_PAGEUP, KEY_PAGEDOWN]:
 			step = (ReviewRows - 1) * (1 if key.keycode == KEY_PAGEUP else -1)
@@ -231,7 +294,7 @@ func _page() -> Array[Entry]:
 	return page
 
 func _process(delta: float) -> void:
-	if not is_visible_in_tree(): return
+	if not list.is_visible_in_tree(): return
 	age += delta
 	if last_arrival < Arrival:
 		last_arrival = minf(Arrival, last_arrival + delta)

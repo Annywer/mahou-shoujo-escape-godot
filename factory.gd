@@ -9,11 +9,13 @@ const Fixture:=preload("res://search_fixture.gd")
 # Fixture artwork and catches were authored at 40 units per metre.
 # The player silhouette spans 55 cm across the shoulders.
 const FIXTURE_SCALE:=Actor.RIM_RADIUS*2.0/(.55*40.0)
+const TableLayout:=preload("res://factory/table_layout.gd")
 const Loot:=preload("res://factory_loot.gd")
 const MapPanel:=preload("res://map_view.gd")
 const Progress:=preload("res://player/escape_progress.gd")
 const ROOM_DETAILS:={
 	"旧工具间":"修理台靠着墙，台面上放着手工具。",
+	"监控室":"进门要刷监控室钥匙卡。大门钥匙卡存放在保险柜里。",
 	"档案室":"文件架和阅图桌占了房间的大半，进门要刷卡。",
 	"退件库":"退回的货物在这里拆包，旧零件堆在网筐里。",
 	"零件库":"小零件按规格分在格盘里，线材单独成卷。",
@@ -29,12 +31,15 @@ const ROOM_DETAILS:={
 	"包装杂物间":"包装台上放着纸箱、胶带和单据。",
 	"员工休息室":"房里有张单人床，旁边是床头柜。",
 	"环廊":"走廊连接各个车间，转角处放着货架和推车。",
+	"出口":"穿过大门就能离开基地。",
 	"东侧出口":"穿过东侧大门就能离开基地。"
 }
 const RunState := preload("res://factory/run_state.gd")
 var run_seed: int
+var initial_alert := 0
 var drop_rng := RandomNumberGenerator.new()
-var layout_revision := 3
+var layout_revision := Loot.GARTER_REVISION
+var _pickup_scan := 0.0
 var prior_duct: Array
 var resume_data := {}
 @export var debug_factory:=false:
@@ -67,12 +72,14 @@ class Nearby:
 
 var _nearby_cells:Dictionary[Vector2i,Nearby]={}
 var _empty_cell:=Nearby.new()
+var _chosen_loot:Actor.Item
 @onready var contents_panel:=preload("res://container_contents.gd").new()
 var readers:Array[AccessDoor]=[]
 var total:=0
 var escaped:=false
 @onready var mission:=preload("res://factory/mission_strip.gd").new()
 @onready var report:=preload("res://factory/escape_report.gd").new()
+var landmarks := MapPanel.Landmarks.new()
 @onready var overview:=MapPanel.new()
 @onready var minimap:=MapPanel.new()
 @onready var counter:=preload("res://factory/shift_strip.gd").new()
@@ -85,21 +92,25 @@ func _enter_tree()->void:
 	for path in ["GroundItems/StoragePass","GroundItems/CellDoorKey","GroundItems/StorageSaw","GroundItems/StorageOil","GroundItems/CellWire"]:
 		get_node(path).free()
 	var floor_plan:MapFloor=get_node("Floor")
-	for furnishing in floor_plan.plan.furnishings:
+	if layout_revision < MapFloor.MONITOR_REVISION:
+		floor_plan.active_plan = MapFloor.original
+	elif layout_revision >= MapFloor.RANDOM_REVISION:
+		floor_plan.generate(run_seed)
+	for furnishing in floor_plan.active_plan.furnishings:
 		if furnishing[0]=="cot":
 			var cot:Actor.Bed=$Equipment/CellOneBed
 			cot.position=MapFloor.world(furnishing[1],furnishing[2])
-			var dims:Array=floor_plan.plan.furniture_sizes.cot
+			var dims:Array=floor_plan.active_plan.furniture_sizes.cot
 			cot.footprint=Vector2(dims[0],dims[1])*MapFloor.PLAN_SCALE
 			cot.custom_art=preload("res://pixel_top/furniture/cot.png")
 			cot.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
 	for path in ["Equipment/CellOneLocker","Equipment/StorageRack","Equipment/StorageCrate","GroundItems/StorageKey"]:
 		get_node(path).free()
 	for spring in $ManaSprings.get_children():spring.free()
-	$Equipment/WallCrevice.position=MapFloor.world(192.4,344)-Vector2(6.6,0)
+	$Equipment/WallCrevice.position=floor_plan.local_world("旧工具间",192.4,344)-Vector2(6.6,0)
 	# The packing closet is reached through both doors of the returns store.
 	var route := {}
-	for spec in floor_plan.plan.doors:
+	for spec in floor_plan.active_plan.doors:
 		var door:Openable
 		if spec[3]=="旧工具间":
 			door=$Doors/CellOne
@@ -107,7 +118,7 @@ func _enter_tree()->void:
 			door.body_push_enabled=true
 		elif spec[3]=="员工休息室":
 			door=$Doors/Storage
-		elif spec[3]=="东侧大门":
+		elif spec[3] in ["东侧大门","基地大门"]:
 			door=$Doors/Exit
 			readers.append(door)
 		elif spec[4]=="转门":
@@ -136,11 +147,13 @@ func _enter_tree()->void:
 			door.lock_kind=Loot.room_lock_id(spec[3])
 		door.position=MapFloor.world(spec[0],spec[1])
 		door.rotation=PI/2 if spec[2] else 0.0
+		if spec[3]=="基地大门":
+			door.rotation=Vector2.UP.angle_to(floor_plan.active_plan.exit_direction)
 		# Swing into the store rather than the narrow return in the south passage.
 		if door is HingedDoor and spec[3]=="暂存间" and not spec[2]:door.rotation+=PI
 		door.double_sided_handle=true
 		door.collision_layer=7
-		door.set_meta(&"room","东侧出口" if spec[3]=="东侧大门" else spec[3])
+		door.set_meta(&"room",{"东侧大门":"东侧出口","基地大门":"出口"}.get(spec[3],spec[3]))
 		if spec[3]=="退件库":
 			route["side" if spec[2] else "main"]=door
 		elif spec[3]=="包装杂物间":
@@ -148,6 +161,9 @@ func _enter_tree()->void:
 		_door_by_room[spec[3]]=door
 		new_doors[door]=spec[3]+" · "+spec[4]
 		if not door.get_parent():get_node("Doors").add_child(door)
+	if layout_revision >= MapFloor.RANDOM_REVISION:
+		$PatrolEncounter.set_branch(Rect2(),null,null,null,new_doors)
+		return
 	var branch:=Rect2(MapFloor.world(568.6,851),Vector2(99.4,72)*MapFloor.PLAN_SCALE)
 	$PatrolEncounter.set_branch(branch,route.main,route.side,route.closet,new_doors)
 
@@ -160,24 +176,21 @@ func _ready()->void:
 		if resume_data.is_empty():
 			# Only the mouth reaches the high reader from the floor while standing.
 			var slot := Actor.Inventory.Slot.MOUTH
-			var card := Loot.access_card("东侧大门",exit_gate.access_code)
+			var card := Loot.access_card("基地大门" if layout_revision>=MapFloor.RANDOM_REVISION else "东侧大门",exit_gate.access_code)
 			player.inventory.receive(card,slot,player.held_height(slot),Actor.Item.Height.HIGH)
 		# Wait for the patrols to attach their child visuals before freeing them.
 		for unit in $Patrols.get_children():unit.free()
+	perception.fixture_discovered.connect(landmarks.discover)
 	super()
 	player.crouch_pickup_ready.connect(_finish_crouch_pickup)
 	door_names.merge(new_doors,true)
 	# Replay world generation independently of title-screen and HUD randomness.
 	seed(run_seed)
 	drop_rng.seed = run_seed ^ 0x44524F50
-	var plan:Dictionary=$Floor.plan
-	for room:String in plan.wall_layouts:
-		var wanted:int=[1,2,2,3].pick_random()
-		var options:Array=plan.wall_layouts[room]
-		var sizes:Array=options.map(func(option):return option.size())
-		while wanted>1 and wanted not in sizes:wanted-=1
-		if wanted not in sizes:wanted=sizes.min()
-		var layout:Array=options.filter(func(option):return option.size()==wanted).pick_random()
+	var plan:Dictionary=$Floor.active_plan
+	var layouts:=TableLayout.roll(plan,run_seed,layout_revision,FIXTURE_SCALE)
+	for room:String in layouts:
+		var layout:Array=layouts[room]
 		var safe_number:=0
 		for spot:Array in layout:
 			var prop:=Fixture.new()
@@ -186,9 +199,11 @@ func _ready()->void:
 				safe_number+=1
 				prop.safe_number=safe_number
 			prop.tier=3 if card_rooms.has(room) and spot==layout.front() else (2 if spot[0]=="safe" else 1)
-			prop.prepare(spot[0],true)
+			var table_size:=TableLayout.SIZE*MapFloor.PLAN_SCALE/FIXTURE_SCALE if spot.size()>4 and spot[4] else Vector2.ZERO
+			prop.prepare(spot[0],true,Vector2.ONE,table_size)
 			prop.scale=Vector2.ONE*FIXTURE_SCALE
 			prop.position=MapFloor.world(spot[1],spot[2])
+			if prop.table:prop.position-=prop.table.position*prop.scale
 			prop.rotation=spot[3]*PI*.5
 			add_child(prop)
 			prop.install_door()
@@ -200,7 +215,7 @@ func _ready()->void:
 			if prop.kind=="safe" and not debug_factory:
 				prop.door.open_changed.connect($PatrolEncounter.safe_opened.bind(prop))
 			prop.door.lock_changed.connect(perception.survey_changed.emit)
-	Loot.populate(containers,card_rooms)
+	var exit_safe:=Loot.populate(containers,card_rooms,layout_revision,debug_factory,player.build.skill(&"luck")>=3,initial_alert)
 	for box in containers:
 		_initial_stock[box]=box.loot.duplicate()
 	# Preserve the fixture order and seeded spring positions of older saves.
@@ -221,9 +236,10 @@ func _ready()->void:
 		if f[2]<f[3]:prop.rotation=PI/2
 		add_child(prop)
 		scenery.append(prop)
-	for path in plan.ducts:
-		_mount_duct(MapFloor.world(path.front()[0], path.front()[1]), MapFloor.world(path.back()[0], path.back()[1]))
-	_tool_duct = _roll_tool_duct()
+	if layout_revision < MapFloor.RANDOM_REVISION:
+		for path in plan.ducts:
+			_mount_duct(MapFloor.world(path.front()[0], path.front()[1]), MapFloor.world(path.back()[0], path.back()[1]))
+		_tool_duct = _roll_tool_duct()
 	player.motion_requested.connect(func(motion: Vector2): _duct_motion = motion)
 	var trap_obstacles := _scatter_environment(plan)
 	# Keep the compact rack inside the previous footprint so saved actors stay clear.
@@ -232,7 +248,9 @@ func _ready()->void:
 		legacy_rack.scale *= 0.4
 	# The derived stage adds its furniture after this method returns.
 	ready.connect(_index_nearby, CONNECT_ONE_SHOT)
-	player.position=MapFloor.world(122,372)
+	player.position=$Floor.local_world("旧工具间",122,372)
+	player.sync_skill_room()
+	player.stamina=player.stamina_limit
 	camera.offset=Vector2.ZERO
 	camera.reset_smoothing()
 	camera.force_update_scroll()
@@ -242,22 +260,58 @@ func _ready()->void:
 	traps.rng.seed = run_seed ^ 0x54524150
 	$Floor.add_child(traps)
 	traps.configure(player,$PatrolEncounter,trap_obstacles)
+	player.teleport_randomly = _teleport_randomly
 	var hud:Control=$Overlay/Location
+	$Overlay/Location/InventoryBar.remote_button.pressed.connect(_use_remote)
 	contents_panel.drag_item = $Overlay/Location/InventoryBar.drag_container_item
 	contents_panel.take_requested.connect(_take_listed_item)
+	contents_panel.inspect_requested.connect(_inspect_listed_item)
+	contents_panel.gui_input.connect(_contents_input)
 	hud.add_child(contents_panel)
 	hud.move_child(contents_panel,0)
 	hud.event_log.attach(hud.console.map_header,contents_panel)
 	hud.add_child(minimap)
 	hud.move_child(minimap,0)
-	minimap.configure(plan,$RoomSight.memory,debug_factory,true,$InputDevice)
+	minimap.configure(plan,$RoomSight.memory,debug_factory,true,$InputDevice,landmarks)
 	hud.add_child(mission)
 	hud.move_child(mission,0)
-	mission.bind(player.inventory,exit_gate,minimap)
+	mission.bind(player.inventory,exit_gate,minimap,exit_safe)
+	exit_gate.card_accepted.connect(hud.gate_accepted)
+	player.inventory.received.connect(hud.mission_pickup.bind(card_rooms.get("监控室",&"")))
 	if not resume_data.is_empty():
 		ready.connect(RunState.restore.bind(self),CONNECT_ONE_SHOT)
 	minimap.expand_requested.connect(open_map)
 	minimap.follow(player.position,player.marker.global_rotation)
+
+func _teleport_randomly() -> bool:
+	# The floor grid excludes fixed furniture, thresholds and the exit landing.
+	# Draw without replacement, leaving the map and its trap RNG untouched.
+	var candidates := traps.sites.duplicate()
+	var heading := player.marker.global_rotation
+	while not candidates.is_empty():
+		var i := player.spell_rng.randi_range(0, candidates.size() - 1)
+		var at: Vector2 = candidates[i]
+		candidates[i] = candidates.back()
+		candidates.pop_back()
+		if at.distance_to(player.global_position) < FloorTraps.GRID: continue
+		var cell := Vector2i((at / FloorTraps.GRID).round())
+		if traps.plates.has(cell) and not traps.spent.has(cell): continue
+		if not bed.stays_on_side(at, heading, player.posture, false): continue
+		if player.marker.fit_center(player.posture, at, heading, false) == Vector2.INF: continue
+		player._interrupt_movement()
+		if player.zipper_hook: player.zipper_hook.release()
+		bed.on_surface = false
+		player.apply_fitted_posture(player.posture, at)
+		player.sync_skill_room()
+		_duct_motion = Vector2.ZERO
+		_duct_arrival = null
+		_blocked_duct = null
+		current.clear()
+		perception.close_detail()
+		camera.reset_smoothing()
+		camera.force_update_scroll()
+		return true
+	return false
 
 func _mount_duct(start: Vector2, end: Vector2) -> Array[WallVent]:
 	var pair: Array[WallVent] = []
@@ -294,51 +348,61 @@ func _roll_tool_duct() -> Array[WallVent]:
 	tree.set_meta(&"last_tool_duct", [entry, exit])
 	return _mount_duct(entry, exit)
 
-func _random_door_key(current_room:String)->Actor.Item:
-	var rooms:Array[String]=[]
-	for room:String in _door_by_room:
-		if _door_by_room[room].get_meta(&"room")!=current_room:
-			rooms.append(room)
-	if rooms.is_empty():
-		return null
-	var room:String=rooms[drop_rng.randi_range(0,rooms.size()-1)]
-	var door:=_door_by_room[room]
-	if door is AccessDoor:
-		return Loot.access_card(room,door.access_code)
-	return Loot.key_for(room,door.lock_kind)
-
 func _drop_enemy_loot(unit:Patrol)->void:
-	var drops:Array[Actor.Item]=[Loot.restraint_key()]
-	if unit.kind==Patrol.Kind.BOX:
-		var key:=_random_door_key($Floor.location_at(unit.position))
-		if key:
-			drops.append(key)
+	unit.cargo.append(Loot.enemy_key(drop_rng))
 	var names:=PackedStringArray()
-	var avoid:=Vector2.INF
-	for item in drops:
+	var landings:=PackedVector2Array()
+	for item in unit.cargo:
 		var ground:=GroundPickup.new()
 		$GroundItems.add_child(ground)
-		avoid=ground.drop_from_enemy(player,item,unit.global_position,avoid)
+		landings.append(ground.drop_from_enemy(player,item,unit.global_position,landings))
 		_register_ground(ground)
-		names.append(item.display_name)
+		names.append(item.inventory_label())
+	unit.cargo.clear()
+	unit.sensed_cargo=0
 	player.action_reported.emit(unit.title+"掉落了"+"、".join(names),&"machine")
 
-func confiscate_items(entire_map:=false)->int:
-	var count:=player.inventory.confiscate(not entire_map)
+func _scan_drops(delta:float)->void:
+	if $GroundItems.get_child_count()==0:return
+	_pickup_scan-=delta
+	if _pickup_scan>0:return
+	_pickup_scan=0.2
+	var ordinary:Array[GroundPickup]=[]
+	for ground:GroundPickup in $GroundItems.get_children():
+		if not ground.settled or not ground.item or ground.is_queued_for_deletion():continue
+		if ground.patrol_delay>0:
+			ground.patrol_delay=maxf(0,ground.patrol_delay-_pickup_scan)
+			continue
+		if ground.item.is_room_key():$PatrolEncounter.assign_pickup(ground)
+		else:ordinary.append(ground)
+	for ground in ordinary:$PatrolEncounter.assign_pickup(ground)
+
+func _seize(entire_map:bool,keep:Array[int]=[])->Array[Actor.Item]:
+	var seized:=player.inventory.confiscate(not entire_map,keep)
 	for pickup in pickups:
 		if not pickup.item or pickup.is_queued_for_deletion():continue
+		if pickup is WallCrevice and pickup!=$Equipment/WallCrevice:continue
+		if entire_map and pickup is GroundPickup and pickup.item.is_room_key():continue
 		if not entire_map:
 			var at:=pickup.global_position
 			if at.distance_to(player.global_position)>INSPECTION_REACH:continue
 			if pickup is WallCrevice:at+=WallCrevice.INWARD
 			if not $RoomSight.clear_between(player.global_position,at):continue
-		count+=pickup.item.quantity
+		seized.append(pickup.item)
 		if pickup is GroundPickup:pickup.set_physics_process(false)
 		pickup.finish_remote_pickup()
-	if count:
+	if not seized.is_empty():
 		player.cancel_transfer()
 		_cancel_hold()
 		perception.contents_changed()
+	return seized
+
+func confiscate_items(inspector:Patrol)->int:
+	var count:=0
+	for item in _seize(false):
+		count+=item.quantity
+		if inspector:inspector.cargo.append(item)
+		else:_drop_item(item,true)
 	return count
 
 func reset_after_custody()->void:
@@ -349,23 +413,20 @@ func reset_after_custody()->void:
 		vent.restore_grille()
 	if traps:traps.reset_layout()
 	_cancel_hold()
-	confiscate_items(true)
-	var retained:Dictionary={}
-	for pocket in player.inventory.pockets:
-		if pocket:
-			retained[pocket]=true
-			for document in pocket.merged_documents:
-				retained[document]=true
+	var keep:=player.inventory.custody_protection(player.build.skill(&"pyramid"),drop_rng)
+	var loose:=_seize(true,keep)
+	for item in loose:
+		if item.is_room_key():_drop_item(item,true)
+	var retained:=player.inventory.pockets.duplicate()
+	if player.inventory.garter:retained.append(player.inventory.garter)
+	for slot in keep:retained.append(player.inventory.item_at(slot))
+	for site in crevices:
+		if site.item:retained.append(site.item)
+	for unit:Patrol in $PatrolEncounter.units:
+		retained.append_array(unit.cargo)
+	Loot.redistribute(_initial_stock,loose,retained,drop_rng)
 	total=0
 	for box in containers:
-		box.loot.clear()
-		for item:Actor.Item in _initial_stock[box]:
-			if retained.has(item):continue
-			box.loot.append(item)
-			item.merged_documents.clear()
-			item.quantity=1
-			item.uses_spent=0
-			item.height=Actor.Item.Height.LOW
 		box.searched=box.loot.is_empty()
 		if box.searched:total+=1
 		box.queue_redraw()
@@ -374,17 +435,18 @@ func reset_after_custody()->void:
 	_pending_closures.clear()
 	for door in openables:
 		door.release_grip()
-		# The escort still needs this doorway. It secures it on the way out.
-		if door!=cell_gate:_pending_closures.append(door)
+		_pending_closures.append(door)
 	_close_after_custody()
 	perception.contents_changed()
 	_refresh_counter()
-	player.action_reported.emit("道具已归位",&"open")
+	player.action_reported.emit("箱柜已重新配货",&"open")
 
 func _close_after_custody()->void:
 	# A moving unit can momentarily obstruct a leaf. Retry after it clears.
 	for index in range(_pending_closures.size()-1,-1,-1):
 		var door:=_pending_closures[index]
+		# Keep the cell pending even if the escort is interrupted before leaving.
+		if door==cell_gate and $PatrolEncounter._carrier:continue
 		if new_doors.has(door) and $PatrolEncounter._occupied_doorway(door):continue
 		var closed:=door.secure_after_escort(player) if door.starts_locked else door.close_for_enemy(player)
 		if closed:_pending_closures.remove_at(index)
@@ -405,16 +467,18 @@ func _scatter_environment(plan:Dictionary)->Array[Rect2]:
 	for wall:Rect2 in $Floor.walls:blocked.append(wall)
 	for door:Openable in $Doors.get_children():
 		blocked.append(Rect2(door.position-Vector2(23,23),Vector2(46,46)))
-	for site:Array in MapFloor.SERVICE_SITES:
+	for site:Array in $Floor.service_sites():
 		blocked.append(Rect2(MapFloor.world(site[0],site[1])-Vector2(14,8),Vector2(28,16)))
 	_scatter_hooks(blocked)
+	if layout_revision >= MapFloor.RANDOM_REVISION:
+		_scatter_ducts(plan,blocked)
 	# Expand each obstacle once. Keep candidate order stable for seeded placement.
 	for i in blocked.size():
 		blocked[i]=blocked[i].grow(9)
 	var by_room:Dictionary={}
 	for patch:Dictionary in $Floor.patches:
 		var room:String=patch.name
-		if room=="东侧出口":continue
+		if room in ["东侧出口","出口"]:continue
 		var area:Rect2=patch.area
 		var interior:=area.grow(-9)
 		if not interior.has_area():continue
@@ -434,14 +498,49 @@ func _scatter_environment(plan:Dictionary)->Array[Rect2]:
 	var rooms:=by_room.keys()
 	rooms.shuffle()
 	var count:=randi_range(5,10)
-	for room:String in rooms.slice(0,count):
+	if player.build.skill(&"affinity") >= 2: count+=5
+	# Fill distinct rooms first, then use unoccupied corners in compact layouts.
+	var placed:=0
+	for room:String in rooms + rooms:
+		if placed>=count: break
+		var choices:Array=by_room[room]
+		if placed>=rooms.size():
+			choices=choices.filter(func(point:Vector2):
+				return not mana_springs.any(func(other):return point.distance_to(other.position)<40.0))
+			if choices.is_empty(): continue
 		var spring:=ManaSpring.new()
 		spring.grade=randi_range(ManaSpring.Size.SMALL,ManaSpring.Size.LARGE)
-		spring.position=by_room[room].pick_random()
+		spring.position=choices.pick_random()
+		placed+=1
 		$ManaSprings.add_child(spring)
 		mana_springs.append(spring)
 		blocked.append(Rect2(spring.position,Vector2.ZERO).grow(20))
 	return blocked
+
+func _scatter_ducts(plan: Dictionary, blocked: Array[Rect2]) -> void:
+	var rooms: Array = plan.wall_layouts.keys()
+	rooms.erase("监控室")
+	var sites := ThinHook.wall_sites($Floor,blocked,rooms,WallVent.HALF_WIDTH+2.0)
+	rooms = rooms.filter(func(room): return room != "旧工具间" and not sites[room].is_empty())
+	var rng := RandomNumberGenerator.new()
+	rng.seed = run_seed ^ 0x56454e54
+	var endpoints := []
+	for i in 8:
+		var room: String = "旧工具间" if i==6 else rooms.pop_at(rng.randi_range(0,rooms.size()-1))
+		var options: Array = sites[room]
+		var point: Vector2 = options[rng.randi_range(0,options.size()-1)][0]
+		endpoints.append(point)
+		if i%2==0: continue
+		var pair := _mount_duct(endpoints[0],endpoints[1])
+		if i==7: _tool_duct = pair
+		var path := []
+		for pt: Vector2 in endpoints:
+			var p := (pt-MapFloor.OFFSET)/MapFloor.PLAN_SCALE
+			path.append([p.x,p.y])
+		plan.ducts.append(path)
+		for vent in pair:
+			blocked.append(vent.survey_bounds().grow(Actor.Footprint.CONTACT_REACH))
+		endpoints.clear()
 
 func _scatter_hooks(blocked: Array[Rect2]) -> void:
 	var sites := ThinHook.wall_sites($Floor, blocked)
@@ -450,14 +549,33 @@ func _scatter_hooks(blocked: Array[Rect2]) -> void:
 			push_error("No accessible wall for thin hook in " + room)
 			continue
 		var spot: Array = sites[room].pick_random()
-		var hook := ThinHook.new()
-		hook.position = spot[0]
-		hook.inward = spot[1]
-		hook.rotation = Vector2.DOWN.angle_to(hook.inward)
-		add_child(hook)
-		scenery.append(hook)
-		player.hook_sources.append(hook)
+		# Keep height rolls independent of the procedural layout RNG and old saves.
+		var height := ThinHook.Height.MEDIUM if hash([run_seed, room, "hook"]) & 1 else ThinHook.Height.HIGH
+		var hook := _mount_hook(spot[0], spot[1], height)
 		blocked.append(hook.survey_bounds().expand(hook.position + hook.inward * Actor.Footprint.CONTACT_REACH))
+	# Append cart hooks after wall hooks so saved wall indices remain stable.
+	for prop in scenery.duplicate():
+		if not prop is Fixture or prop.kind != "cart": continue
+		var bounds: Rect2 = prop.survey_bounds().abs()
+		var center := bounds.get_center()
+		var normal := Vector2.DOWN if bounds.size.x >= bounds.size.y else Vector2.RIGHT
+		for side: Vector2 in [normal, -normal, normal.orthogonal(), -normal.orthogonal()]:
+			var mount := center + side * (absf(bounds.size.dot(side)) * 0.5 + 0.5)
+			var access := Rect2(mount + side * 12.0, Vector2.ZERO).grow(10.5)
+			if blocked.any(func(rect: Rect2): return rect.intersects(access, true)): continue
+			_mount_hook(mount, side, ThinHook.Height.LOW)
+			break
+
+func _mount_hook(at: Vector2, normal: Vector2, height: int) -> ThinHook:
+	var hook := ThinHook.new()
+	hook.position = at
+	hook.mount_height = height
+	hook.inward = normal
+	hook.rotation = Vector2.DOWN.angle_to(normal)
+	add_child(hook)
+	scenery.append(hook)
+	player.hook_sources.append(hook)
+	return hook
 
 func make_ui(plan:Dictionary)->void:
 	ui.layer=4
@@ -466,11 +584,11 @@ func make_ui(plan:Dictionary)->void:
 	$PatrolEncounter.alert_changed.connect(_refresh_counter)
 	$PatrolEncounter.visit_changed.connect(_refresh_counter)
 	$PatrolEncounter.enemy_disabled.connect(_drop_enemy_loot)
-	$PatrolEncounter.start_shift(player.position,debug_factory,not resume_data.is_empty())
+	$PatrolEncounter.start_shift(player.position,initial_alert,debug_factory,not resume_data.is_empty())
 	_refresh_counter()
 	ui.add_child(overview)
 	overview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	overview.configure(plan,$RoomSight.memory,debug_factory,false,$InputDevice)
+	overview.configure(plan,$RoomSight.memory,debug_factory,false,$InputDevice,landmarks)
 	overview.hide()
 	overview.process_mode=Node.PROCESS_MODE_ALWAYS
 	ui.add_child(report)
@@ -518,8 +636,11 @@ func describe_fixture(subject:Variant,inspect_contents:=true)->Array:
 			var title:String=subject.title()
 			var marks:={"title":title,"tier":subject.tier,"kind":subject.kind,
 				"height":subject.contact_height(),"height_label":"把手高度","state":status[0],"hint":status[1],"items":detected.items}
+			if subject.table:
+				marks.corner=subject.table.tabletop_height()
+				marks.height_label="桌上箱"
 			return [title+" · %d级" % subject.tier,status[1]+detected.summary,subject.picture,Fixture.DOORS[subject.kind],model,Fixture.HEIGHT[subject.kind],marks]
-		var description:String={"cart":"推车上码着货箱。","divider":"金属隔板横在通道里。","rack":"货架上放着成箱的零件。"}[subject.kind]
+		var description:String={"cart":"推车上码着货箱，车沿有一枚低位挂钩。","divider":"金属隔板横在通道里。","rack":"货架上放着成箱的零件。"}[subject.kind]
 		return [subject.title(),description,subject.picture,"",model,Fixture.HEIGHT[subject.kind],{"height":SceneFurnishing.height_range(subject.kind)}]
 	var info:=super(subject,inspect_contents)
 	if subject in door_names and not info.is_empty():
@@ -575,6 +696,7 @@ func _index_nearby()->void:
 		var reach:=prop.survey_bounds().grow(CONTAINER_RANGE)
 		for cell in _cells_in(search.merge(reach)):
 			cell.containers.append(prop)
+			if prop.table:cell.corners.append(prop.table)
 	for prop in scenery:
 		var bounds:Rect2=prop.survey_bounds()
 		for cell in _cells_in(bounds.grow(INFO_RANGE)):
@@ -596,6 +718,7 @@ func _index_nearby()->void:
 				cell.readers.append(reader)
 
 func _nearby_fixture(action_target:Node2D)->Variant:
+	if action_target is ThinHook:return action_target
 	if action_target and action_target.get_parent() is Fixture:return action_target.get_parent()
 	if action_target is Fixture:return action_target
 	var nearby:=_nearby()
@@ -656,29 +779,96 @@ func _handle_name(fixture:Openable)->String:
 
 func _nearest_interaction(pointer_world:Vector2,precise:bool)->Node2D:
 	var native:=super(pointer_world,precise)
-	if player.restraint_controls or (native and not native.get_parent() is Fixture):
-		return native
+	if player.restraint_controls:return native
+	var preferred:=native.get_parent() if native else null
+	if native and not preferred is Fixture:
+		# Only a deliberate list selection can take priority over a nearby drop.
+		if pointer_world!=Vector2.INF or not _chosen_loot or native not in pickup_choices:return native
+		preferred=contents_panel.source
+		if not preferred or _chosen_loot not in preferred.loot:return native
+	if not native:
+		for prop in _nearby().scenery:
+			if not prop is ThinHook:continue
+			if pointer_world!=Vector2.INF and not prop.survey_bounds().grow(2).has_point(pointer_world):continue
+			if interaction_slot(prop)>=0:return prop
 	var best:Fixture
+	var best_item:Actor.Item
 	var origin:=player.global_position
-	var distance:=origin.distance_squared_to(native.interaction_point()) if native and pointer_world==Vector2.INF else INF
+	# A deliberate handle click still closes an open box. The action key searches it first.
+	if native and pointer_world!=Vector2.INF and native.points_at_handle(pointer_world):return native
+	var distance:=INF
 	for prop in _nearby().containers:
+		if native and pointer_world==Vector2.INF and preferred!=prop:continue
 		if not prop.door.opened or prop.global_position.distance_squared_to(origin)>SEARCH_RANGE**2:continue
+		var item:=_search_candidate(prop)
+		if not item:continue
 		for i in Fixture.CONTACTS[prop.kind].size():
 			var at:=prop.to_global(Fixture.CONTACTS[prop.kind][i])
 			var d:=origin.distance_squared_to(at)
 			if d>=distance or (pointer_world!=Vector2.INF and prop.display_contact(at).distance_squared_to(pointer_world)>7.0**2):continue
-			if accessible_slot(prop,at)<0:continue
+			if accessible_slot(prop,at,item)<0:continue
 			best=prop
+			best_item=item
 			best.selected_contact=i
 			distance=d
+	if best and best_item!=_box_item(best):_chosen_loot=best_item
 	return best if best else native
 
+func _box_item(box:Fixture)->Actor.Item:
+	if box.loot.is_empty():return null
+	return _chosen_loot if _chosen_loot and _chosen_loot in box.loot else box.loot.front()
+
+func _search_candidate(box:Fixture)->Actor.Item:
+	var preferred:=_box_item(box)
+	# Only a matching stack can be taken when an ordinary item won't fit.
+	var checked:=false
+	for item in box.loot:
+		if item==preferred or not item.stackable() or player.inventory.stack_slot(item)<0:continue
+		if not checked and _listed_slot(box,preferred)>=0:return preferred
+		checked=true
+		if _listed_slot(box,item)>=0:return item
+	return preferred
+
+func _interaction_item(target:Node2D,slot:int)->Actor.Item:
+	if target is Fixture:return _box_item(target)
+	return super(target,slot)
+
+func _contents_input(event:InputEvent)->void:
+	if event is InputEventMouseButton and cycle_pickup_wheel(event,contents_panel.source):
+		contents_panel.accept_event()
+
+func _cycle_target(target:Node2D,step:int,scope:Node2D)->bool:
+	var box:=contents_panel.source
+	if not box or (scope and scope!=box) or (target!=box and target not in pickup_choices):
+		return super(target,step,scope)
+	# Wheel stays in its list. The keyboard walks the ground pile, then the open box.
+	var ground:=0 if scope else pickup_choices.size()
+	var count:=ground+box.loot.size()
+	var start:=ground+box.loot.find(_box_item(box)) if target==box else pickup_choices.find(target)
+	if scope and target!=box:start=-1 if step>0 else count
+	for offset in range(1,count+1):
+		var index:=posmod(start+step*offset,count)
+		if index==start:return false
+		if index<ground:
+			_chosen_loot=null
+			_chosen_pickup=pickup_choices[index]
+			return true
+		var item:=box.loot[index-ground]
+		if _listed_slot(box,item)>=0:
+			_chosen_pickup=null
+			_chosen_loot=item
+			return true
+	return false
+
 func accessible_slot(prop:Fixture,at:Vector2,item:Actor.Item=null)->int:
-	var slot:=prop.search_slot(player,at,item)
+	var slot:=prop.search_slot(player,at,item if item else _box_item(prop))
 	if slot<0 or not $RoomSight.clear_between(player.global_position,at):return -1
 	return slot if prop.clear_to(player,at) else -1
 
 func interaction_slot(target:Node2D,nudge:=false)->int:
+	if target is ThinHook:
+		if nudge or player.locked or player.restraint_controls or target.is_queued_for_deletion():return -1
+		return 0 if target.can_use(player) else -1
 	if target is Fixture:
 		var at:Vector2=target.interaction_point()
 		if nudge or player.locked or player.restraint_controls:return -1
@@ -686,6 +876,7 @@ func interaction_slot(target:Node2D,nudge:=false)->int:
 	return super(target,nudge)
 
 func _hold_duration(target:Node2D,slot:int,nudge:=false)->float:
+	if target is ThinHook:return 0.0
 	if target is Fixture:return 1.05*player.action_time_factor()
 	return super(target,slot,nudge)
 
@@ -696,28 +887,61 @@ func _interaction_line(target:Node2D,slot:int,cue:StringName,done:bool)->String:
 	return super(target,slot,cue,done)
 
 func _finish_interaction(target:Node2D,slot:int,source:StringName,displacement:=Vector2.ZERO,nudge:=false)->bool:
+	if target is ThinHook:
+		if slot<0 or interaction_slot(target,nudge)!=slot:return false
+		var trial:=preload("res://factory/hook_trial.gd").new()
+		if trial.begin(player,target):return true
+		trial.free()
+		return false
 	if target is Pickup and not nudge and target.item and player.can_crouch_pickup(slot,target.item.height):
 		return player.begin_crouch_pickup(target,target.item,slot)
 	if not target is Fixture:return super(target,slot,source,displacement,nudge)
 	if slot<0 or interaction_slot(target,nudge)!=slot:return false
 	if target.loot.is_empty():return false
-	return _receive_from_box(target,target.loot.front(),slot)
+	return _receive_from_box(target,_box_item(target),slot)
+
+func _listed_slot(box:Fixture,item:Actor.Item)->int:
+	var slot:=-1
+	for contact:Vector2 in Fixture.CONTACTS[box.kind]:
+		var candidate:=accessible_slot(box,box.to_global(contact),item)
+		if candidate==player.inventory.selected:return candidate
+		if slot<0:slot=candidate
+	return slot
+
+func _present_box_items(box:Fixture)->int:
+	var bag:=player.inventory
+	var full:=not bag.has_empty_slot()
+	# Items in the same box share contact height and reach for each stack destination.
+	var reachable:Dictionary[int,bool]={}
+	var count:=0
+	for item in box.loot:
+		var stack:=bag.stack_slot(item)
+		if not reachable.has(stack):reachable[stack]=_listed_slot(box,item)>=0
+		if reachable[stack]:count+=1
+		contents_panel.show_slot(item,reachable[stack],bag,stack)
+	contents_panel.full_hint.visible=full and count==0
+	return count
+
+func _can_select_listed_item(box:Fixture,item:Actor.Item)->bool:
+	if get_tree().paused or not is_processing_unhandled_input() or player.locked or player.restraint_controls or player.escape.target or aimed_spell:return false
+	if bed.transferring or player.transfer_destination>=0 or player.posture_target>=0 or hold_target:return false
+	if not is_instance_valid(box) or contents_panel.source!=box or not box.loot.has(item):return false
+	return candidates().get("prop")==box and _can_view_contents(box)
+
+func _inspect_listed_item(box:Fixture,item:Actor.Item)->void:
+	if _can_select_listed_item(box,item):
+		var locations:Dictionary[Actor.Item,String]={}
+		for entry in box.loot:locations[entry]=box.title()
+		$Overlay/Location.detail_window.show_items(item,locations,contents_panel,box.contact_height())
 
 func _take_listed_item(box:Fixture,item:Actor.Item)->void:
-	if get_tree().paused or not is_processing_unhandled_input() or player.locked or player.restraint_controls or player.escape.target or aimed_spell:return
-	if bed.transferring or player.transfer_destination>=0 or player.posture_target>=0 or hold_target:return
-	if not is_instance_valid(box) or contents_panel.source!=box or not box.loot.has(item) or candidates().get("prop")!=box:return
-	if not _can_view_contents(box):return
+	if not _can_select_listed_item(box,item):return
 	var bag:=player.inventory
 	var reason:=""
 	if bag.handle_slot>=0:reason="先松开把手"
 	elif not bag.has_empty_slot() and bag.stack_slot(item)<0:reason="道具栏已满"
 	else:
-		var slot:=-1
-		for contact:Vector2 in Fixture.CONTACTS[box.kind]:
-			var candidate:=accessible_slot(box,box.to_global(contact),item)
-			if slot<0 or candidate==bag.selected:slot=candidate
-			if slot==bag.selected:break
+		var slot:=_listed_slot(box,item)
 		if slot>=0:
 			if _receive_from_box(box,item,slot):
 				_stop_absorption()
@@ -753,7 +977,14 @@ func _receive_from_box(target:Fixture,item:Actor.Item,slot:int)->bool:
 	return true
 
 func finish_box_pickup(target:Fixture,item:Actor.Item,consumed:=false)->void:
-	target.loot.erase(item)
+	var index:=target.loot.find(item)
+	if index<0:return
+	target.loot.remove_at(index)
+	if _chosen_loot==item:
+		_chosen_loot=null
+		if not consumed and not target.loot.is_empty():
+			var next:=target.loot[mini(index,target.loot.size()-1)]
+			if _listed_slot(target,next)>=0:_chosen_loot=next
 	target.searched=target.loot.is_empty()
 	target.item_taken.emit(item)
 	if target.searched:total+=1
@@ -833,10 +1064,52 @@ func _advance_duct() -> void:
 func _can_view_contents(box:Fixture)->bool:
 	return box and box.contents_in_front(player) and perception.target_anchor(box,box.survey_bounds())!=Vector2.INF
 
+func _remote_target()->Loot.Remote:
+	if escaped or get_tree().paused or not is_processing_unhandled_input() or player.restraint_controls or player.busy_for_spell() or aimed_spell or hold_target or player.transfer_destination>=0:
+		return null
+	var bag:=player.inventory
+	var selected:=bag.item_at(bag.selected)
+	if selected is Loot.Remote: return selected
+	_sync_nearby_items()
+	var nearest:GroundPickup
+	for pickup in _near_pickups:
+		if not pickup is GroundPickup or not pickup.item is Loot.Remote or not pickup.can_press(player): continue
+		if pickup==_chosen_pickup: return pickup.item
+		if not nearest or player.global_position.distance_squared_to(pickup.global_position)<player.global_position.distance_squared_to(nearest.global_position):
+			nearest=pickup
+	if nearest: return nearest.item
+	for slot in Actor.Inventory.Slot.values():
+		var held:=bag.item_at(slot)
+		if held is Loot.Remote: return held
+	return null
+
+func _sync_remote()->void:
+	$Overlay/Location/InventoryBar.show_remote(_remote_target(),run_seconds)
+
+func _use_remote()->void:
+	var remote:=_remote_target()
+	if not remote or remote.cooldown_left(run_seconds): return
+	var used:=player.apply_remote(remote.rarity==Loot.Item.Rarity.RARE,drop_rng)
+	if used:
+		remote.ready_at=run_seconds+remote.COOLDOWN
+		_stop_absorption()
+		player.voluntary_action.emit()
+		_sync_remote()
+	player.action_resolved.emit(used)
+
+func _unhandled_input(event:InputEvent)->void:
+	if event.is_action_pressed("use_remote"):
+		_use_remote()
+		get_viewport().set_input_as_handled()
+		return
+	super(event)
+
 func _physics_process(delta:float)->void:
 	_advance_duct()
 	super(delta)
+	_sync_remote()
 	if not _pending_closures.is_empty():_close_after_custody()
+	_scan_drops(delta)
 	for gate in readers:
 		if gate!=exit_gate:gate.advance(delta,player)
 	current=candidates() if not player.locked and not player.restraint_controls else {}
@@ -844,6 +1117,14 @@ func _physics_process(delta:float)->void:
 	var box:Fixture=current.get("prop")
 	var previous:Fixture=contents_panel.source
 	contents_panel.display(box if _can_view_contents(box) else null,hud.console.map_header.get_rect())
+	if previous!=contents_panel.source and (not contents_panel.source or _chosen_loot not in box.loot):_chosen_loot=null
+	if contents_panel.source:
+		var searching:=hold_target==box
+		var active:bool=searching or hud.prompt_target==box
+		var keyboard:bool=not hud.input_device.using_touch and not hud.input_device.using_gamepad
+		var options:=_present_box_items(box)
+		var can_cycle:bool=options>0 and (not pickup_choices.is_empty() or (active and options>1))
+		contents_panel.mark(_box_item(box) if active else null,hold_progress() if searching else -1.0,keyboard and can_cycle and not searching)
 	if previous!=contents_panel.source and perception.selected>=0:
 		var inspected:Variant=perception.findings[perception.selected].key
 		if inspected is Fixture and (inspected==previous or inspected==contents_panel.source):
@@ -854,7 +1135,7 @@ func _physics_process(delta:float)->void:
 	minimap.follow(player.position,player.marker.global_rotation)
 	mission.visible=minimap.visible
 	mission.position=minimap.position-Vector2(0,mission.size.y+4)
-	if not escaped and player.position.x>MapFloor.world(1323,0).x and $Floor.location_at(player.position)=="东侧出口":
+	if not escaped and exit_gate.to_local(player.global_position).y < -21.8*MapFloor.PLAN_SCALE and $Floor.location_at(player.position)==exit_gate.get_meta(&"room"):
 		_finish_escape()
 
 func _finish_escape()->void:
@@ -863,4 +1144,7 @@ func _finish_escape()->void:
 	_cancel_hold()
 	get_tree().paused=true
 	var carried:=Progress.Cargo.new(player.inventory,exit_gate.access_code)
+	if $Overlay/Location.hero_voice.moment(&"escaped"):
+		report.exit_line = preload("res://factory/action_barks.gd").MOMENTS[&"escaped"]
+		if player.body.is_worn(&"mouth"): report.exit_line = "唔……（出来了。）"
 	report.present(player.build.progress,carried,$PatrolEncounter.alert.value,total,debug_factory)

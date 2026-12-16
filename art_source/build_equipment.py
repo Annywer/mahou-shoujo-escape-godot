@@ -14,7 +14,8 @@ FINISH = {
     "Steel": ("d9e2ed", .22, .86), "Gunmetal": ("687485", .3, .71),
     "Jet": ("272130", .39, .03), "Black": ("14111b", .64, 0),
     "Patent": ("bf1935", .21, .07), "Seam": ("827589", .69, 0),
-    "Brass": ("efbd69", .25, .8), "Crimson": ("a51726", .30, .02)
+    "Brass": ("efbd69", .25, .8), "Crimson": ("a51726", .30, .02),
+    "Fibre": ("90603f", .84, .0)
 }
 parts = defaultdict(list)
 
@@ -193,27 +194,80 @@ def gag(harness):
     export("harness_gag" if harness else "ball_gag")
 
 
+def bit_gag():
+    clasp(0,-.94,.08,.092)
+    for piece in parts["Steel"]:
+        piece.apply_translation([0,.22,0])
+    # The narrow waist and raised end stops belong to one rubber sleeve.
+    # Close the profile underneath so the highlight on the front stays continuous.
+    angles = np.linspace(-pi/2, 3*pi/2, 49)
+    profile = [(0, .105), (.045, .114), (.15, .126), (.39, .132), (.445, .128),
+               (.46, .137), (.49, .137), (.506, .126), (.51, .07), (.51, .005)]
+    sleeve = [(-x, r) for x, r in profile[:0:-1]] + profile
+    grid("Jet", [[(x, r*sin(t), .69+r*cos(t)) for t in angles] for x, r in sleeve])
+    for side in (-1, 1):
+        loop("Steel", side*.577, 0, .69, .081, .125, .017)
+        gem("Gunmetal", (side*.514, 0, .69), (.038, .06, .065))
+        pipe("Black", [(side*.452, .128*sin(t), .69+.128*cos(t)) for t in angles], .007)
+
+    # Leave the front of the strap open between the two metal rings.
+    arc = np.linspace(.748, tau-.748, 113)
+    def pos(t, h, d=0):
+        return ((.95+d)*sin(t), h+.11*(1-cos(t)), (.91+d)*cos(t))
+    for mat, section in [("Jet", [(.064,-.008), (.058,0), (-.058,0), (-.064,-.008)]),
+                         ("Black", [(-.064,-.008), (-.064,-.03), (.064,-.03), (.064,-.008)])]:
+        grid(mat, [[pos(t,h,d) for t in arc] for h,d in section])
+    for t in [arc[0], arc[-1]]:
+        pipe("Black", [pos(t, h) for h in [-.062,.062]], .024)
+    for side in (-1, 1):
+        pipe("Black", [pos(t,side*.059,-.006) for t in arc], .007)
+        for t in [.88, 1.03]:
+            gem("Steel", pos(side*t, 0), (.022,.022,.022))
+    export("bit_gag")
+
+
+# Half the centre spacing, outside radius and half the band height.
+CUFF_DIMENSIONS = {
+    "handcuffs": (.85, .45, .057),
+    "finger_cuffs": (.53, .41, .126),
+    "toe_cuffs": (.459, .41, .094),
+    "leather_ankle_cuffs": (.83, .365, .191),
+    "short_ankle_shackles": (.96, .45, .164),
+    "ankle_shackles": (.57, .45, .164),
+}
+
+
 def cuffs(name):
     ankle=name=="leather_ankle_cuffs"
     toe=name=="toe_cuffs"
-    center=.83 if ankle else (.459 if toe else .85)
+    finger=name=="finger_cuffs"
+    shackle=name in ("short_ankle_shackles","ankle_shackles")
+    center,r,h=CUFF_DIMENSIONS[name]
     for s in [-1,1]:
         x=s*center
         if ankle:
-            pos=leather(.365,.365,.191,x)
+            pos=leather(r,r,h,x)
             clasp(x,.399,.146,.105)
             for a in [-1.1,-.68,.68,1.1]:
                 gem("Steel",pos(a,0,.003),.027)
             for a in [-.43,.43]:
                 grid("Edge",[[pos(t,h,.013) for t in [a-.067,a+.067]] for h in [-.19,.19]])
         else:
-            r=.41 if toe else .45
-            h=.094 if toe else .057
             for mat,profile in [("Steel",[(-h,-.019),(-h+.018,0),(h-.018,0),(h,-.019)]),
                                 ("Gunmetal",[(h,-.019),(h,-.08),(-h,-.08),(-h,-.019)])]:
                 grid(mat,[[(x+(r+d)*sin(t),v,(r+d)*cos(t)) for t in np.linspace(0,tau,100)] for v,d in profile])
             for sign in [-1,1]:
                 pipe("Steel",[(x+(r-.012)*sin(t),sign*h,(r-.012)*cos(t)) for t in np.linspace(0,tau,100)],.011)
+            if shackle:
+                # Keep the ankle bands polished and plain except for the inner link mounts.
+                gem("Steel",(x-s*r,0,0),(.054,.083,.098))
+                continue
+            if finger:
+                # Paired finger rings share a rigid lock block, with a hinge at each outer edge.
+                pipe("Gunmetal", [(x+s*r,-h,0),(x+s*r,h,0)], .058, 20)
+                for sign in [-1,1]:
+                    gem("Steel",(x+s*r,sign*h,0),(.054,.015,.054))
+                continue
             bx=x-s*(r-.024)
             parts["Gunmetal"].append(tm.creation.box([.14,h*2+.02,.32]).apply_translation([bx,0,0]))
             if not toe:
@@ -223,18 +277,66 @@ def cuffs(name):
             gem("Steel",(bx,h+.009,0),(.061,.012,.079))
             gem("Black",(bx,h+.022,0),(.023,.005,.026))
             pipe("Black",[(bx,h+.024,0),(bx,h+.024,.049)],.009)
-    if not toe:
+    if finger:
+        parts["Gunmetal"].append(tm.creation.box([.34,.29,.39]))
+        for sign in [-1,1]:
+            loop("Steel",0,.145*sign,0,.142,0,.012,.162,square=True)
+            gem("Brass",(0,.148*sign,0),(.108,.015,.118))
+            gem("Black",(0,.164*sign,-.025),(.041,.005,.041))
+            pipe("Black",[(0,.164*sign,-.008),(0,.164*sign,.066)],.018)
+    elif name=="short_ankle_shackles":
+        for i in range(-2,3):
+            loop("Steel",i*.186,-.102*(1-(i/2)**2),0,.144,.098 if i%2 else 0,.031,0 if i%2 else .098)
+    elif name=="ankle_shackles":
+        loop("Steel",0,0,0,.124,0,.035,.084,square=True)
+    elif not toe:
         for i in range(-3,4):
             loop("Steel",i*.124,-.075*(1-(i/3)**2),0,.099,.062 if i%2 else 0,.018,0 if i%2 else .062)
     export(name)
 
 
+def rope(fine=False):
+    # Plied strands around the two limbs and a pair of perpendicular centre wraps.
+    radius = .033 if fine else .046
+    count = 3 if fine else 4
+
+    def strand(path, turns):
+        tangent = np.gradient(path, axis=0)
+        axis = np.eye(3)[np.argmin(abs(tangent).max(axis=0))]
+        normal = np.cross(tangent, axis)
+        normal /= np.linalg.norm(normal, axis=1)[:,None]
+        side = np.cross(tangent, normal)
+        side /= np.linalg.norm(side, axis=1)[:,None]
+        phase = np.linspace(0, tau * turns, len(path))[:,None]
+        for ply in range(3):
+            a = phase + ply * tau / 3
+            centres = path + .37 * radius * (np.cos(a) * normal + np.sin(a) * side)
+            pipe("Fibre", centres, .65 * radius, 7)
+
+    for n in range(count):
+        a = np.linspace(0, tau, 321)
+        x = .97 * np.sin(a)
+        y = (n - (count - 1) / 2) * 1.93 * radius * (1 - .22 * np.exp(-x*x*16))
+        z = .48 * np.cos(a) * (1 - .50 * np.exp(-x*x*17))
+        strand(np.column_stack((x, y, z)), 24)
+    for n in [-1, 1]:
+        a = np.linspace(0, tau, 121)
+        x = radius * (n + .46 * np.sin(a))
+        y = (count + .5) * radius * np.sign(np.sin(a)) * abs(np.sin(a))**.64
+        z = (.25 + 1.7 * radius) * np.sign(np.cos(a)) * abs(np.cos(a))**.64
+        strand(np.column_stack((x, y, z)), 8)
+    export("fine_rope" if fine else "rope")
+
+
 if __name__=="__main__":
+    rope()
+    rope(True)
     for name,h in [("belt",.142),("fine_belt",.085),("crotch_belt",.14),("collar",.204)]:
         belt(name,h)
-    for name in ["handcuffs","toe_cuffs","leather_ankle_cuffs"]:
+    for name in CUFF_DIMENSIONS:
         cuffs(name)
     mask()
     gag_core()
     gag(False)
     gag(True)
+    bit_gag()

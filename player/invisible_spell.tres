@@ -5,7 +5,9 @@
 [resource]
 resource_name = "隐身术"
 script = ExtResource("1")
-conditions = 2
+conditions = 3
+require_both = true
 slot_cost = 2
 mana_cost = 20
+cooldown = 30.0
 effect = 5

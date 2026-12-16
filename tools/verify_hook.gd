@@ -1,0 +1,660 @@
+extends "res://tools/verify_touch.gd"
+
+const Cart = preload("res://search_fixture.gd")
+const Trial = preload("res://factory/hook_trial.gd")
+const Binding = State.Binding
+const Slip = State.Slip
+const Upper := &"armbinder_upper_band"
+const Wrist := &"armbinder_wrist_band"
+const Sleeve := &"armbinder"
+const Left := &"shoulder_left"
+
+func capture(label: String) -> void:
+	if OS.get_cmdline_user_args().is_empty(): return
+	await RenderingServer.frame_post_draw
+	var path := OS.get_cmdline_user_args()[0].path_join(label + ".png")
+	var shot := root.get_texture().get_image()
+	shot.resize(960,540,Image.INTERPOLATE_LANCZOS)
+	check(shot.save_png(path) == OK, "capture " + label)
+
+func run() -> void:
+	var slots = load("res://factory/save_slots.gd")
+	change_scene_to_file(slots.DEBUG_MAP)
+	await scene_changed
+	await physics_frame
+	var p = current_scene.player
+	var body = p.body
+	var hud = current_scene.get_node("Overlay/Location")
+	body.primary_family = Binding.Family.LEATHER
+	body.equip_binding(Sleeve,Binding.Kind.REINFORCED_ARMBINDER)
+	var sleeve = body.binding_at(Sleeve)
+	var upper = body.binding_at(Upper)
+	var wrist = body.binding_at(Wrist)
+	upper.set_fit(0.3)
+	wrist.set_fit(0.3)
+	check(not upper.allows(Method.SLIP,20) and not upper.allows(Method.OIL), "upper strap cannot slip or oil")
+	check(wrist.allows(Method.SLIP,0), "wrist still slips")
+	var carts = current_scene.scenery.filter(func(node): return node is Cart and node.kind == "cart")
+	check(carts.size() > 0 and p.hook_sources.size()==3+carts.size(),"one low hook per corridor cart")
+	var hook = p.hook_sources[0]
+	var original_height = hook.mount_height
+	hook.mount_height = hook.Height.MEDIUM
+	p.apply_fitted_posture(p.Posture.STANDING,hook.global_position+hook.inward*13)
+	var facing := Vector2.DOWN.angle_to(-hook.inward)
+	p.marker.global_rotation = facing
+	check(not hook.available(p,Sleeve), "standing cannot latch zipper")
+	p.apply_fitted_posture(p.Posture.CROUCHING, p.position)
+	check(hook.available(p,Sleeve), "zipper rear")
+	p.marker.global_rotation = facing + deg_to_rad(45)
+	check(hook.available(p,Sleeve), "rear boundary included")
+	p.marker.global_rotation = facing + deg_to_rad(46)
+	check(not hook.available(p,Sleeve), "outside rear")
+	p.marker.global_rotation = facing
+	p.posture = p.Posture.SITTING
+	check(not hook.available(p,Sleeve), "seated zipper below wall hook")
+	p.posture = p.Posture.CROUCHING
+	hook.mount_height = hook.Height.HIGH
+	check(not hook.available(p,Sleeve), "high hook cannot reach zipper")
+	hook.mount_height = hook.Height.MEDIUM
+	check(body.add_lock(Sleeve) and not body.open_zipper(Sleeve) and not hook.available(p,Sleeve), "locked zipper")
+	check(current_scene.interaction_target()!=hook, "locked zipper cannot be used via standard interact")
+	var menu = hud.get_node("PauseMenu")
+	check(menu.open_menu(), "pause for per-slot fit")
+	menu._console()
+	menu.console.current_tab = menu.fit_list.get_parent().get_index()
+	await process_frame
+	await process_frame
+	check(menu.fit_rows.has(Left) and menu.fit_rows.has(Upper) and menu.fit_rows.has(Wrist), "shoulders and both bands in console")
+	var row: Dictionary = menu.fit_rows[Left]
+	var right = body.binding_at(&"shoulder_right")
+	row.slider.value = 65
+	check(body.binding_at(Left).state() == Binding.State.FITTED and right.state() == Binding.State.TIGHT and sleeve.has_lock, "adjust only left shoulder")
+	check(is_equal_approx(row.percent.value,65) and is_equal_approx(body.binding_at(Left).remaining_ratio(Method.SLIP),0.65), "fit updates percent and slip")
+	row.percent.value = 50
+	check(row.slider.value==50 and body.binding_at(Left).state()==Binding.State.LOOSE, "typed fit reaches threshold")
+	menu.fit_rows[Upper].slider.value = 150
+	check(is_equal_approx(sleeve.slip_floor_ratio(),1.5) and is_equal_approx(wrist.remaining_ratio(Method.STRUGGLE),0.3), "reinforcement floor follows own slider")
+	body.set_sample_fit(Upper,201)
+	check(is_equal_approx(sleeve.slip_floor_ratio(),1.5), "reject fit over cap")
+	await process_frame
+	await capture("hook-fit")
+	menu.fit_rows[Upper].slider.value = 30
+	row.slider.value = 100
+	menu._home()
+	menu._resume()
+	body.unlock(Sleeve)
+	p.dexterity = 0
+	check(not hook.available(p,Left), "strap requires slip threshold")
+	hud.get_node("BodyInspector")._select(&"shoulder_right")
+	# A fitted posture suppresses rest for one tick. Render frames alone may
+	# not advance physics on a headless runner.
+	await physics_frame
+	await process_frame
+	check(not p.posture_just_changed, "posture settled before measuring recovery")
+	await process_frame
+	check(current_scene.interaction_target()==hook and hud.prompt_target==hook and hud.door_prompt.visible, "normal hook prompt")
+	await capture("hook-field")
+	var interact := InputEventAction.new()
+	interact.action = &"interact"
+	interact.pressed = true
+	root.push_input(interact,true)
+	interact.pressed = false
+	root.push_input(interact,true)
+	if not hud.hook_trial:
+		push_error("Trial did not start")
+		quit(1)
+		return
+	var trial = hud.hook_trial
+	check(hud.event_log.get_index() > trial.get_index() and hud.action_feed.get_index() > trial.get_index(), "both live feeds above hook field")
+	p.action_reported.emit("体力恢复", &"info")
+	hud.action_feed.post_speech("呼……",hud.console.portrait,0,2.0)
+	check(hud.event_log.list.is_visible_in_tree() and hud.action_feed.lines[0].is_visible_in_tree(), "hook feedback visible")
+	tap(hud.event_log.toggle)
+	check(hud.event_log.expanded and not trial.finished, "open history during hook by touch")
+	tap(hud.event_log.toggle)
+	check(not hud.event_log.expanded, "collapse history during hook")
+	check(hud.event_log.list.position.y > hud.console.map_header.size.y + trial._exit.size.y * trial.field.scale.y, "live events clear the close button")
+	check(not paused and p.restraint_controls and not current_scene.is_processing_unhandled_input(), "trial owns input but not the world clock")
+	var start_time: float = current_scene.run_seconds
+	var start_pos: Vector2 = p.position
+	p.stamina = 20
+	var start_stamina: float = p.stamina
+	await physics_frame
+	await physics_frame
+	check(current_scene.run_seconds > start_time and p.stamina > start_stamina, "world time and stamina advance during hook")
+	check(trial.position.y == hud.console.map_header.size.y and trial.size.x == hud.console.dock.size.x and trial.get_rect().end.y == hud.size.y, "trial fits the map column below status")
+	check(trial.get_global_rect().encloses(trial.monitor.get_global_rect()) and trial.world_copy.get_index() == 0, "live inset captures field before HUD")
+	check(p.position == start_pos, "trial leaves map position fixed")
+	var speech = hud.action_feed.lines[0]
+	check(speech.get_global_rect().end.y <= trial.get_global_rect().end.y - 95*trial.field.scale.y + 1, "speech clears trial controls")
+	trial.set_process(false)
+	var zip: Trial.Contact = trial.points[Sleeve]
+	check(trial.points.size()==3 and zip.enabled and not trial.points[Left].enabled, "all worn points tracked independently of eligibility")
+	check("使用挂钩" in hud.door_prompt.text, "one entry without a preselected body part")
+	check(trial.portrait.armbinder_motion.visible and zip.zipper, "animated back")
+	check(trial._controls.size() == 4, "only horizontal and vertical controls")
+	check(zip.radius > 3.9 and zip.radius < 4.2, "zipper radius follows pull tab")
+	trial.portrait.armbinder_motion.seek(0)
+	trial.advance(0,0,0)
+	var idle_x: float = zip.aim.x
+	var spread := Vector2(idle_x,idle_x)
+	check(trial.portrait.armbinder_motion.mesh == preload("res://factory/art/qte/armbinder_hook.res") and hud.console.portrait.armbinder_clip == preload("res://factory/art/qte/armbinder_idle.res"), "dedicated hook motion stays local")
+	for i in 270:
+		trial.advance(1.0/30,0,0)
+		spread.x = minf(spread.x,zip.aim.x)
+		spread.y = maxf(spread.y,zip.aim.x)
+	check(spread.x < idle_x-4 and spread.y > idle_x+4 and is_equal_approx(trial.x,360.0), "uncontrolled Live2D motion in both directions")
+	check(absf(zip.aim.x-idle_x)<0.05 and is_zero_approx(trial.portrait.rotation), "motion loops without rotating panel")
+	trial.lift = 0.0
+	var start_x: float = trial.x
+	for i in 8: trial.advance(1.0/60,1,0)
+	var step_height: float = trial.bob
+	var stop_x: float = trial.x
+	trial.advance(1.0/60,0,0)
+	check(absf(step_height)>0.1 and absf(trial.bob-step_height)<0.2 and trial.x==stop_x, "walking settles without drift or snap")
+	for i in 8: trial.advance(1.0/60,0,0)
+	check(is_zero_approx(trial.bob), "step settles at rest")
+	trial.x = start_x
+	var motion = trial.portrait.armbinder_motion
+	motion.seek(42.5)
+	trial.advance(0,0,0)
+	var base_aim: Vector2 = zip.aim
+	var base_travel: Vector2 = motion.shader_material.get_shader_parameter(&"travel")
+	for value in [50.0, 51.0, 75.0, 99.0, 50.0, 0.0]:
+		p.pleasure.value = value
+		trial.advance(0,0,0)
+		var factor := 1.0 + maxf(value - 50.0,0.0)/50.0
+		var travel: Vector2 = motion.shader_material.get_shader_parameter(&"travel")
+		check(is_equal_approx(travel.x,base_travel.x*factor) and is_equal_approx(travel.y,base_travel.y), "live horizontal gain %s" % value)
+		check(absf(zip.aim.x-idle_x-(base_aim.x-idle_x)*factor)<0.01 and is_equal_approx(zip.aim.y,base_aim.y), "anchor matches sway %s" % value)
+		if value == 99.0: await capture("hook-peak")
+	p.pleasure.value = 99
+	motion.seek(102)
+	trial.advance(0,0,0)
+	await capture("hook-left")
+	p.pleasure.value = 0
+	motion.seek(0)
+	trial.advance(0,0,0)
+	await capture("hook-zip")
+	var touch_pos: Vector2 = trial.field.get_global_transform_with_canvas() * trial._controls[1].get_center()
+	finger(2,touch_pos,true)
+	check(trial._down(1), "press move right")
+	var up_pos: Vector2 = trial.field.get_global_transform_with_canvas() * trial._controls[2].get_center()
+	finger(3,up_pos,true)
+	check(trial._down(1) and trial._down(2), "move and lift together")
+	finger(3,up_pos,false,true)
+	check(trial._down(1) and not trial._down(2), "cancel single touch")
+	drag(2,trial.field.get_global_transform_with_canvas() * trial._controls[0].get_center())
+	check(trial._down(0) and not trial._down(1), "switch directions by touch")
+	finger(2,touch_pos,false)
+	check(not trial._down(0) and not trial._down(1), "release direction")
+	var center: Vector2 = trial.pin
+	check(Trial.hook_in_front(false) and trial.hook_symbol.get_index() < trial.portrait.get_index(), "only rear view occludes hook")
+	p.build.skills[&"eye"]=1
+	trial._order_hook()
+	check(trial.hook_symbol.get_index()>trial.portrait.get_index() and not Trial.reveal_hook,"eye passive reveals hook without debug toggle")
+	p.build.skills.erase(&"eye")
+	trial._order_hook()
+	trial.x += center.x-zip.aim.x
+	trial.advance(0.01,0,0)
+	var point: Vector2 = zip.aim
+	await capture("hook-hidden")
+	var toggle: Vector2 = trial.field.get_global_transform_with_canvas() * trial._reveal.get_center()
+	finger(2,toggle,true)
+	finger(2,toggle,false)
+	check(trial.hook_symbol.get_index() > trial.portrait.get_index() and trial.hook_symbol.get_index() < trial.marks.get_index(), "touch reveal above portrait")
+	check(zip.aim == point and trial.pin == center and not zip.armed and not trial.finished, "reveal does not count as contact")
+	await capture("hook-reveal")
+	check(not zip.hit(center,center+Vector2(-40,0),center), "no side hit")
+	check(not zip.hit(center,center,center-Vector2(0,30)), "upstroke only arms")
+	check(not zip.hit(center,center-Vector2(0,30),center+Vector2(38,0)), "lateral exit disarms")
+	var miss := center+Vector2(zip.radius+0.1,0)
+	check(not zip.hit(center,miss,miss-Vector2(0,20)) and not zip.armed,"outside narrow tab")
+	trial.x += center.x-zip.aim.x
+	trial.lift = 1.0
+	trial.advance(0.01,0,0)
+	check(zip.armed, "aligned above hook")
+	for i in 70:
+		if trial.finished: break
+		trial.advance(0.016,0,-1)
+	check(trial.finished and not sleeve.zipper_open and body.is_worn(Sleeve), "hook only, no auto unzip")
+	await create_timer(0.55,true).timeout
+	check(not paused and not p.restraint_controls and current_scene.is_processing_unhandled_input() and not hud.hook_trial,"resume after zipper")
+	check(hud.action_feed.play_corner == Vector2.ZERO and hud.event_log.play_inset == 0, "field feed positions restored")
+	check(p.zipper_hook == hook and not hook.can_use(p), "one persistent latch blocks reentry")
+	p.strength = 9
+	Input.action_press("move_east")
+	for i in 10: p._update_motion(0.05)
+	Input.action_release("move_east")
+	check(p.position == start_pos and p.zipper_hook == hook and is_zero_approx(angle_difference(p.marker.rotation, PI / 2)), "turn without travel below force threshold")
+	p.set_posture(p.Posture.STANDING)
+	for i in 200:
+		if p.posture_target < 0: break
+		p._update_motion(0.05)
+	check(not p.zipper_hook and sleeve.zipper_open and body.is_worn(Sleeve), "rise opens zipper but upper band retains sleeve")
+	check(hud.event_log.entries.back().words == "拉开了单手套拉链，还需卸下大臂加固带", "sleeve: retained notice names blocker")
+	body.take_off(Sleeve)
+	body.equip_binding(Sleeve,Binding.Kind.REINFORCED_ARMBINDER)
+	sleeve = body.binding_at(Sleeve)
+	right = body.binding_at(&"shoulder_right")
+	upper = body.binding_at(Upper)
+	upper.set_fit(0.3)
+	wrist = body.binding_at(Wrist)
+	wrist.set_fit(0.3)
+	p.marker.global_rotation = facing
+	p.apply_fitted_posture(p.Posture.STANDING, start_pos)
+	right.set_fit(0.3)
+	body.equip_binding(&"footwear",Binding.Kind.HIGH_HEELS)
+	body.equip_binding(&"ankle",Binding.Kind.BELT)
+	var heels := Trial.new()
+	check(heels.begin(p,hook), "start in heels")
+	check(heels.hook_symbol.get_index() > heels.portrait.get_index(), "reveal remembered on reentry")
+	var key := InputEventKey.new()
+	key.pressed = true
+	key.keycode = KEY_V
+	root.push_input(key,true)
+	key.pressed = false
+	root.push_input(key,true)
+	check(heels.hook_symbol.get_index() < heels.portrait.get_index(), "V restores occlusion")
+	check(heels.lift == 1.0 and heels._hopping, "heels begin raised, bound feet hop")
+	var before_jump: float = p.stamina
+	heels.advance(0.05,1,0)
+	check(heels.x > 360.0 and heels.bob > 0.0,"hop")
+	for i in 30: heels.advance(0.05,0,-1)
+	check(is_equal_approx(before_jump - p.stamina, p._hop_cost(false)*body.stamina_cost_factor) and p.position == start_pos, "in-place landing pays once without moving across the map")
+	heels.advance(0.05,1,0)
+	check(heels.hop_dx > 0 and heels.hop_dx < heels.points[Sleeve].radius*2, "short hop can reach narrow target")
+	p.interrupt_for_defeat()
+	check(heels.finished and not p.restraint_controls and not hud.hook_trial, "interruption restores world input")
+	await process_frame
+	body.take_off(&"footwear")
+	body.take_off(&"ankle")
+	p.apply_fitted_posture(p.Posture.STANDING, start_pos)
+	p.marker.global_rotation = facing - deg_to_rad(18)
+	p.dexterity = 4
+	var strap = body.binding_at(Left)
+	check(p.dexterity_at(Left)==4 and p.dexterity_at(Sleeve)==4, "hook contact gives no dexterity")
+	strap.set_fit(0.67)
+	check(not hook.available(p,Left), "hook cannot bypass durability threshold")
+	strap.set_fit(0.65)
+	check(hook.reaches(p,Left) and not hook.reaches(p,&"shoulder_right"),"left side")
+	var plain := Slip.new(strap,p.dexterity_at(Left),3)
+	right.set_fit(0.65)
+	hud.get_node("BodyInspector")._select(Sleeve)
+	var high := Trial.new()
+	hook.mount_height = hook.Height.HIGH
+	check(high.begin(p,hook), "enter high hook without selecting shoulder")
+	check(not high.points[Sleeve].enabled and high.points[Left].enabled and high.points[&"shoulder_right"].enabled, "high hook leaves zipper inactive")
+	high.x += high.pin.x - high.points[&"shoulder_right"].aim.x
+	high.advance(0.001,0,0)
+	check(high.finished and right.hook_assisted and not strap.hook_assisted, "side shift hits right shoulder without selecting it")
+	hook._physics_process(0.01)
+	check(right.hook_assisted, "assistance survives standing on opposite side within contact")
+	hook.release()
+	if not high.finished: high._close()
+	p.apply_fitted_posture(p.Posture.CROUCHING, start_pos)
+	hook.mount_height = hook.Height.MEDIUM
+	await process_frame
+	await process_frame
+	check(hud.prompt_target==hook and hud.door_prompt.visible, "shoulder uses same prompt")
+	tap(hud.door_prompt)
+	var assist: Trial = hud.hook_trial
+	check(assist != null and assist.points.size()==3,"tap starts unified trial")
+	if not hud.hook_trial:
+		quit(1)
+		return
+	assist.set_process(false)
+	assist.lift = 0.0
+	var shoulder := assist.points[Left]
+	check(assist.points[Sleeve].enabled and shoulder.enabled and assist.points[&"shoulder_right"].enabled, "all three eligible together")
+	var low_radius: float = shoulder.radius
+	p.dexterity = 8
+	assist.advance(0.01, 0, 0)
+	check(shoulder.radius > low_radius, "live dexterity increases radius")
+	p.dexterity = 4
+	assist.advance(0.01,0,0)
+	check(shoulder.radius > 4.6 and shoulder.radius < 6.8, "shoulder radius follows strap and dexterity")
+	var outside := assist.pin + Vector2(shoulder.radius+0.1,0)
+	check(not shoulder.hit(assist.pin,outside,outside), "outside strap misses")
+	check(shoulder.hit(assist.pin,outside,assist.pin+Vector2(shoulder.radius-0.1,0)), "inside strap hits")
+	await capture("hook-shoulder")
+	assist.x += center.x-shoulder.aim.x
+	assist.advance(0.0,0,0)
+	check(not assist.finished and shoulder.aim.y < center.y-shoulder.radius, "shoulder above medium hook when standing")
+	for i in 40:
+		if assist.finished: break
+		# Follow the visible shoulder as it drifts during the descent.
+		var drift := center.x - shoulder.aim.x
+		assist.advance(0.016,signf(drift) if absf(drift) > 1.5 else 0.0,-1)
+	check(assist.finished and strap.hook_assisted and not right.hook_assisted and assist.lift < -0.65, "crouching engages left shoulder in the same view")
+	await create_timer(0.55,true).timeout
+	check(p.dexterity_at(Left)==4 and strap.allows(Method.SLIP,4), "assist keeps original dexterity and gate")
+	var easier := Slip.new(strap,p.dexterity_at(Left),3)
+	check(easier.hold_seconds < plain.hold_seconds and easier.green.y-easier.green.x > plain.green.y-plain.green.x and easier.drive_speed < plain.drive_speed, "assist difficulty")
+	var baseline := Slip.damage_for(Slip.Grade.CLEAN,strap,p.dexterity_at(Left))
+	var before: float = strap.slip_durability
+	body.resolve_escape(Left,Method.SLIP,p.struggle_strength_at,p.dexterity_at,null,Slip.Grade.CLEAN)
+	check(is_equal_approx(before-strap.slip_durability,baseline*2), "double stroke")
+	strap.set_fit(0.5)
+	var elapsed: float = body.advance_loose_escape(Left,Method.SLIP,p.struggle_strength_at,p.dexterity_at,0.1,false,true)
+	var boosted: float = strap.slip_durability
+	strap.set_fit(0.5)
+	p.position += hook.inward*32
+	hook._physics_process(0.01)
+	check(not strap.hook_assisted, "leave hook clears assistance")
+	p.position -= hook.inward*32
+	body.advance_loose_escape(Left,Method.SLIP,p.struggle_strength_at,p.dexterity_at,elapsed*2,false,true)
+	check(is_equal_approx(boosted,strap.slip_durability),"double channel speed")
+	p.apply_fitted_posture(p.Posture.STANDING, start_pos)
+	hook.mount_height = original_height
+	check(hook.attach(p,Left), "reattach before save")
+	check(body.open_zipper(Sleeve) and body.is_worn(Sleeve), "upper band delays zipper release")
+	var data = State.capture(current_scene)
+	check(slots._can_restore(data) and slots.load_run(self,data),"save pending zipper")
+	await scene_changed
+	p = current_scene.player
+	body = p.body
+	check(body.binding_at(Left).hook_assisted and p.hook_sources[0].mount_height == original_height, "same hook restored")
+	check(body.binding_at(Sleeve).zipper_open and not body.binding_at(Upper).allows(Method.SLIP,20),"saved zipper and strap")
+	body.apply_tool(Upper,Method.CUT,1.0)
+	check(not body.is_worn(Sleeve) and not body.is_worn(Wrist) and not body.is_worn(Left),"delayed whole release")
+	var history = current_scene.get_node("Overlay/Location").event_log.entries
+	check(history[-2].words == "切断了大臂加固带" and history.back().words == "加固单手套随之脱落",
+			"sleeve: cut and linked release are separate results")
+	body.equip_binding(Sleeve,Binding.Kind.ARMBINDER)
+	check(body.open_zipper(Sleeve) and not body.is_worn(Sleeve),"plain release")
+	await _check_trial_messages()
+	await _check_shoulders(slots)
+	await _check_pulls(slots)
+	current_scene.get_node("Overlay/Location/PauseMenu")._return_to_title()
+	await scene_changed
+	await create_timer(0.4).timeout
+	print("HOOK ", checks, " checks ", errors, " errors")
+	quit(int(errors > 0))
+
+func _check_trial_messages() -> void:
+	var hud = current_scene.get_node("Overlay/Location")
+	var p = current_scene.player
+	var log_panel = hud.event_log
+	var trial = hud.get_node("StruggleTrial")
+	p.body.equip_binding(&"ankle")
+	check(p.escape.start(&"ankle",Method.STRUGGLE), "open live trial with event feed")
+	await process_frame
+	p.action_reported.emit("体力恢复", &"info")
+	check(trial.shade.visible and log_panel.list.get_parent() == trial.shade and log_panel.list.is_visible_in_tree(), "live struggle events over shade")
+	await capture("struggle-events")
+	if trial.shade.visible: trial._close()
+	check(log_panel.list.get_parent() == log_panel, "restore struggle event feed")
+	var pick = preload("res://factory/lockpick_trial.gd").begin(p,p.body.binding_at(&"ankle"),1.0,func(_result): pass,&"ankle")
+	p.action_reported.emit("开始撬锁", &"info")
+	check(log_panel.list.get_parent() == pick and log_panel.list.is_visible_in_tree(), "live lockpick events over veil")
+	await capture("pick-events")
+	pick._cancel()
+	check(log_panel.list.get_parent() == log_panel and not paused, "restore lockpick event feed")
+	p.body.take_off(&"ankle")
+	await process_frame
+	var fall = current_scene.get_node("Overlay/FallHUD")
+	p.balance.accumulate(0, p.fall_limit(), 1.0, p.fall_limit() * 2.0)
+	check(fall.intro.visible and log_panel.z_index > fall.z_index, "fall intro keeps events visible")
+	p.balance.clear()
+	fall._process(0)
+	check(not paused and log_panel.z_index == 0, "fall intro restores event depth")
+
+func _catch_shoulder(p, hook, rear: bool, slot: StringName, label: String) -> void:
+	p.marker.global_rotation = (Vector2.DOWN if rear else Vector2.UP).angle_to(-hook.inward)
+	check(current_scene.interaction_target() == hook, label + " map prompt")
+	var hud = current_scene.get_node("Overlay/Location")
+	if not current_scene._finish_interaction(hook, 0, &"interact"):
+		check(false, label + " normal interaction")
+		return
+	var trial: Trial = hud.hook_trial
+	trial.set_process(false)
+	check(trial.back == rear and trial.portrait.figure.visible != rear, label + " correct facing")
+	check(trial.points.has(Sleeve) == (rear and p.body.is_worn(Sleeve)), label + " rear zipper only")
+	if not trial.points.has(slot):
+		check(false, label + " missing shoulder")
+		trial._close()
+		return
+	var target := trial.points[slot]
+	check(target.enabled and not target.zipper and target.radius > 3.0, label + " usable assist circle")
+	if trial.points.has(Left) and trial.points.has(&"shoulder_right"):
+		check((trial.points[Left].aim.x < trial.points[&"shoulder_right"].aim.x) == rear, label + " anatomical sides")
+	if label in ["rope-0-0-front","rope-1-2-back","strap-front"]:
+		await capture(label)
+	# Retain slip eligibility through the largest dexterity penalty.
+	var prior_dex: int = p.dexterity
+	p.dexterity = 10
+	var old: float = p.pleasure.value
+	p.pleasure.value = 50
+	trial.advance(0.95,0,0)
+	var base := target.aim.x - (trial.x - 265 + target.anchor.x)
+	check(absf(base) > 4, label + " hook sway without input")
+	for value in [75,99,50,0]:
+		p.pleasure.value = value
+		trial.advance(0,0,0)
+		var dx := target.aim.x - (trial.x - 265 + target.anchor.x)
+		check(absf(dx - base * (1.0 + maxf(value - 50,0)/50)) < 0.001, label + " live gain %d" % value)
+		check(target.aim.is_equal_approx(trial.portrait.get_transform() * target.anchor), label + " ring on moving portrait")
+	p.pleasure.value = old
+	p.dexterity = prior_dex
+	# Move across clear of the other shoulder, then lower onto the pin.
+	trial.lift = 1.0
+	trial.advance(0,0,0)
+	trial.x += trial.pin.x - target.aim.x
+	trial.advance(0,0,0)
+	for i in 90:
+		if trial.finished: break
+		var drift := trial.pin.x - target.aim.x
+		trial.advance(0.016, clampf(drift / 4.0, -1, 1), -1)
+	check(trial.finished and p.body.binding_at(slot).hook_assisted and not p.zipper_hook, label + " catch intended shoulder")
+	if not trial.finished: trial._close()
+
+func _check_shoulders(slots) -> void:
+	var p = current_scene.player
+	var body = p.body
+	var hook = p.hook_sources[0]
+	var height: int = hook.mount_height
+	var at: Vector2 = hook.global_position + hook.inward * 13
+	p.dexterity = 0
+	p.stamina = p.stamina_limit
+	hook.mount_height = hook.Height.MEDIUM
+	for kind in [Binding.Kind.ARMBINDER, Binding.Kind.REINFORCED_ARMBINDER]:
+		body.equip_binding(Sleeve,kind)
+		body.binding_at(Left).set_fit(0.5)
+		p.apply_fitted_posture(p.Posture.SITTING,at)
+		await _catch_shoulder(p,hook,false,Left,"strap-front")
+		var strap = body.binding_at(Left)
+		body.take_off(Sleeve)
+		check(not strap.hook_assisted, "removing sleeve clears attached strap")
+	body.primary_family = Binding.Family.ROPE
+	p.dexterity = 4
+	for front in Binding.Upper.Front.values():
+		for rear in Binding.Upper.Back.values():
+			var label := "rope-%d-%d-" % [front,rear]
+			check(body.equip_upper_rope(front,rear,2+rear), label + " equip")
+			p.apply_fitted_posture(p.Posture.STANDING,at)
+			hook.mount_height = hook.Height.HIGH
+			check(not hook.can_use(p), label + " tight ropes not eligible")
+			var left = body.binding_at(Left)
+			var right = body.binding_at(&"shoulder_right")
+			left.set_fit(0.60)
+			right.set_fit(0.60)
+			var plain := Slip.new(left,p.dexterity_at(Left),3)
+			await _catch_shoulder(p,hook,false,Left,label+"front")
+			var easier := Slip.new(left,p.dexterity_at(Left),3)
+			check(not right.hook_assisted and easier.hold_seconds < plain.hold_seconds, label + " only one side easier")
+			var before: float = left.slip_durability
+			var normal := Slip.damage_for(Slip.Grade.CLEAN,left,p.dexterity_at(Left),body._escape_divisor(body.occupied_neighbors(Left,Method.SLIP)))
+			body.resolve_escape(Left,Method.SLIP,p.struggle_strength_at,p.dexterity_at,null,Slip.Grade.CLEAN)
+			check(is_equal_approx(before-left.slip_durability,normal*2), label + " double slip damage")
+			hook.release()
+			hook.mount_height = hook.Height.MEDIUM
+			p.apply_fitted_posture(p.Posture.SITTING,at)
+			await _catch_shoulder(p,hook,true,&"shoulder_right",label+"back")
+			check(not left.hook_assisted, label + " independent sides")
+			body.remove_upper_rope()
+			check(not right.hook_assisted and not hook.can_use(p), label + " removal")
+			await process_frame
+	body.equip_upper_rope(0,1,2,0.5)
+	body.take_off(Left)
+	var cart = p.hook_sources[3]
+	p.apply_fitted_posture(p.Posture.CROUCHING,cart.global_position+cart.inward*12)
+	await _catch_shoulder(p,cart,false,&"shoulder_right","single shoulder on low hook")
+	cart.release()
+	hook.mount_height = height
+	p.apply_fitted_posture(p.Posture.STANDING,at)
+	await _catch_shoulder(p,hook,true,&"shoulder_right","remaining shoulder")
+	var data = State.capture(current_scene)
+	if slots._can_restore(data) and slots.load_run(self,data):
+		await scene_changed
+		p = current_scene.player
+		body = p.body
+		hook = p.hook_sources[0]
+		check(not body.is_worn(Left) and body.binding_at(&"shoulder_right").hook_assisted, "restore partial rope assist")
+	else:
+		check(false, "restore partial rope save")
+	p.position += hook.inward*32
+	hook._physics_process(0.01)
+	check(not body.binding_at(&"shoulder_right").hook_assisted, "departing clears rope assist")
+	body.remove_upper_rope()
+	body.primary_family = Binding.Family.LEATHER
+
+func _check_pulls(slots) -> void:
+	var p = current_scene.player
+	p.body.equip_binding(Sleeve,Binding.Kind.ARMBINDER)
+	p.strength = 0
+	for cart in p.hook_sources.slice(3):
+		var at: Vector2 = cart.global_position + cart.inward * 12.0
+		for side in [-1,1]:
+			p.marker.global_rotation = Vector2.DOWN.angle_to(-cart.inward)
+			p.apply_fitted_posture(p.Posture.SITTING,at)
+			check(p.marker.fit_center(p.posture, at, p.marker.global_rotation, false) != Vector2.INF, "clear cart approach")
+			check(current_scene.interaction_target() == cart and cart.attach(p,Sleeve), "cart reachable through normal interaction")
+			var direction: Vector2 = cart.inward.orthogonal() * side
+			var action: String = "move_east" if direction.x > 0.5 else ("move_west" if direction.x < -0.5 else ("move_north" if direction.y < 0 else "move_south"))
+			Input.action_press(action)
+			for frame in 16:
+				if not p.zipper_hook: break
+				p._update_motion(1.0/60)
+			Input.action_release(action)
+			check(not p.body.is_worn(Sleeve) and not p.zipper_hook and absf((p.position-at).dot(direction)-3.0)<0.01, "lateral travel at cart %s side %s" % [cart.position,side])
+			cart.release()
+			p.body.equip_binding(Sleeve,Binding.Kind.ARMBINDER)
+	var hook = p.hook_sources[3]
+	var foot: Vector2 = hook.global_position + hook.inward * 12.0
+	var facing := Vector2.DOWN.angle_to(-hook.inward)
+	p.stamina = p.stamina_limit
+	p.body.equip_binding(Sleeve,Binding.Kind.ARMBINDER)
+	p.apply_fitted_posture(p.Posture.SITTING, foot)
+	p.marker.global_rotation = facing
+	check(hook.mount_height == hook.Height.LOW and current_scene.interaction_target() == hook, "seated cart interaction")
+	p.body.equip_binding(&"sole")
+	p.balance.clear()
+	var seated := Trial.new()
+	check(p.body.forefoot_binding_count > 0, "seated trial with bound feet")
+	if not seated.begin(p,hook):
+		check(false, "seated hook entry")
+		seated.free()
+		return
+	seated.set_process(false)
+	for i in 35: seated.advance(0.016,1,1)
+	check(not seated._hopping and seated.x > 360 and p.stamina < p.stamina_limit, "seated scoot spends stamina without hopping")
+	p.stamina = 0.1
+	for i in 35: seated.advance(0.016,-1,0)
+	check(p.exhausted and not seated.finished and p.posture == p.Posture.SITTING and not p.balance.checking() and p.balance.added == 0, "seated exhaustion does not trigger fall")
+	seated._close()
+	p.body.take_off(&"sole")
+	p.stamina = p.stamina_limit
+	var low := Trial.new()
+	if not low.begin(p,hook):
+		check(false, "low trial starts")
+		low.free()
+		return
+	low.set_process(false)
+	low.lift = 0.0
+	low.advance(0.0,0,0)
+	var zip := low.points[Sleeve]
+	low.x += low.pin.x - zip.aim.x
+	low.advance(0.01,0,0)
+	for i in 50:
+		if low.finished: break
+		low.advance(0.016,0,-1)
+	check(low.finished and p.zipper_hook == hook, "downstroke catches low cart hook")
+	if not low.finished: low._close()
+	p.strength = 9
+	hook.pull(hook.inward, 0.5)
+	check(p.position == foot, "low hook refuses forward movement")
+	hook.pull(hook.inward.orthogonal(), 0.1)
+	check(p.position.distance_to(foot) > 1 and p.zipper_hook == hook, "small lateral travel")
+	p.marker.global_rotation += PI
+	var data = State.capture(current_scene)
+	var bad = data.duplicate(true)
+	bad.actor.zipper.origin = Vector2.INF
+	check(not slots._can_restore(bad), "reject invalid pull origin")
+	check(slots._can_restore(data) and slots.load_run(self,data),"save turned latch")
+	await scene_changed
+	p = current_scene.player
+	hook = p.hook_sources[3]
+	check(p.zipper_hook == hook and is_equal_approx(hook.tension(),0.5), "load low hook and partial travel")
+	var field = current_scene.get_node("Overlay/Location").ui_sounds.field
+	check(not hook._feedback, "restoring a latch is silent and skips the catch effect")
+	var history = current_scene.get_node("Overlay/Location").event_log.entries
+	var count: int = history.size()
+	var sounds := []
+	field.requested.connect(func(): sounds.append(true))
+	if p.zipper_hook: hook.pull(hook.inward.orthogonal(), 0.12)
+	check(hook._feedback.cue == hook.Feedback.Cue.SLIDE and field.pending == field.Slide, "lateral pull plays slider cue")
+	check(sounds.size() == 1 and history.size() == count + 1 and history.back().words == "拉开了拉链，单手套脱落",
+			"sleeve: one normal release message and sound")
+	check(not p.zipper_hook and not p.body.is_worn(Sleeve), "low sideways pull opens sleeve")
+	p.body.equip_binding(Sleeve,Binding.Kind.ARMBINDER)
+	p.marker.global_rotation = facing
+	p.apply_fitted_posture(p.Posture.SITTING,foot)
+	check(hook.attach(p,Sleeve), "catch from seated again")
+	p.set_posture(p.Posture.STANDING)
+	for i in 180:
+		if p.posture_target < 0: break
+		p._update_motion(0.05)
+	check(not p.zipper_hook and not p.body.is_worn(Sleeve) and p.posture == p.Posture.STANDING, "low seated to standing normal release")
+	p.body.equip_binding(Sleeve,Binding.Kind.ARMBINDER)
+	p.apply_fitted_posture(p.Posture.SITTING,foot)
+	check(hook.attach(p,Sleeve), "catch for force")
+	check(hook._feedback.cue == hook.Feedback.Cue.CATCH, "catch pulse before pull")
+	p.strength = 10
+	hook.pull(hook.inward,1.0)
+	check(p.zipper_hook == hook and is_equal_approx(hook.tension(),0.5), "strength ten slow half step")
+	p.pleasure.value = 55
+	hook.pull(hook.inward,1.1)
+	check(p.zipper_hook == hook and is_equal_approx(hook.tension(),0.5), "strength penalty stops force")
+	p.pleasure.value = 0
+	sounds.clear()
+	count = history.size()
+	hook.pull(hook.inward,1.1)
+	check(not p.zipper_hook and not p.body.is_worn(Sleeve) and p.posture == p.Posture.SITTING, "forced snap seated")
+	check(hook._feedback.cue == hook.Feedback.Cue.SNAP and field.pending == field.Snap, "forced pull plays snap cue")
+	check(sounds.size() == 1 and history.size() == count + 1 and history.back().words == "拉链崩开，单手套脱落",
+			"sleeve: one forced release message and sound")
+	hook._feedback._process(0.6)
+	check(not hook._feedback.visible and not hook._feedback.is_processing(), "snap effect stops")
+	p.body.equip_binding(Sleeve,Binding.Kind.ARMBINDER)
+	p.apply_fitted_posture(p.Posture.SITTING, foot)
+	check(hook.attach(p,Sleeve), "catch before forced rise")
+	var axis: Vector2 = hook.inward
+	var key: String = "move_east" if axis.x > 0.5 else ("move_west" if axis.x < -0.5 else ("move_north" if axis.y < 0 else "move_south"))
+	Input.action_press(key)
+	for frame in 20: p._update_motion(0.05)
+	check(p.zipper_hook == hook and absf(hook.tension()-0.5)<0.005, "held direction starts slow force step")
+	p.set_posture(p.Posture.STANDING)
+	for frame in 180:
+		if p.posture_target < 0: break
+		p._update_motion(0.05)
+	Input.action_release(key)
+	check(not p.zipper_hook and not p.body.is_worn(Sleeve) and p.posture == p.Posture.SITTING and p.bounce_left > 0, "sustained force on rise snaps and falls")
+	p.body.equip_binding(Sleeve,Binding.Kind.ARMBINDER)
+	p.marker.global_rotation = facing
+	p.apply_fitted_posture(p.Posture.SITTING, foot)
+	check(hook.attach(p,Sleeve), "attach before relock")
+	p.body.add_lock(Sleeve)
+	hook._physics_process(0.01)
+	check(not p.zipper_hook and not p.body.binding_at(Sleeve).zipper_open, "lock cancels tether")
+	check(hook._feedback.cue == hook.Feedback.Cue.CATCH, "relocking does not play a release effect")

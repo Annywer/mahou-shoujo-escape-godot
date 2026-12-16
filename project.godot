@@ -3,7 +3,8 @@ config_version=5
 [application]
 config/name="魔法少女又白给了 · 机械生产基地"
 config/name.public_release="魔法少女又白给了 · 逃出地下工厂"
-config/version="0.01fix"
+config/version="v0.02"
+config/quit_on_go_back=false
 config/icon="res://factory/art/escape_icon.svg"
 run/main_scene="res://factory/title_screen.tscn"
 run/play_scene="res://pixel_top/factory_top.tscn"
@@ -61,6 +62,11 @@ cast_perception={
 mouth_nudge={
 "deadzone": 0.2,
 "events": [Object(InputEventKey,"physical_keycode":70), Object(InputEventJoypadButton,"device":-1,"button_index":1)]
+}
+
+use_remote={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"physical_keycode":85)]
 }
 
 transfer_item={

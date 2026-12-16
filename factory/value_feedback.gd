@@ -23,6 +23,7 @@ class Change:
 var changes: Array[Change] = []
 var actor: Actor
 var portrait: Control
+var field_obstacle := Rect2()
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -104,7 +105,14 @@ func _draw() -> void:
 	var anchor := Vector2(size.x - width - 8.0, size.y * 0.62)
 	if get_parent() != portrait:
 		area = Playfield.rect(size)
-		anchor = actor.get_global_transform_with_canvas().origin + Vector2(32, -16)
+		var center := actor.get_global_transform_with_canvas().origin
+		var gap: float = actor.marker.jump_guide_radius() * actor.get_canvas_transform().get_scale().x + 9.0
+		anchor = center + Vector2(gap, -16)
+		var left := center.x - gap - width
+		# Reserve the whole rise so a value never jumps sides mid-flight.
+		var path := Rect2(anchor - Vector2(0, rows * ROW_HEIGHT + 19), Vector2(width, rows * ROW_HEIGHT + 27))
+		if left >= area.position.x + 6 and (path.end.x > area.end.x - 6 or path.intersects(field_obstacle)):
+			anchor.x = left
 	var x := clampf(anchor.x, area.position.x + 5, area.end.x - width - 6)
 	var y := clampf(anchor.y, area.position.y + rows * ROW_HEIGHT + 23.0, area.end.y - 8)
 	for i in range(changes.size() - 1, -1, -1):

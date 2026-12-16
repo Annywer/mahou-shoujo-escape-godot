@@ -11,6 +11,7 @@ var casts_floor_shadow := true
 var visual_panel: Texture2D
 var visual_handle: Texture2D
 
+const GripFx := preload("res://factory/grip_fx.gd")
 const HandleArt := preload("res://factory/art/brass_handle.webp")
 const Shadow := preload("res://factory/ground_shadow.gd")
 const SLIP_CHANCE_PER_TRAVEL := 0.25
@@ -141,7 +142,10 @@ func interaction_label(actor: Actor, slot: int = lock_tool_slot(actor) if has_lo
 	return "勾住把手" if actor.posture == Actor.Posture.SUPINE else "抓住把手"
 
 func grab(actor: Actor) -> bool:
-	return not has_lock and attach_grip(actor, reachable_grip_slot(actor))
+	if has_lock or not attach_grip(actor, reachable_grip_slot(actor)):
+		return false
+	GripFx.new().play(self, actor, false)
+	return true
 
 # Restored grips already have a slot and can be partway through a pull.
 func attach_grip(actor: Actor, slot: int) -> bool:
@@ -168,6 +172,7 @@ func _check_hand_slip(travel_fraction: float) -> void:
 	_travel_until_slip -= travel_fraction
 	if _travel_until_slip <= 0.0:
 		var actor := _holder
+		GripFx.new().play(self, actor, true)
 		release_grip()
 		actor.action_reported.emit("手滑了，没握住把手", &"release")
 

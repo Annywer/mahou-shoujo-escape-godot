@@ -1,10 +1,13 @@
 extends Control
 
 const Pleasure := preload("res://player/pleasure.gd")
+const Body := preload("res://player/body_parts.gd")
 const Playfield := preload("res://factory/playfield.gd")
 const DisplayFont := preload("res://factory/art/fonts/display.otf")
 const Clip := preload("res://factory/art/qte/recline_motion.res")
 const Atlas := preload("res://factory/art/qte/recline_atlas.webp")
+const RopeClip := preload("res://factory/art/qte/rope_climax_motion.res")
+const RopeAtlas := preload("res://factory/art/qte/rope_climax_atlas.png")
 var figure := preload("res://factory/portrait_motion.gd").new()
 var lettering := Label.new()
 var meter: Pleasure
@@ -35,9 +38,11 @@ func _ready() -> void:
 	resized.connect(_layout)
 	meter.changed.connect(_sync)
 
-func present(words: String) -> void:
-	if not figure.mesh:
-		figure.set_clip(Clip, Atlas)
+func present(words: String, body: Body) -> void:
+	var rope := body.primary_family == Body.Binding.Family.ROPE
+	var clip := RopeClip if rope else Clip
+	if figure.mesh != clip:
+		figure.set_clip(clip, RopeAtlas if rope else Atlas)
 	lettering.text = words
 	show()
 	_layout()
@@ -46,7 +51,10 @@ func _layout() -> void:
 	if not visible: return
 	stage = Playfield.rect(size)
 	stage.size.y -= 96.0
-	figure.fit(stage.grow(-roundf(stage.size.y * 0.045)))
+	var area := stage.grow(-roundf(stage.size.y * 0.045))
+	if figure.mesh == RopeClip:
+		area = area.grow_side(SIDE_TOP, -32.0)
+	figure.fit(area)
 	card = Rect2(figure.position, figure.canvas_size * figure.scale)
 	var points := clampi(roundi(card.size.x * 0.069), 18, 60)
 	lettering.add_theme_font_size_override("font_size", points)
@@ -59,14 +67,19 @@ func _sync() -> void:
 		hide()
 		return
 	progress = clampf(1.0 - meter.lock_left / meter.lock_duration, 0.0, 1.0)
-	var cycles := maxi(1, roundi(meter.lock_duration * figure.fps / figure.last_frame))
-	figure.seek(fposmod(progress * cycles, 1.0) * figure.last_frame)
+	# The rope motion has a single recovery. Stretch it across the entire lock.
+	var phase := progress
+	if figure.mesh != RopeClip:
+		var cycles := maxi(1, roundi(meter.lock_duration * figure.fps / figure.last_frame))
+		phase = fposmod(progress * cycles, 1.0)
+	figure.seek(phase * figure.last_frame)
 	var elapsed := meter.lock_duration - meter.lock_left
 	modulate.a = smoothstep(0.0, 0.12, elapsed) * smoothstep(0.0, 0.18, meter.lock_left)
 	var entrance := smoothstep(0.08, 0.36, elapsed)
 	lettering.modulate.a = entrance
 	lettering.scale = Vector2.ONE * (1.0 + 0.13 * sin(entrance * PI))
-	lettering.position = (card.position + card.size * Vector2(0.07, 0.18) + Vector2(0.0, 8.0 * (1.0 - entrance))).round()
+	var anchor := Vector2(0.05, 0.78) if figure.mesh == RopeClip else Vector2(0.07, 0.18)
+	lettering.position = (card.position + card.size * anchor + Vector2(0.0, 8.0 * (1.0 - entrance))).round()
 	queue_redraw()
 
 func _draw() -> void:

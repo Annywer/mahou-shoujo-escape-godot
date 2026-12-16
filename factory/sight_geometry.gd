@@ -50,9 +50,9 @@ static func intersection(poly: PackedVector2Array, other: PackedVector2Array) ->
 # Subtraction needs the incoming polygon only for edges that can cut it.
 # A repeated vertex has no outside half-plane.
 static func _intersect(poly: PackedVector2Array, other: PackedVector2Array, stages) -> PackedVector2Array:
-	# The first cut also removes duplicate vertices and rejects degenerate input.
+	# Fragments have already been cleaned. External outlines need one initial cut.
 	for i in other.size():
-		if i > 0 and _inside_edge(poly, other[i-1], other[i]):
+		if (i > 0 or stages != null) and _inside_edge(poly, other[i-1], other[i]):
 			continue
 		if stages != null and other[i-1] != other[i]:
 			stages[i] = poly
@@ -61,20 +61,33 @@ static func _intersect(poly: PackedVector2Array, other: PackedVector2Array, stag
 			break
 	return poly
 
-static func subtract(pieces: Array[PackedVector2Array], cut: PackedVector2Array) -> Array[PackedVector2Array]:
-	var result: Array[PackedVector2Array] = []
-	var cut_bounds := bounds(cut)
-	var stages: Dictionary[int, PackedVector2Array] = {}
+# One clipping pass can cut the same fragments dozens of times. Only split
+# fragments need new bounds. Work backwards to preserve the drawing order.
+var pieces: Array[PackedVector2Array]
+var boxes: Array[Rect2] = []
+var _stages: Dictionary[int, PackedVector2Array] = {}
+
+func _init(initial: Array[PackedVector2Array]) -> void:
+	pieces = initial
 	for piece in pieces:
-		stages.clear()
-		if not cut_bounds.intersects(bounds(piece), true) or _intersect(piece, cut, stages).is_empty():
-			result.append(piece)
+		boxes.append(bounds(piece))
+
+func subtract(cut: PackedVector2Array, box: Rect2) -> void:
+	for j in range(pieces.size() - 1, -1, -1):
+		if not box.intersects(boxes[j], true):
 			continue
-		for i in stages:
-			var outside := clip_edge(stages[i], cut[i], cut[i-1])
+		_stages.clear()
+		if _intersect(pieces[j], cut, _stages).is_empty():
+			continue
+		pieces.remove_at(j)
+		boxes.remove_at(j)
+		var at := j
+		for i in _stages:
+			var outside := clip_edge(_stages[i], cut[i], cut[i-1])
 			if not outside.is_empty():
-				result.append(outside)
-	return result
+				pieces.insert(at, outside)
+				boxes.insert(at, bounds(outside))
+				at += 1
 
 static func center(poly: PackedVector2Array) -> Vector2:
 	var total := Vector2.ZERO

@@ -1,7 +1,7 @@
 extends Node3D
 
 # Inspection props use +Z as the wall normal and +Y as up.
-enum Kind { GRILLE, DUCT, CRACK, HOOK, CART }
+enum Kind { GRILLE, DUCT, CRACK, HOOK, CART, CONSOLE }
 @export var kind: Kind
 const DARK := "#233344"
 const STEEL := "#728993"
@@ -16,6 +16,7 @@ func _ready() -> void:
 		Kind.CRACK: _crack()
 		Kind.HOOK: _hook()
 		Kind.CART: _cart()
+		Kind.CONSOLE: _console()
 
 func _part(mesh: Mesh, at: Vector3, tint: String) -> MeshInstance3D:
 	if not finishes.has(tint):
@@ -177,3 +178,32 @@ func _cart() -> void:
 	_rod(Vector3(-.32,.435,0),Vector3(-.224,.546,-.066),.093,PAINT)
 	_rod(Vector3(-.32,.435,0),Vector3(.535,1.42,-.59),.049,BRASS)
 	_rod(Vector3(.37,1.23,-.475),Vector3(.535,1.42,-.59),.061,PAINT)
+
+func _console() -> void:
+	for side in [-1, 1]:
+		var x: float = side * 1.16
+		_box(Vector3(x,-.28,0),Vector3(.46,.85,1.04),PAINT)
+		_box(Vector3(x,-.71,0),Vector3(.49,.08,1.06),DARK)
+		for row in 3:
+			_box(Vector3(x,.01-row*.12,.53),Vector3(.31,.04,.03),DARK)
+	_box(Vector3(0,-.31,-.47),Vector3(2.1,.46,.1),DARK)
+	_box(Vector3(0,.15,0),Vector3(2.90,.14,1.22),STEEL)
+	_box(Vector3(0,.22,0),Vector3(2.84,.03,1.16),PAINT)
+	for i in [-1,0,1]:
+		var x: float = i*.88
+		_box(Vector3(x,.35,-.42),Vector3(.15,.26,.1),DARK)
+		_box(Vector3(x,.65,-.4),Vector3(.84,.56,.12),DARK)
+		_box(Vector3(x,.66,-.33),Vector3(.75,.44,.025),"#275969")
+		for col in 3:
+			var h: float = .11 + .062 * ((i+col+1)%3)
+			_box(Vector3(x-.22+col*.22,.49+h*.5,-.31),Vector3(.17,h,.02),"#64b5b3")
+		_box(Vector3(x-.30,.82,-.31),Vector3(.065,.035,.02),"#ec8664")
+		_box(Vector3(x+.29,.406,-.33),Vector3(.06,.024,.02),"#97ebbf")
+	_box(Vector3(0,.25,.27),Vector3(.98,.04,.34),DARK)
+	for row in 3:
+		for col in 9:
+			_box(Vector3(-.41+.102*col,.282,.17+.1*row),Vector3(.086,.03,.079),EDGE)
+	for side in [-1,1]:
+		_box(Vector3(side,.25,.26),Vector3(.46,.04,.36),DARK)
+		for i in 3:
+			_rod(Vector3(side-.14+i*.14,.27,.26),Vector3(side-.14+i*.14,.34,.26),.049,BRASS if i==1 else STEEL,8)

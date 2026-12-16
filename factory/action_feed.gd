@@ -10,11 +10,17 @@ const Line := preload("res://factory/speech_card.gd")
 
 const MOVEMENT_COOLDOWN_MS := 8000
 var _next_movement_ms := 0
+var pickup_voice_frame := -1
+var gate_voice_frame := -1
 var lines: Array[Line] = []
 var actor: Actor
 var portrait: Portrait
 var item_bar: Control
 var beside: Control
+var play_corner := Vector2.ZERO:
+	set(value):
+		play_corner = value
+		_arrange(0.0)
 var windows: Array[Control] = []
 var barks := Barks.new()
 
@@ -52,6 +58,11 @@ func _on_climax(_scale: float) -> void:
 
 func report(words: String, cue: StringName) -> void:
 	if not visible or cue in [&"enemy", &"open", &"machine", &"info", &"blocked"] or actor.pleasure.lock_left > 0.0:
+		return
+	# Receipts and reader confirmations precede their generic action in the same frame.
+	if cue in [&"take", &"take_foot", &"retrieve"] and pickup_voice_frame == Engine.get_process_frames():
+		return
+	if cue == &"card" and gate_voice_frame == Engine.get_process_frames():
 		return
 	if cue in [&"walk", &"scoot"]:
 		var now := Time.get_ticks_msec()
@@ -137,7 +148,9 @@ func _process(delta: float) -> void:
 
 func _arrange(delta: float) -> void:
 	var corner := size
-	if beside:
+	if play_corner != Vector2.ZERO:
+		corner = play_corner
+	elif beside:
 		var sheet := get_global_transform().affine_inverse() * beside.get_global_rect()
 		corner = Vector2(sheet.position.x, sheet.end.y)
 	elif item_bar:

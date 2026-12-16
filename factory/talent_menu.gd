@@ -15,12 +15,19 @@ signal saved
 var launch_after_save := false
 var build := Build.new()
 var allocation := Control.new()
+var skill_panel: Control
+var page_tabs := Control.new()
+var skill_button: Button
+var allocation_button: Button
 var meters := Control.new()
 var pool: Label
 var slots: Label
 var notice: Label
 var save_button: Button
 var sensitive_pool: Label
+var exchange_count: Label
+var exchange_minus: Button
+var exchange_plus: Button
 var sensitive_minus: Dictionary[StringName, Button] = {}
 var sensitive_plus: Dictionary[StringName, Button] = {}
 var sensitive_values: Dictionary[StringName, Label] = {}
@@ -111,10 +118,25 @@ func _ready() -> void:
 	meters.mouse_filter = MOUSE_FILTER_IGNORE
 	_place(allocation, meters, Rect2(Vector2.ZERO, Sheet))
 	meters.draw.connect(_draw_meters.bind(meters))
-	_label(allocation, Rect2(115, 9, 200, 60), "天赋配置", 34, Style.Paper, HORIZONTAL_ALIGNMENT_LEFT, true)
+	_place(self, page_tabs, Rect2(Vector2.ZERO, Sheet))
+	page_tabs.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_KEEP_SIZE)
+	page_tabs.mouse_filter = MOUSE_FILTER_IGNORE
+	skill_button = _button(page_tabs, Rect2(104,11,150,52), "被动技能", _open_skills)
+	allocation_button = _button(page_tabs, Rect2(262,11,174,52), "天赋与法术", _close_skills)
+	var pages := ButtonGroup.new()
+	for tab: Button in [skill_button, allocation_button]:
+		tab.toggle_mode = true
+		tab.button_group = pages
+		tab.add_theme_font_size_override("font_size", 22)
+		for state in ["pressed", "hover_pressed"]:
+			var active := Style.box(Color("#403d61"), Style.Gold, 0, 0, 4)
+			active.set_border_width_all(0)
+			active.border_width_bottom = 3
+			tab.add_theme_stylebox_override(state, active)
+			tab.add_theme_color_override("font_" + state + "_color", Style.Gold)
 	var progress := build.progress
 	var hint := "%d 级　%s" % [progress.level, ("已满级" if progress.level == Build.Progress.MAX_LEVEL else "经验 " + Build.Progress.xp_label(progress.credit))]
-	_label(allocation, Rect2(116, 58, 260, 30), hint, 17, Style.Quiet)
+	_label(page_tabs, Rect2(106, 65, 330, 30), hint, 17, Style.Quiet)
 	_label(allocation, Rect2(485, 25, 120, 42), "可用天赋点", 20, Style.Quiet, HORIZONTAL_ALIGNMENT_RIGHT)
 	pool = _label(allocation, Rect2(620, 19, 115, 54), "", 30, Style.Gold, HORIZONTAL_ALIGNMENT_RIGHT)
 	for i in 3: _make_stat(i)
@@ -128,6 +150,28 @@ func _ready() -> void:
 	hint_icon = _icon(hint_panel, Vector2(0,15), null, 48)
 	hint_title = _label(hint_panel, Rect2(66,5,820,32), "", 19, Style.Gold)
 	hint_text = _label(hint_panel, Rect2(66,37,828,34), "", 18, Style.Print)
+	_sync()
+	_open_skills()
+
+func _open_skills() -> void:
+	if skill_panel: return
+	allocation.hide()
+	allocation_button.set_pressed_no_signal(false)
+	skill_button.set_pressed_no_signal(true)
+	skill_panel = preload("res://factory/skill_menu.gd").new()
+	_place(self,skill_panel,Rect2(Vector2.ZERO,Sheet))
+	skill_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_KEEP_SIZE)
+	move_child(page_tabs, -1)
+	skill_panel.rows[skill_panel.choice].grab_focus()
+
+func _close_skills() -> void:
+	if not skill_panel: return
+	skill_panel.hide()
+	skill_panel.queue_free()
+	skill_panel = null
+	skill_button.set_pressed_no_signal(false)
+	allocation_button.set_pressed_no_signal(true)
+	allocation.show()
 	_sync()
 	(details_buttons[0] if plus[0].disabled else plus[0]).grab_focus()
 
@@ -164,7 +208,13 @@ func _make_stat(i: int) -> void:
 func _make_sites() -> void:
 	_label(allocation, Rect2(36,568,175,40), "敏感度", 25, Style.Paper, HORIZONTAL_ALIGNMENT_LEFT, true)
 	sensitive_pool = _label(allocation, Rect2(556,568,180,40), "", 19, Style.Highlight, HORIZONTAL_ALIGNMENT_RIGHT)
-	_label(allocation, Rect2(148,568,400,40), "每用 1 点天赋，需分配 1 点敏感度", 18, Style.Quiet)
+	_label(allocation, Rect2(165,568,196,40), "敏感度换天赋点", 18, Style.Quiet)
+	exchange_minus = _button(allocation, Rect2(339,568,40,40), "−", _exchange.bind(-1))
+	exchange_count = _label(allocation, Rect2(379,568,82,40), "", 21, Style.Gold, HORIZONTAL_ALIGNMENT_CENTER)
+	exchange_plus = _button(allocation, Rect2(461,568,40,40), "＋", _exchange.bind(1))
+	exchange_minus.accessibility_name = "退回兑换的天赋点"
+	exchange_plus.accessibility_name = "增加 1 点敏感度，换取 1 点天赋"
+	exchange_plus.tooltip_text = "每次增加 1 点待分配的敏感度，获得 1 点天赋。最多兑换 5 点。"
 	var x := 36
 	for site: StringName in Build.SENSITIVE_SITES:
 		var title: String = Build.SENSITIVE_SITES[site]
@@ -184,10 +234,10 @@ func _make_spells() -> void:
 	_label(allocation, Rect2(885,59,300,30), "每点法力增加 1 个法术位", 17, Style.Quiet)
 	for i in Build.OPTIONS.size():
 		var spell = Build.OPTIONS[i]
-		var button := _button(allocation, Rect2(790,110+69*i,488,66), "", _toggle_spell.bind(i), false, true)
+		var button := _button(allocation, Rect2(790,110+Art.SPELL_STEP*i,488,Art.SPELL_HEIGHT), "", _toggle_spell.bind(i), false, true)
 		button.accessibility_name = "%s，占用 %d 个法术位" % [spell.resource_name, spell.slot_cost]
-		_icon(button, Vector2(13,11), CommandFace.spell_texture(spell), 44)
-		spell_names.append(_label(button, Rect2(77,0,240,66), spell.resource_name, 23))
+		_icon(button, Vector2(13,(Art.SPELL_HEIGHT-44)*0.5), CommandFace.spell_texture(spell), 44)
+		spell_names.append(_label(button, Rect2(77,0,240,Art.SPELL_HEIGHT), spell.resource_name, 23))
 		button.draw.connect(Art.spell_row.bind(button,spell.slot_cost))
 		_watch_hint(button)
 		spell_buttons.append(button)
@@ -212,7 +262,7 @@ func _draw_meters(c: Control) -> void:
 		for j in Build.SENSITIVITY_CAP:
 			c.draw_rect(Rect2(x_site+j*12.5,710,11,5), Color("#eeaaca") if j < build.sensitivity.get(site,0) else Rule)
 		x_site += 144
-	var budget := build.progress.budget
+	var budget := build.budget()
 	var pitch := 242.0 / budget
 	for i in budget:
 		c.draw_rect(Rect2(494 + pitch*i,78,pitch-2,6), Style.Gold if i < build.remaining() else Rule)
@@ -239,7 +289,7 @@ func _show_hint() -> void:
 	var target := hovered if hovered else focused
 	notice.visible = target == null
 	var left := build.sensitivity_remaining()
-	var total := build.progress.budget - build.remaining()
+	var total := build.sensitivity_budget()
 	sensitive_pool.text = "已分配 %d / %d" % [total - left, total]
 	if target and left > 0: sensitive_pool.text = "待分配 %d 点" % left
 	if target and left < 0: sensitive_pool.text = "需收回 %d 点" % -left
@@ -285,13 +335,22 @@ func _adjust(i: int, delta: int) -> void:
 	if not removed.is_empty():
 		notice.text = "已卸下「%s」。%s" % ["、".join(removed), notice.text]
 
+func _exchange(delta: int) -> void:
+	build.exchange(delta)
+	_sync()
+
 func _adjust_sensitive(site: StringName, delta: int) -> void:
 	build.adjust_sensitivity(site, delta)
 	_sync()
 
 func _sync() -> void:
+	skill_button.tooltip_text = "已用技能位　%d / %d" % [Build.Skills.cost(build.skills),build.capacity()]
 	var left := build.sensitivity_remaining()
-	notice.text = ""
+	exchange_count.text = "%d / %d" % [build.exchanged, Build.EXCHANGE_CAP]
+	exchange_plus.disabled = not build.can_exchange(1)
+	exchange_minus.disabled = not build.can_exchange(-1)
+	exchange_minus.tooltip_text = "先退回 1 点已分配的天赋" if exchange_minus.disabled and build.exchanged > 0 else "退回 1 点兑换的天赋，同时减少 1 点敏感度。"
+	notice.text = "优先使用普通天赋点，每用 2 点需分配 1 点敏感度。兑换的天赋点不计入累计。"
 	if left > 0: notice.text = "还需分配 %d 点敏感度" % left
 	if left < 0: notice.text = "请收回 %d 点敏感度" % -left
 	save_button.disabled = left != 0
@@ -301,7 +360,7 @@ func _sync() -> void:
 		sensitive_values[site].text = str(value)
 		sensitive_minus[site].disabled = value == 0
 		sensitive_plus[site].disabled = left <= 0 or value == Build.SENSITIVITY_CAP
-	pool.text = "%d / %d" % [build.remaining(), build.progress.budget]
+	pool.text = "%d / %d" % [build.remaining(), build.budget()]
 	for i in 3:
 		var value := build.points[i]
 		var next := value + 1 if value < 10 and build.remaining() > 0 else value
@@ -336,9 +395,14 @@ func _sync() -> void:
 		button.queue_redraw()
 		spell_names[i].add_theme_color_override("font_color", Style.Gold if on else (Style.Paper if button.toggle_mode else Style.Quiet))
 		button.accessibility_description = "%s　%d 个法术位　%d 魔力　%s" % [spell.resource_name, spell.slot_cost, spell.mana_cost, spell.required_parts_text()]
+		if spell == Build.TELEPORT:
+			button.accessibility_description += "　基础冷却 %d 秒" % spell.cooldown
 		if not button.toggle_mode:
 			button.accessibility_description += "　还差 %d 个法术位" % missing
-		button.accessibility_description += "\n" + Build.HINTS[i]
+		var hint: String = Build.HINTS[i]
+		if spell == Build.BLADE and build.skill(&"blade"):
+			hint = Build.Skills.description(&"blade",build.skill(&"blade")) + "用完才能再召唤。"
+		button.accessibility_description += "\n" + hint
 	var upgraded := Build.REMOTE in build.loadout
 	unlock_icon.texture = CommandFace.spell_texture(Build.REMOTE if upgraded else preload("res://player/unlock_spell.tres"))
 	unlock_name.text = "高级开锁术" if upgraded else "开锁术"
@@ -360,7 +424,7 @@ func _close() -> void:
 func _input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
-		if detail_stat >= 0:
+		if not skill_panel and detail_stat >= 0:
 			var index := detail_stat
 			_open_detail(index)
 			details_buttons[index].grab_focus()

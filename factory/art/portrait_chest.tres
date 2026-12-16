@@ -4,6 +4,8 @@
 
 [ext_resource type="Texture2D" path="res://factory/art/portrait_rings.png" id="2"]
 
+[ext_resource type="Texture2D" path="res://factory/art/portrait_tension_rings.png" id="3"]
+
 [sub_resource type="AtlasTexture" id="ChestFull"]
 atlas = ExtResource("1")
 region = Rect2(32, 32, 473, 164)
@@ -46,7 +48,26 @@ region = Rect2(24, 368, 400, 144)
 margin = Rect2(144, 696, 262, 2266)
 filter_clip = true
 
+[sub_resource type="AtlasTexture" id="Silver"]
+atlas = ExtResource("3")
+region = Rect2(24, 16, 400, 144)
+margin = Rect2(144, 696, 262, 2266)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="SilverBelt"]
+atlas = ExtResource("3")
+region = Rect2(24, 192, 400, 144)
+margin = Rect2(144, 696, 262, 2266)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="SilverFullBelt"]
+atlas = ExtResource("3")
+region = Rect2(24, 368, 400, 144)
+margin = Rect2(144, 696, 262, 2266)
+filter_clip = true
+
 [resource]
-animations = [{"name": &"rings", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("Rings")}, {"duration": 1.0, "texture": SubResource("RingsBelt")}, {"duration": 1.0, "texture": SubResource("RingsFullBelt")}]},
+animations = [{"name": &"tension_rings", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("Silver")}, {"duration": 1.0, "texture": SubResource("SilverBelt")}, {"duration": 1.0, "texture": SubResource("SilverFullBelt")}]},
+{"name": &"rings", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("Rings")}, {"duration": 1.0, "texture": SubResource("RingsBelt")}, {"duration": 1.0, "texture": SubResource("RingsFullBelt")}]},
 {"name": &"chest", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("Chest")}, {"duration": 1.0, "texture": SubResource("ChestFull")}]},
 {"name": &"chest_black", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("ChestBlack")}, {"duration": 1.0, "texture": SubResource("ChestFullBlack")}]}]

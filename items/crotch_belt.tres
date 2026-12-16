@@ -6,6 +6,6 @@
 script = ExtResource("1")
 covered = Array[StringName]([&"vagina_outer", &"anus"])
 stimulated = Array[StringName]([&"vagina"])
-stamina_interval = 6.0
+base_pleasure = 1.0
 escape_methods = 13
 struggle_requires_palm_and_fingers = true

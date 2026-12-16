@@ -46,7 +46,7 @@ func _show_storage() -> void:
 
 func _draw() -> void:
 	super()
-	var rail := Rect2(GAUGE_LEFT, GAUGE_TOP + GAUGE_HEIGHT + 4, size.x-GAUGE_LEFT, 2)
+	var rail := Rect2(GAUGE_LEFT, GAUGE_TOP + GAUGE_HEIGHT + 4, size.x-GAUGE_LEFT, 3)
 	draw_rect(rail, Color("#454b67"))
 	if reserve_ratio > 0.0:
 		draw_rect(Rect2(rail.position, Vector2(rail.size.x * reserve_ratio, rail.size.y)), Color("#7eafdf"))

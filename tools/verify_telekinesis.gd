@@ -61,6 +61,7 @@ func run() -> void:
 	await physics_frame
 	var stage = current_scene
 	var actor = stage.player
+	actor.body.primary_family = actor.body.Binding.Family.LEATHER
 	var hud = stage.get_node("Overlay/Location")
 	var bar = hud.get_node("InventoryBar")
 	var sheet = hud.get_node("BodyInspector")
@@ -88,6 +89,7 @@ func run() -> void:
 	check(actor.escape.target == ankle and sheet.field_read, "held knife starts timed cut")
 	actor.escape.advance(12.0)
 	check(ankle.max_durability < hp and knife.uses_spent == 1 and actor.mana == energy - 1, "held cut spends one use and mana")
+	actor._advance_cooldowns(actor.CONTROL_COOLDOWN)
 	await refresh()
 	var drop = stage.GroundPickup.new()
 	stage.get_node("GroundItems").add_child(drop)
@@ -103,9 +105,11 @@ func run() -> void:
 	check(sheet.selected == &"mid_thigh" and actor.escape.target == thigh, "world tool targets another point")
 	actor.escape.advance(12.0)
 	check(world_tool.uses_spent == previous + 1 and actor.mana == before - 2, "world tool spends distance cost")
+	actor._advance_cooldowns(actor.CONTROL_COOLDOWN)
 	await refresh()
 	await swipe(drop.get_global_transform_with_canvas().origin, bar.buttons[right].get_global_rect().get_center())
 	check(bag.item_at(right) == world_tool, "world pickup into explicit slot")
+	actor._advance_cooldowns(actor.CONTROL_COOLDOWN)
 	var control = actor.escape.telekinesis
 	var control_cost: float = actor.mana
 	await swipe(bar.buttons[left].get_global_rect().get_center(), Vector2(360,350))
@@ -137,6 +141,7 @@ func run() -> void:
 		actor.escape.advance(15.0)
 		await refresh()
 		check(oil.remaining_uses == 0 and not is_instance_valid(pile[1]) and is_instance_valid(pile[0]), "consumed world tool is removed")
+		actor._advance_cooldowns(actor.CONTROL_COOLDOWN)
 	var prop = stage.Fixture.new()
 	prop.prepare("toolbox", true)
 	prop.scale = Vector2.ONE * stage.FIXTURE_SCALE
@@ -163,7 +168,16 @@ func run() -> void:
 	var site = stage.crevices[0]
 	site.global_position = actor.global_position + Vector2(14, 0)
 	check(control.use(left, knife, site) and site.item == knife and not bag.item_at(left), "install tool in wall")
+	var fx = stage.spell_fx
+	var sent = fx.flashes.back()
+	check(sent.effect == fx.Cue.TRANSFER and sent.travel == Vector2(14,0) and site.is_processing(), "outgoing tool and blade glint")
+	check(not control.use(site, knife, left) and site.item == knife,"cannot retrieve while control cools")
+	actor._advance_cooldowns(actor.CONTROL_COOLDOWN)
 	check(control.use(site, knife, left) and site.item == null and bag.item_at(left) == knife, "retrieve tool")
+	check(fx.flashes.back().travel == -sent.travel and not site.is_processing(), "reversed tool path clears glint")
+	actor._advance_cooldowns(actor.CONTROL_COOLDOWN)
+	var count: int = fx.flashes.size()
+	check(not control.use(site, knife, left) and fx.flashes.size() == count, "empty crevice has no trail")
 	actor.magic_proficiency = 5
 	var oil = stage.Loot.tool(3)
 	bag.pockets[0] = oil
@@ -171,6 +185,7 @@ func run() -> void:
 	check(control.use(bag.Slot.size(), oil, &"ankle"), "start from pocket")
 	actor.escape.advance(15.0)
 	check(not bag.pockets[0] and actor.mana == mana_before - 1 - actor.POCKET_COST, "pocket cost and tool exhaustion")
+	actor._advance_cooldowns(actor.CONTROL_COOLDOWN)
 	await refresh()
 	actor.body.equip_binding(&"eyes")
 	check(bar.manipulate.disabled and not bar.manipulate.button_pressed, "blindfold turns control off")

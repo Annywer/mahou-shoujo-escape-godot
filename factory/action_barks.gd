@@ -321,6 +321,15 @@ const BALANCE := {
 	&"fell_muffled": ["唔！（疼！）", "嗯呜！（好痛！）", "呜嗯……！（好疼！）", "唔嗯……！（疼死了！）"],
 }
 
+# New field events use a spoken line or a muffled reaction with a silent thought.
+const MOMENTS := {
+	&"hadouken":"波动拳！", &"hadouken_power":"波动拳！",
+	&"monitor_pass":"监控室……", &"exit_pass":"大门的卡，找到了。",
+	&"gate_open":"开了，快走。", &"escaped":"呼……出来了。",
+	&"hooked":"勾住了。", &"spell_failed":"偏偏这时候……",
+	&"alarm_trap":"糟了！", &"rare_tape":"这盘得带出去。",
+}
+
 const EVENT_LINES := {
 	&"exhausted": ["呼……没力气了。", "哈……让我喘口气。", "呼……得歇一会儿……", "哈啊……动不了了……"],
 	&"exhausted_muffled": ["唔……（没力气了。）", "嗯……（让我喘口气。）", "唔嗯……（得歇一会儿……）", "呜……（动不了了……）"],

@@ -1,0 +1,113 @@
+extends "res://tools/verify_touch.gd"
+
+const PanelArt := preload("res://factory/portrait_panel.gd")
+const Motion := preload("res://factory/portrait_motion.gd")
+const Options := preload("res://factory/display_options.gd")
+
+func back() -> void:
+	current_scene.propagate_notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	await process_frame
+
+func check_menu() -> void:
+	Options.settings_path = "user://test_mobile_display.cfg"
+	Options.portrait_compat = false
+	change_scene_to_file("res://factory/title_screen.tscn")
+	await scene_changed
+	var title = current_scene
+	if not title.has_node("Menu/PortraitCompat"):
+		title.get_node("Menu/Resolution").hide()
+		title._add_compat_switch()
+	await process_frame
+	var button: CheckButton = title.get_node("Menu/PortraitCompat")
+	tap(button)
+	var cfg := ConfigFile.new()
+	check(Options.portrait_compat and cfg.load(Options.settings_path) == OK and cfg.get_value("portrait","compatibility",false), "compatibility switch persists")
+	check(not button.get_global_rect().intersects(title.get_node("Menu/MapMarker").get_global_rect()), "portrait option clear of map switch")
+	title._open_saves()
+	await back()
+	check(title.get_node("Menu").visible, "back from saves")
+	title._open_abilities()
+	await back()
+	check(title.get_node("Menu").visible, "back from abilities")
+
+func check_navigation(stage, hud) -> void:
+	var pause = hud.get_node("PauseMenu")
+	tap(stage.minimap)
+	await process_frame
+	check(paused and stage.overview.visible, "open map")
+	await back()
+	check(not stage.overview.visible and not paused, "back closes only map")
+	await back()
+	check(pause.visible and paused, "back pauses play")
+	await back()
+	check(not pause.visible and not paused and stage.get_node("InputDevice").using_touch, "resume without keyboard hints")
+	stage.aimed_spell = stage.player.Talents.BURST
+	await back()
+	check(not stage.aimed_spell and not paused, "cancel aim before pause")
+	hud.event_log.record("记录测试",&"info")
+	hud.event_log._review()
+	await back()
+	check(not hud.event_log.expanded and not paused, "close log before pause")
+
+func check_clip() -> void:
+	var clip := preload("res://factory/art/qte/unbound_idle.res")
+	var arrays := clip.surface_get_arrays(0)
+	var motion := Motion.new()
+	motion.set_clip(clip,preload("res://factory/art/qte/unbound_atlas.png"))
+	var updated := clip.surface_get_arrays(0)
+	check(motion.mesh == clip and updated[Mesh.ARRAY_VERTEX] == arrays[Mesh.ARRAY_VERTEX] and updated[Mesh.ARRAY_INDEX] == arrays[Mesh.ARRAY_INDEX], "clip keeps vertex addresses")
+	check(updated[Mesh.ARRAY_COLOR].size() == clip.surface_get_array_len(0) and updated[Mesh.ARRAY_COLOR][0] == Color.WHITE, "animated clip uses neutral vertex color")
+	motion.free()
+
+# A transparent viewport distinguishes the actual figure from the decorated panel.
+func sample(body, compat: bool) -> float:
+	Options.portrait_compat = compat
+	var vp := SubViewport.new()
+	vp.size = Vector2i(222,820)
+	vp.transparent_bg = true
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(vp)
+	var panel := PanelArt.new()
+	panel.framed = false
+	panel.size = Vector2(vp.size)
+	vp.add_child(panel)
+	panel.show_equipment(body)
+	var surface := panel.figure.surface
+	check((surface.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR) == compat, "texture profile")
+	var colors: PackedColorArray = surface.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	check(colors.size() == surface.mesh.surface_get_array_len(0) and colors.count(Color.WHITE) == colors.size(), "standing mesh uses neutral vertex color")
+	await process_frame
+	await RenderingServer.frame_post_draw
+	var img := vp.get_texture().get_image()
+	var pixels := [0,0,0]
+	var light := 0.0
+	for y in range(0,img.get_height(),3):
+		for x in range(0,img.get_width(),3):
+			var c := img.get_pixel(x,y)
+			if c.a < 0.75: continue
+			if c.v > 0.10: pixels[floori(y / 274.0)] += 1
+			light += c.v
+	check(pixels.min() > 500, "non-black pixels in all three portrait regions")
+	print("PORTRAIT ",compat," ",pixels," ",light)
+	vp.queue_free()
+	return light
+
+func run() -> void:
+	check(not is_quit_on_go_back(), "Android back does not quit the running scene")
+	await check_menu()
+	change_scene_to_file(preload("res://factory/save_slots.gd").DEBUG_MAP)
+	await scene_changed
+	await physics_frame
+	var stage = current_scene
+	var hud = stage.get_node("Overlay/Location")
+	await check_navigation(stage,hud)
+	check_clip()
+	if DisplayServer.get_name() != "headless":
+		var normal := await sample(stage.player.body,false)
+		var simple := await sample(stage.player.body,true)
+		check(normal > 0 and absf(simple - normal) < normal * 0.15, "compatible portrait retains brightness")
+	unload_current_scene()
+	await create_timer(0.4).timeout
+	print("MOBILE ",checks," checks ",errors," errors")
+	quit(int(errors > 0))

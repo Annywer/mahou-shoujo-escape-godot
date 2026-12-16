@@ -1,21 +1,34 @@
 extends TextureRect
 
 const CANVAS := Vector2(662, 2410)
+const Options := preload("res://factory/display_options.gd")
 static var meshes: Dictionary = {}
+static var variants: Dictionary[Shader, Shader] = {}
+
+# The main menu changes the profile before any portrait panels are created.
+static func shader_for(source: Shader) -> Shader:
+	if not Options.portrait_compat: return source
+	if not variants.has(source):
+		var variant := Shader.new()
+		variant.code = "#define PORTRAIT_COMPAT\n" + source.code
+		variants[source] = variant
+	return variants[source]
+
 var surface := MeshInstance2D.new()
 var current: Texture2D
+var canvas := CANVAS
 
 func _init() -> void:
 	# The TextureRect still owns layout and the source art exposed to the action feed.
 	self_modulate.a = 0.0
-	surface.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	surface.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR if Options.portrait_compat else CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	add_child(surface)
 	resized.connect(_fit)
 
 func _fit() -> void:
-	var factor := minf(size.x / CANVAS.x, size.y / CANVAS.y)
+	var factor := minf(size.x / canvas.x, size.y / canvas.y)
 	surface.scale = Vector2.ONE * factor
-	surface.position = (size - CANVAS * factor) * 0.5
+	surface.position = (size - canvas * factor) * 0.5
 
 static func _axis(start: float, stop: float, fine_start: int, fine_end: int) -> PackedFloat32Array:
 	var points := PackedFloat32Array([start])
@@ -33,16 +46,24 @@ static func _axis(start: float, stop: float, fine_start: int, fine_end: int) -> 
 	points.sort()
 	return points
 
+# Supply an explicit neutral tint on drivers with no white default attribute.
+static func add_white_tint(arrays: Array) -> void:
+	var colors := PackedColorArray()
+	colors.resize(arrays[Mesh.ARRAY_VERTEX].size())
+	colors.fill(Color.WHITE)
+	arrays[Mesh.ARRAY_COLOR] = colors
+
 static func _build(source: Texture2D) -> ArrayMesh:
-	var region := Rect2(Vector2.ZERO, CANVAS)
+	var region := Rect2(Vector2.ZERO, source.get_size())
 	var origin := Vector2.ZERO
-	var atlas_size := CANVAS
+	var atlas_size := region.size
 	if source is AtlasTexture:
 		region = source.region
 		origin = source.margin.position
 		atlas_size = source.atlas.get_size()
-	var xs := _axis(origin.x, origin.x + region.size.x, 216, 456)
-	var ys := _axis(origin.y, origin.y + region.size.y, 252, 348)
+	var rear := not source is AtlasTexture and region.size != CANVAS
+	var xs := _axis(origin.x, origin.x + region.size.x, 276 if rear else 216, 474 if rear else 456)
+	var ys := _axis(origin.y, origin.y + region.size.y, 393 if rear else 252, 588 if rear else 348)
 	var vertices := PackedVector2Array()
 	var uv := PackedVector2Array()
 	var indices := PackedInt32Array()
@@ -58,6 +79,7 @@ static func _build(source: Texture2D) -> ArrayMesh:
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
+	add_white_tint(arrays)
 	arrays[Mesh.ARRAY_TEX_UV] = uv
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var result := ArrayMesh.new()
@@ -73,6 +95,7 @@ func sync_art() -> void:
 		surface.mesh = null
 		surface.texture = null
 		return
+	canvas = CANVAS if current is AtlasTexture else current.get_size()
 	if not meshes.has(current):
 		meshes[current] = _build(current)
 	surface.mesh = meshes[current]

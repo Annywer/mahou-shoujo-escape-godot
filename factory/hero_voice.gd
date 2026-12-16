@@ -9,7 +9,7 @@ const TrialVoice := preload("res://factory/qte_voice.gd")
 const ROOT := "res://factory/audio/albion/"
 const RESTRAINED_ROOT := "res://factory/audio/albion_restrained/"
 const DELIVERY_ROOT := "res://factory/audio/albion_delivery/"
-enum Priority { RECOVERY, AMBIENT, EFFORT, FIELD, EQUIP, TRIAL, RESULT, CHANT, CAST, INTERRUPTION, IMPACT, MOUTH, CONDITION, FALL, CLIMAX }
+enum Priority { RECOVERY, AMBIENT, EFFORT, FIELD, WAVE, EQUIP, TRIAL, RESULT, MOMENT, CHANT, CAST, INTERRUPTION, IMPACT, MOUTH, CONDITION, FALL, CLIMAX, EXIT }
 # Both unlocking spells have the same effect but use different incantations.
 const SpellCues := {
 	Actor.PERCEPTION: &"sense", Actor.UNLOCK: &"cast_unlock", Actor.BOLT: &"bolt",
@@ -41,6 +41,9 @@ const PhysicalLines := {
 	Actor.PhysicalCue.STEADIED: "steadied", Actor.PhysicalCue.FELL: "fell",
 }
 
+const FAILURE_COOLDOWN_MS := 15000
+var next_failure_ms := 0
+var pickup_lines := {}
 var actor: Actor
 var was_muffled := false
 var paused_mouth: Actor.Body.Binding
@@ -98,6 +101,9 @@ func bind(player: Actor, menu: Control) -> void:
 	was_muffled = actor.body.is_worn(&"mouth")
 	player.body.binding_equipped.connect(_binding_equipped)
 	player.spell_cast.connect(_spell_cast)
+	player.noise_made.connect(func(cue, _at):
+		if cue == Actor.NoiseCue.ALARM:
+			get_tree().create_timer(0.24, false).timeout.connect(_alarm_reaction))
 	bolt_delay.one_shot = true
 	bolt_delay.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(bolt_delay)
@@ -136,8 +142,6 @@ func _mouth_changed() -> void:
 	_event_line(&"gag_on" if actor.body.is_worn(&"mouth") else &"gag_off", Priority.MOUTH)
 
 func _spell_cast(spell: Actor.Spell, result: int, _method: int) -> void:
-	if not SpellCues.has(spell):
-		return
 	if result == Actor.Spell.Result.STARTED:
 		chant_end.stop()
 		if spell == Actor.BOLT:
@@ -156,7 +160,12 @@ func _spell_cast(spell: Actor.Spell, result: int, _method: int) -> void:
 			chant_end.stop()
 			stop()
 		chant_stopped.emit()
+		if result == Actor.Spell.Result.FAILED and Time.get_ticks_msec() >= next_failure_ms:
+			if moment(&"spell_failed"):
+				next_failure_ms = Time.get_ticks_msec() + FAILURE_COOLDOWN_MS
 		return
+	# Spells without a recorded name still use the common chant and failure cues.
+	if not SpellCues.has(spell): return
 	var family: StringName = SpellCues[spell]
 	var muffled := actor.body.is_worn(&"mouth")
 	if muffled:
@@ -171,6 +180,45 @@ func _spell_cast(spell: Actor.Spell, result: int, _method: int) -> void:
 			chant_end.start(remaining_chant)
 			return
 	_event_line(family, Priority.CAST)
+
+func _alarm_reaction() -> void:
+	if active_priority != Priority.EXIT:
+		moment(&"alarm_trap")
+
+func moment(cue: StringName) -> bool:
+	var priority := Priority.MOMENT
+	match cue:
+		&"escaped":
+			priority = Priority.EXIT
+			chant_end.stop()
+			bolt_delay.stop()
+			pending_physical = -1
+		&"hadouken", &"hadouken_power": priority = Priority.WAVE
+		&"alarm_trap": priority = Priority.INTERRUPTION
+	if muted_by_menu or (actor.pleasure.lock_left > 0.0 and priority != Priority.EXIT):
+		return false
+	var muffled := actor.body.is_worn(&"mouth")
+	var group := String(cue)
+	var keys: PackedStringArray
+	if muffled:
+		group = "gag_tense" if cue == &"alarm_trap" or actor.voice_tier() >= 2 else "gag_murmur"
+		keys = reactions[group]
+	else:
+		var delivery := 2 if actor.voice_tier() >= 2 else 1
+		keys = PackedStringArray(["field/%s/%d-01" % [cue, delivery]])
+	if not _speak(group, keys, priority, 0):
+		return false
+	event_spoken.emit(cue, int(muffled), stream.get_length())
+	return true
+
+func first_pickup(cue: StringName) -> bool:
+	if pickup_lines.has(cue): return false
+	if not moment(cue):
+		if not playing or active_priority not in [Priority.MOMENT, Priority.CAST] or pending_line.is_valid():
+			return false
+		_queue_line(moment.bind(cue), false)
+	pickup_lines[cue] = true
+	return true
 
 func _begin_chant() -> void:
 	_event_line(&"chant_muffled" if actor.body.is_worn(&"mouth") else &"chant", Priority.CHANT)
@@ -288,7 +336,7 @@ func _equipment_changed() -> void:
 	_update_delivery(actor.voice_tier() > last_voice_tier)
 
 func _pleasure_changed(amount: float) -> void:
-	_update_delivery(amount > 0.0 and actor.pleasure.value < actor.pleasure.MAXIMUM)
+	_update_delivery(amount > 0.0 and actor.pleasure.value < actor.pleasure.maximum)
 
 func _update_delivery(rising: bool) -> void:
 	var stage := actor.voice_tier()

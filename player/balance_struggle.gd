@@ -5,9 +5,11 @@ signal zone_scored
 signal hold_lost
 enum Phase { READY, ACTIVE, FINISHED }
 const DRAIN := 4.0
+const TIGHT_PAIRS := 3
 const RAIL_LENGTH := 13.0
 const REST_LENGTH := [8.60, 7.76, 6.92, 6.08, 5.24]
 const EXTENSION_PER_STRENGTH := 0.12
+const DAMAGE_PER_STRENGTH := 0.05
 const SIDE_SHIFT := 3.15
 const ZONE_STOP_LEVEL := 5
 const ZONE_SPEED_PER_LEVEL := 0.12
@@ -25,6 +27,12 @@ var zone_speed: float:
 	get: return ZONE_SPEED_PER_LEVEL * maxi(0, ZONE_STOP_LEVEL - level - other_region_levels)
 var result_damage := 0.0
 var total_pairs: int
+var _is_rope: bool
+var tight_round: bool:
+	# Saves restore the original layout even when a completed round changed the item's fit.
+	get: return total_pairs == TIGHT_PAIRS
+var full_round_only: bool:
+	get: return _is_rope and tight_round
 var ordinary_zones: int:
 	get: return 2 * (total_pairs - 1)
 var completed := 0
@@ -54,8 +62,8 @@ var _rng := RandomNumberGenerator.new()
 func _init(binding: Binding, effective_strength: int, layout_seed: int = randi(), effective_dexterity := 0) -> void:
 	_rng.seed = layout_seed
 	level = binding.level
-	var tight := binding.state() == Binding.State.TIGHT
-	total_pairs = 3 if tight else 2
+	_is_rope = binding.family == Binding.Family.ROPE
+	total_pairs = TIGHT_PAIRS if binding.state() == Binding.State.TIGHT else 2
 	var tier := binding.level - 1
 	rest_half = 0.5 * REST_LENGTH[tier]
 	ends = Vector2(rest_half, rest_half)
@@ -82,7 +90,7 @@ func set_attributes(value: int, dex: int) -> void:
 	strength = value
 	extension = EXTENSION_PER_STRENGTH * strength
 	_single_width = (2.05 + 0.10 * strength - 0.20 * (level-1)) / (0.35 + 0.65 * _tension)
-	_single_width *= 0.85 if total_pairs == 3 else 1.0
+	_single_width *= 0.85 if tight_round else 1.0
 	_single_hold = (1.35 + 0.11 * (level-1) - 0.025 * strength) * (0.65 + 0.35 * _tension)
 	var final := is_final_pair()
 	_base_hold = _single_hold * (1.25 if final else 1.0)
@@ -201,8 +209,15 @@ func scored_steps() -> int:
 func quality() -> float:
 	return quality_after(scored_steps())
 
-func zone_damage(neighbor_divisor: int = 1) -> int:
+static func strength_factor(force: int) -> float:
+	return 1.0 + DAMAGE_PER_STRENGTH * force
+
+func zone_damage(neighbor_divisor: int = 1) -> float:
 	@warning_ignore("integer_division")
 	var bonus := strength / (4 * level * maxi(1, neighbor_divisor))
-	var per_zone := 1 + bonus if total_pairs == 3 else 3 + 2 * bonus
-	return per_zone * ordinary_zones if completed == total_pairs else per_zone
+	var per_zone := 1 + bonus if tight_round else 3 + 2 * bonus
+	var damage := per_zone * strength_factor(strength)
+	if full_round_only:
+		# The final pair pays both halves. Exhaustion also finishes the round without completing it.
+		return damage * ordinary_zones * 2 if completed == total_pairs else 0.0
+	return damage * (ordinary_zones if completed == total_pairs else 1)

@@ -365,6 +365,65 @@ def bake(paths, legs=None, face=None, chest=None, expressions=None):
         bake_expressions(images[0], expressions, matte)
 
 
+def separate_waist_shadows(entries):
+    # A flat patch includes the fabric around the straps. Unmix that fabric
+    # over the matching clean portrait so details below can show through.
+    base = Image.open(ART / "hero_base.png").convert("RGBA")
+    full = base.copy()
+    full.alpha_composite(*entries["ArmsFull"])
+    for key, background in [("ArmsFull", base), ("Belt", base), ("BeltFull", full)]:
+        red, origin = entries[key]
+        black, _ = entries[key + "Black"]
+        dx, dy = origin
+        left, top = max(dx, 240), max(dy, 992)
+        right, bottom = min(dx + red.width, 440), min(dy + red.height, 1114)
+        backing = background.crop((left, top, right, bottom))
+        bounds = (left-dx, top-dy, right-dx, bottom-dy)
+        pieces = [red.crop(bounds), black.crop(bounds)]
+        # The two finishes isolate leather. Close the small holes at rivets.
+        dye = ImageChops.subtract(*(piece.getchannel("R") for piece in pieces))
+        solid = dye.point(lambda v: 255 if v >= 35 else 0)
+        solid = solid.filter(ImageFilter.MaxFilter(11)).filter(ImageFilter.MinFilter(11))
+        if key == "Belt":
+            # The undyed silver rim encloses an opening through to the fabric.
+            ring = Image.new("L", solid.size)
+            draw = ImageDraw.Draw(ring)
+            draw.ellipse((313-left, 1034-top, 356-left, 1076-top), fill=255)
+            draw.ellipse((319-left, 1040-top, 349-left, 1070-top), fill=0)
+            solid = ImageChops.lighter(solid, ring)
+        coverage = ImageChops.lighter(solid, solid.filter(ImageFilter.GaussianBlur(0.85))).load()
+        clean = backing.load()
+        pixels = [piece.load() for piece in pieces]
+        for y in range(backing.height):
+            for x in range(backing.width):
+                alpha = coverage[x, y]
+                if alpha == 255 or not pixels[0][x, y][3]:
+                    continue
+                # Solve C = a*F + (1-a)*B for both finishes with the same
+                # alpha. Keep enough opacity to represent every RGB channel.
+                bg = clean[x, y][:3]
+                for layer in pixels:
+                    for b, c in zip(bg, layer[x, y]):
+                        room = 255-b if c > b else b
+                        if c != b:
+                            # Leave headroom for the navy finish and mipmap filtering.
+                            alpha = max(alpha, min(255, (305*abs(c-b) + room-1)//room))
+                # Taper into the original opaque fabric before unmixing to
+                # avoid a seam under bilinear sampling when the portrait turns.
+                edge = min(x, y, backing.width-1-x, backing.height-1-y)
+                if edge < 6:
+                    alpha = max(alpha, round(255 * (1 - edge/6)**2))
+                for layer in pixels:
+                    rgb = layer[x, y][:3]
+                    if alpha:
+                        rgb = tuple(b + round(255*(c-b)/alpha) for b, c in zip(bg, rgb))
+                    layer[x, y] = rgb + (alpha,)
+        for name, piece in zip((key, key + "Black"), pieces):
+            art = entries[name][0].copy()
+            art.paste(piece, bounds[:2])
+            entries[name] = art, origin
+
+
 def write_sheet(stem, entries, animations, w, h):
     entries = dict(entries)
     animations = list(animations)
@@ -375,6 +434,8 @@ def write_sheet(stem, entries, animations, w, h):
             art, origin = entries[key]
             entries[key + "Black"] = (black_leather(art, origin, key), origin)
         animations.append((name + "_black", [key + "Black" for key in keys]))
+    if stem == "portrait_layers":
+        separate_waist_shadows(entries)
     sheet = Image.new("RGBA",(ATLAS_WIDTH, sum(art.height+2*PADDING for art, _ in entries.values())))
     resources = ['[gd_resource type="SpriteFrames" format=3]', '',
                  f'[ext_resource type="Texture2D" path="res://factory/art/{stem}.png" id="1"]']

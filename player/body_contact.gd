@@ -2,6 +2,7 @@ extends RefCounted
 
 const Height := preload("res://items/item.gd").Height
 const Footprint := preload("res://player/footprint.gd")
+const Upper := preload("res://player/upper_rope_set.gd")
 enum Area { ALL = 1, FRONT, REAR, FRONT_90, REAR_90, REAR_120, ARROW, REAR_270 }
 const GROUND := 16
 const LOW := Height.LOW
@@ -12,6 +13,9 @@ const HIGH := Height.HIGH
 const CROUCHING := 3
 # Columns are standing, sitting, supine. Each cell pairs heights with its directional and ground areas.
 const PROFILES := {
+	&"neck_front": [[HIGH, Area.FRONT_90], [LOW, Area.FRONT_90], [0, Area.FRONT_90]],
+	&"neck_back": [[HIGH, Area.REAR_90], [LOW, Area.REAR_90], [0, Area.REAR_90]],
+	&"sleeve_zip": [[HIGH, Area.REAR_90], [LOW, Area.REAR_90], [0, Area.REAR_90]],
 	&"head": [[MID | HIGH, Area.ALL], [MID, Area.ALL], [LOW, Area.ARROW | GROUND]],
 	&"shoulder_left": [[MID | HIGH, Area.ALL], [MID, Area.REAR_270], [LOW, Area.REAR_270 | GROUND]],
 	&"shoulder_right": [[MID | HIGH, Area.ALL], [MID, Area.REAR_270], [LOW, Area.REAR_270 | GROUND]],
@@ -28,10 +32,29 @@ const PROFILES := {
 	&"mouth": [[MID | HIGH, Area.FRONT], [MID, Area.FRONT], [LOW, GROUND]],
 }
 
-static func heights(profile: StringName, pose: int, arm_grade: int) -> int:
+const NO_SOURCES := []
+const ARMS := [&"upper_arm", &"forearm"]
+const SHOULDERS := [&"shoulder_left", &"shoulder_right"]
+
+static func hand_sources(pose: int, rear: int) -> Array:
+	if pose != CROUCHING:
+		if rear == Upper.Back.JAPANESE: return ARMS
+		if rear == Upper.Back.PRAYER: return SHOULDERS
+	return NO_SOURCES
+
+static func heights(profile: StringName, pose: int, arm_grade: int, rear := -1) -> int:
+	if profile == &"hand":
+		var sources := hand_sources(pose, rear)
+		if not sources.is_empty():
+			return heights(sources[0], pose, arm_grade, rear) | heights(sources[1], pose, arm_grade, rear)
+	if rear == Upper.Back.JAPANESE and profile in [&"forearm", &"hand"]:
+		return MID if pose in [0, CROUCHING] else LOW
 	if pose == CROUCHING:
-		var standing := heights(profile, 0, arm_grade)
+		var standing := heights(profile, 0, arm_grade, rear)
 		return (standing >> 1) | (standing & LOW)
+	if rear == Upper.Back.PRAYER and profile in [&"forearm", &"hand"]:
+		# Above the elbow and the upper arm share a height profile.
+		return PROFILES[&"upper_arm"][pose][0]
 	if profile == &"hand":
 		if pose == 0 and arm_grade > 0:
 			return MID
@@ -39,7 +62,13 @@ static func heights(profile: StringName, pose: int, arm_grade: int) -> int:
 			return LOW
 	return PROFILES[profile][pose][0]
 
-static func in_area(profile: StringName, pose: int, offset: Vector2, on_ground: bool) -> bool:
+static func blocks_ground(profile: StringName, pose: int, rear: int) -> bool:
+	# A low fixture is still reachable, even though the support surface isn't.
+	return rear == Upper.Back.JAPANESE and pose == 1 and profile in [&"forearm", &"hand"]
+
+static func in_area(profile: StringName, pose: int, offset: Vector2, on_ground: bool, rear := -1) -> bool:
+	if on_ground and blocks_ground(profile, pose, rear):
+		return false
 	var area: int = PROFILES[profile][0 if pose == CROUCHING else pose][1]
 	if pose != 2 and ((profile == &"shoulder_left" and offset.x > 0.00001) or (profile == &"shoulder_right" and offset.x < -0.00001)):
 		return false

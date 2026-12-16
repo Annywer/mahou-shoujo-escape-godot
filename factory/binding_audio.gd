@@ -14,7 +14,7 @@ func _ready() -> void:
 func on_tension(item: Binding, continuing := false) -> void:
 	if continuing and playing:
 		return
-	if item.family not in [Binding.Family.LEATHER, Binding.Family.COLLAR] and item.kind not in [Binding.Kind.BALL_GAG, Binding.Kind.HARNESS_GAG]:
+	if item.family not in [Binding.Family.LEATHER, Binding.Family.ROPE, Binding.Family.COLLAR] and item.kind != Binding.Kind.HIGH_HEELS and item.kind not in Binding.MOUTH_KINDS:
 		return
 	# A single application can fit several pieces at once.
 	var frame := Engine.get_process_frames()

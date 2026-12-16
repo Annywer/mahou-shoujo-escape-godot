@@ -27,6 +27,7 @@ var last_grade := Grade.GRAZE
 var displayed_durability := 0.0
 var exhausted := false
 var _zone_stage: Binding.State
+var _assisted := false
 var green := Vector2.ZERO
 var safe := Vector2.ZERO
 var dwell := 0.0
@@ -47,6 +48,10 @@ func set_dexterity(dex: int) -> void:
 	var sensitivity := 1.0 / (1.0 + 0.15 * dexterity)
 	drive_speed = DRIVE_SPEED * sensitivity
 	return_speed = RETURN_SPEED * sensitivity
+	_assisted = binding.hook_assisted
+	if _assisted:
+		drive_speed *= 0.65
+		return_speed *= 0.65
 	_choose_zone(green != Vector2.ZERO)
 
 func _choose_zone(keep_target := false) -> void:
@@ -54,6 +59,8 @@ func _choose_zone(keep_target := false) -> void:
 	var tight := _zone_stage == Binding.State.TIGHT
 	var base := 0.12 if tight else 0.155
 	var half_width := clampf(base - 0.012 * (binding.difficulty - 2), 0.065, 0.16) + 0.0025 * dexterity
+	if _assisted:
+		half_width = minf(0.275, half_width * 1.6)
 	var margin := (0.014 if tight else 0.038) + 0.004 * dexterity
 	var farthest := 0.98-half_width-margin
 	var clearance := 3.0*half_width+margin+0.015
@@ -65,18 +72,22 @@ func _choose_zone(keep_target := false) -> void:
 	green = Vector2(center-half_width, center+half_width)
 	safe = green + Vector2(-margin, margin)
 	_base_hold = clampf(0.62 + 0.035*(binding.difficulty-2) - 0.02*(dexterity-6), 0.42, 0.9)
+	if _assisted:
+		_base_hold *= 0.5
 
 func refresh_stage() -> void:
+	if _assisted != binding.hook_assisted:
+		set_dexterity(dexterity)
 	if binding.state(Binding.Method.SLIP) != _zone_stage:
 		_choose_zone(true)
 
 func finished() -> bool:
 	return exhausted or not binding.allows(Binding.Method.SLIP, dexterity) or binding.state(Binding.Method.SLIP) >= Binding.State.LOOSE
 
-static func damage_for(grade: Grade, base_damage: float) -> float:
-	var damage := base_damage * STROKE_SCALE
+static func damage_for(grade: Grade, target: Binding, dex: int, divisor := 1) -> float:
+	var damage := target.slip_stroke_effort(dex) * STROKE_SCALE / divisor
 	match grade:
-		Grade.CLEAN: return damage
+		Grade.CLEAN: return damage * target.slip_damage_factor()
 		Grade.TIGHTEN: return -0.5 * damage
 	return 0.0
 

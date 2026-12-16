@@ -6,6 +6,17 @@ const Guide = preload("res://factory/guide_catalog.gd")
 var checks := 0
 var errors := 0
 
+# Rewind one draw so the real contact path consumes the requested outcome.
+func next_plate(traps, kind: int) -> Variant:
+	for i in 256:
+		var state: int = traps.rng.state
+		if traps._roll_kind() == kind:
+			traps.rng.state = state
+			for key in traps.plates:
+				if not traps.spent.has(key): return key
+			break
+	return null
+
 func check(ok: bool, label: String) -> void:
 	checks += 1
 	if not ok:
@@ -144,7 +155,8 @@ func check_grip(s,hud) -> void:
 	var box = s.Fixture.new()
 	box.prepare("toolbox",true)
 	box.scale = Vector2.ONE * s.FIXTURE_SCALE
-	box.position = s.MapFloor.world(281.5,389)
+	# The corridor junction can spawn a patrol on the drawer's travel path.
+	box.position = s.get_node("Floor").local_world("旧工具间",122,359)
 	s.add_child(box)
 	box.install_door()
 	s.openables.append(box.door)
@@ -169,6 +181,138 @@ func check_grip(s,hud) -> void:
 	root.push_input(click,true)
 	check(not box.door.is_gripped(),"desktop click still releases")
 
+func check_map(s) -> void:
+	var mini_center: Vector2 = s.minimap.get_global_rect().get_center()
+	finger(0, mini_center, true)
+	s.minimap.follow(s.player.position + Vector2.RIGHT, 0)
+	finger(0, mini_center, false)
+	await process_frame
+	var map = s.overview
+	check(paused and map.visible, "minimap opens overview across movement update")
+	var initial: Transform2D = map._geometry.transform
+	tap(map._zoom_buttons[2])
+	tap(map._zoom_buttons[2])
+	await process_frame
+	var enlarged: Transform2D = map._geometry.transform
+	check(map.visible and enlarged.x.x > initial.x.x, "zoom button enlarges map")
+	var start: Vector2 = map.size * 0.5
+	var finish := start - Vector2(180,115)
+	finger(0, start, true)
+	drag(0, finish)
+	finger(0, finish, false)
+	await process_frame
+	check(paused and map.visible and not map._geometry.position.is_equal_approx(enlarged.origin), "drag pans and keeps map open")
+	tap(map._zoom_buttons[1])
+	check(map._geometry.transform.is_equal_approx(initial), "reset restores full plan")
+	var wheel := InputEventMouseButton.new()
+	wheel.position = root.get_final_transform() * start
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	Input.parse_input_event(wheel)
+	Input.flush_buffered_events()
+	check(map._geometry.scale.x > initial.x.x and paused, "wheel zooms without closing")
+	tap(map)
+	check(not paused and not map.visible, "tap closes map")
+	s.open_map()
+	check(map._geometry.transform.is_equal_approx(initial), "reopen restores fit")
+	tap(map)
+	await process_frame
+
+func check_area_aim() -> void:
+	change_scene_to_file(preload("res://factory/save_slots.gd").DEBUG_MAP)
+	await scene_changed
+	var s = current_scene
+	var p = s.player
+	var button: Button = s.throw_button
+	var slot = p.Inventory.Slot.LEFT_HAND
+	var height = p.held_height(slot)
+	p.inventory.select(slot)
+	var capsule = preload("res://items/shock_capsule.tres").duplicate()
+	check(p.inventory.receive(capsule,slot,height,height),"hold capsule")
+	await physics_frame
+	s.camera.reset_smoothing()
+	s.camera.force_update_scroll()
+	await process_frame
+	var origin: Vector2 = p.get_global_transform_with_canvas().origin
+	var at: Vector2 = p.get_canvas_transform() * (p.global_position + Vector2.RIGHT * 26)
+	finger(0,origin,true)
+	drag(0,origin + Vector2.RIGHT * 80)
+	check(p.movement_stick() == Vector2.RIGHT,"held capsule still allows stick movement")
+	finger(0,origin,false,true)
+	await process_frame
+	await process_frame
+	check(button.is_visible_in_tree() and not s.area_aim.visible,"throw button waits for press")
+	tap(button)
+	check(button.button_pressed,"arm throw")
+	finger(0,origin,true)
+	drag(0,at)
+	await physics_frame
+	await process_frame
+	check(s.area_aim.visible and s.area_aim.valid and p.movement_stick().is_zero_approx(),"preview without movement")
+	# Compare the displayed center to the touch, avoiding cancellation at large world coordinates.
+	var preview: Vector2 = s.area_aim.get_global_transform_with_canvas() * s.area_aim.target
+	check(s.area_aim.radius == capsule.RADIUS and preview.distance_to(at) < 0.01,"preview follows finger")
+	finger(0,at,false,true)
+	check(not button.button_pressed and s._held_capsule()==capsule and not s.area_aim.visible,"system cancel preserves capsule")
+	tap(button)
+	finger(0,at,true)
+	var outside := button.get_global_rect().get_center()
+	drag(0,outside)
+	finger(0,outside,false)
+	check(not button.button_pressed and s._held_capsule()==capsule,"release over inventory cancels")
+	tap(button)
+	finger(0,at,true)
+	paused = true
+	paused = false
+	finger(0,at,false)
+	check(not button.button_pressed and s._held_capsule()==capsule,"pause clears pending throw")
+	var magic = s.get_node("Overlay/Location/MagicHUD")
+	var burst = p.Talents.BURST
+	var spell: Button = magic.buttons[burst]
+	var moves = s.get_node("Overlay/Location/TechniqueBar")
+	var row: Rect2 = magic.actions.get_global_rect()
+	check(moves.kick.get_global_rect().end.x <= row.position.x, "full spell row clears kick")
+	for slot_button in magic.buttons.values():
+		check(row.grow(1).encloses(slot_button.get_global_rect()) and slot_button.global_position.y == row.position.y, "single row for " + slot_button.accessibility_name)
+	tap(button)
+	tap(spell)
+	check(not button.button_pressed and s.aimed_spell==burst and spell.aiming,"spell takes over throw")
+	await process_frame
+	await process_frame
+	var summary: Label = magic.context
+	check(summary.is_visible_in_tree() and summary.text.contains(burst.resource_name) and summary.text.contains(burst.required_parts_text()), "targeting shows spell and method")
+	var font := summary.get_theme_font("font")
+	check(font.get_string_size(summary.text,HORIZONTAL_ALIGNMENT_LEFT,-1,summary.get_theme_font_size("font_size")).x <= summary.size.x, "spell summary fits header")
+	tap(spell)
+	check(not s.aimed_spell and not spell.aiming,"second tap cancels targeting")
+	await process_frame
+	await process_frame
+	check(not summary.visible, "cancel clears touch summary")
+	tap(spell)
+	tap(button)
+	check(button.button_pressed and not s.aimed_spell,"throw takes over spell")
+	finger(0,at,true)
+	finger(0,at,false)
+	check(not button.visible and not s._held_capsule(),"release throws once")
+	tap(spell)
+	finger(0,origin,true)
+	drag(0,at)
+	await physics_frame
+	await process_frame
+	check(s.area_aim.visible and s.area_aim.valid and s.area_aim.radius==s.BURST_RADIUS and p.casting==null,"preview precedes chant")
+	finger(0,at,false)
+	check(p.casting==burst and not s.aimed_spell and not spell.aiming and not s.area_aim.visible,"release starts one chant")
+	var point: Vector2 = p.global_position + Vector2.RIGHT * 26
+	check(p.casting_location().is_equal_approx(point),"chant targets release point")
+	await physics_frame
+	await physics_frame
+	check(s.area_aim.visible and s.area_aim.chant >= 0.0 and s.area_aim.to_global(s.area_aim.target).is_equal_approx(point),"impact marker persists through chant")
+	p.cancel_cast()
+	await physics_frame
+	await physics_frame
+	check(not s.area_aim.visible and not p.casting_location().is_finite(),"interrupt clears marker")
+	await check_map(s)
+
 func run() -> void:
 	if OS.get_cmdline_user_args().size() == 2:
 		var dims := OS.get_cmdline_user_args()
@@ -176,10 +320,28 @@ func run() -> void:
 		root.content_scale_size = Vector2i(int(dims[0]),int(dims[1]))
 		await process_frame
 		check(root.get_visible_rect().size.is_equal_approx(Vector2(root.content_scale_size)),"viewport")
+	const TouchBuild := preload("res://player/talent_build.gd")
+	TouchBuild.storage_path = "user://touch_build_%d.cfg" % OS.get_process_id()
 	change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene"))
 	await scene_changed
 	await process_frame
 	tap(current_scene.get_node("Menu/Actions/Start"))
+	await process_frame
+	const Allocation := preload("res://factory/talent_menu.gd")
+	var talents := current_scene.get_child(-1) as Allocation
+	check(talents != null and talents.launch_after_save and not talents.save_button.disabled, "touch start opens allocation")
+	if errors:
+		quit(1)
+		return
+	check(talents.skill_panel != null and not talents.allocation.visible, "touch start shows skills first")
+	tap(talents.skill_panel.next_button)
+	await process_frame
+	check(talents.save_button.is_visible_in_tree(), "touch advances to allocation")
+	tap(talents.save_button)
+	check(talents.is_queued_for_deletion(), "touch confirms the allocation")
+	if errors:
+		quit(1)
+		return
 	await scene_changed
 	await process_frame
 	var s = current_scene
@@ -209,6 +371,11 @@ func run() -> void:
 		check(p.movement_stick()==Vector2.ZERO and not p._touch_sprint,"canceled sprint")
 	check(s.get_node("InputDevice").using_touch,"touch device")
 	check_copy(s,hud)
+	var panel = hud.console
+	var list_rect: Rect2 = panel.region_scroll.get_global_rect()
+	var selected: Rect2 = sheet.points[sheet.selected].get_global_rect()
+	check(list_rect.grow(1).encloses(selected), "current part visible without scrolling")
+	check(panel.gear_surface.global_position.y >= sheet.effects.get_global_rect().end.y and sheet.effects.size.y >= 47, "status icons have a row above details")
 	var mouse := InputEventMouseButton.new()
 	mouse.position = at
 	mouse.button_index = MOUSE_BUTTON_LEFT
@@ -381,8 +548,11 @@ func run() -> void:
 	lock.end(lock.Result.CANCEL)
 	await process_frame
 	await check_grip(s,hud)
+	await check_area_aim()
+	hud = current_scene.get_node("Overlay/Location")
 	hud.get_node("PauseMenu")._return_to_title()
 	await scene_changed
 	await create_timer(0.4).timeout
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TouchBuild.storage_path))
 	print("RESULT ", checks, " checks ", errors, " errors")
 	quit(int(errors>0))

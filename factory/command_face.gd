@@ -2,13 +2,14 @@ extends Control
 
 const Symbols := preload("res://factory/art/commands/field_symbols.svg")
 const Glyphs := [&"punch",&"kick",&"perception",&"bolt",&"unlock",&"stand",&"sit",&"lie",&"gait",&"reverse",&"muscle",&"decoy",&"invisible",&"calm",&"burst",&"blade",&"remote_unlock",
-	&"mouth",&"hands",&"eyes",&"mouth_blocked",&"hands_blocked",&"eyes_blocked",&"telekinesis",&"crouch"]
+	&"mouth",&"hands",&"eyes",&"mouth_blocked",&"hands_blocked",&"eyes_blocked",&"telekinesis",&"crouch",&"teleport"]
 const Spell := preload("res://player/spell.gd")
 const RemoteUnlock := preload("res://player/remote_spell.tres")
 const SpellSymbols := {
 	Spell.Effect.PERCEPTION: &"perception", Spell.Effect.BOLT: &"bolt", Spell.Effect.UNLOCK: &"unlock",
 	Spell.Effect.MUSCLE: &"muscle", Spell.Effect.DECOY: &"decoy", Spell.Effect.INVISIBLE: &"invisible",
 	Spell.Effect.CALM: &"calm", Spell.Effect.BURST: &"burst", Spell.Effect.BLADE: &"blade",
+	Spell.Effect.TELEPORT: &"teleport",
 }
 static var icons: Dictionary[StringName, AtlasTexture] = {}
 const Style := preload("res://factory/interface_finish.gd")
@@ -68,12 +69,12 @@ func _tab(highlight: bool, selected: bool) -> void:
 func _badge(pos: Vector2, text: String, selected: bool, disabled: bool) -> float:
 	if text.is_empty():
 		return 0.0
-	var width := maxf(16, ceilf(BodyFont.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,11).x)+7)
-	draw_rect(Rect2(pos+Vector2(0,1),Vector2(width,14)), Color("#131726"))
-	draw_rect(Rect2(pos,Vector2(width,13)), Color("#584531") if selected else Color("#34445b"))
+	var width := maxf(16, ceilf(BodyFont.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x)+5)
+	draw_rect(Rect2(pos+Vector2(0,1),Vector2(width,17)), Color("#131726"))
+	draw_rect(Rect2(pos,Vector2(width,16)), Color("#584531") if selected else Color("#34445b"))
 	draw_line(pos+Vector2(2,0),pos+Vector2(width-2,0),Style.Gold if selected else Color("#74809f"),1)
 	var color := Color("#edebff") if selected else (Color("#b7bfd5") if disabled else Color("#dce3f7"))
-	draw_string(BodyFont,pos+Vector2(0,10.5),text,HORIZONTAL_ALIGNMENT_CENTER,width,11,color)
+	draw_string(BodyFont,pos+Vector2(0,13),text,HORIZONTAL_ALIGNMENT_CENTER,width,13,color)
 	return width+7
 
 func _draw() -> void:
@@ -89,18 +90,18 @@ func _draw() -> void:
 	var key := parts[0] if parts.size()>1 else ""
 	var center := Vector2(17, roundf(size.y*0.5))
 	var tint := Style.Midnight if selected else (Color("#96a0ba") if disabled else (Paper if posture else accent))
-	var text_color := Style.Midnight if selected else (Color("#aab4cd") if disabled else Paper)
+	var text_color := Style.Midnight if selected else (Color("#c2cce2") if disabled else Paper)
 	if posture:
 		_tab(hovered or pressed,selected)
 		var compact := size.x < 88 and not key.is_empty()
-		var points := 14 if compact else 16
+		var points := (15 if size.x >= 76 else 14) if compact else 17
 		var width := BodyFont.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,points).x
-		var badge_w := 0.0 if key.is_empty() else maxf(16,BodyFont.get_string_size(key,HORIZONTAL_ALIGNMENT_LEFT,-1,11).x+7)+3
-		var icon_w := 20 if compact else 28
+		var badge_w := 0.0 if key.is_empty() else maxf(16,BodyFont.get_string_size(key,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x+5)+3
+		var icon_w := 18 if compact else 26
 		var left := roundf((size.x-icon_w-width-badge_w)*0.5)
 		center.x = left + icon_w*0.5
 		draw_string(BodyFont,Vector2(left+icon_w, center.y+5),title,HORIZONTAL_ALIGNMENT_LEFT,-1,points,text_color)
-		_badge(Vector2(left+icon_w+width+3,center.y-6),key,selected,disabled)
+		_badge(Vector2(left+icon_w+width+3,center.y-8),key,selected,disabled)
 	else:
 		var fill := Color("#493f42") if hovered or pressed else Color("#292938")
 		draw_rect(Rect2(Vector2.ZERO,size),fill)
@@ -108,8 +109,8 @@ func _draw() -> void:
 		var narrow := size.x<74
 		center = Vector2(roundf(size.x/2),roundf(size.y*.45))
 		_badge(Vector2(4,4),key,false,disabled)
-		draw_string(BodyFont,Vector2(0,size.y-8),title,HORIZONTAL_ALIGNMENT_CENTER,size.x,14 if narrow else 15,text_color)
-	var extent := Vector2.ONE * ((10 if size.x < 88 and not key.is_empty() else 12) if posture else 17)
+		draw_string(BodyFont,Vector2(0,size.y-8),title,HORIZONTAL_ALIGNMENT_CENTER,size.x,15 if narrow else 17,text_color)
+	var extent := Vector2.ONE * ((10 if size.x < 88 and not key.is_empty() else 12) if posture else (14 if size.x < 74 else 17))
 	draw_texture_rect_region(Symbols,Rect2(center-extent,extent*2),glyph_cell,tint)
 	if button.has_focus():
 		draw_line(Vector2(5,size.y-1),Vector2(size.x-6,size.y-1),accent,2,true)

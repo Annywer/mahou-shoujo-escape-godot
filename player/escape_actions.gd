@@ -13,6 +13,8 @@ const Inventory := preload("res://player/inventory.gd")
 const Item := Inventory.Item
 const WALL_SOURCE := Inventory.Slot.FEET + 1
 const MAGIC_SOURCE := WALL_SOURCE + 1
+const BLADE_SOURCE := MAGIC_SOURCE + 1
+const TOOL_SOURCES := [Inventory.Slot.LEFT_HAND, Inventory.Slot.RIGHT_HAND, Inventory.Slot.FEET, WALL_SOURCE, BLADE_SOURCE]
 var telekinesis
 const TOOL_METHODS := [Binding.Method.CUT, Binding.Method.OIL, Binding.Method.KEY, Binding.Method.PICK]
 enum Action { UNAVAILABLE, CHANNEL, TIMER, BALANCE, SLIP, TOOL }
@@ -45,7 +47,7 @@ var _base_duration := 0.0
 var duration: float:
 	get:
 		var seconds: float = TOOL_SECONDS[body.impairment_at(slot)] if _tool else _base_duration
-		return seconds * actor.action_time_factor() * (actor.tool_time_factor(_tool) if _tool else 1.0)
+		return seconds * actor.attribute_time_factor(actor.personal_strength_at(slot)) * (actor.tool_time_factor(_tool) if _tool else 1.0)
 
 func _init(player: CharacterBody2D, parts: Body) -> void:
 	actor = player
@@ -53,6 +55,18 @@ func _init(player: CharacterBody2D, parts: Body) -> void:
 	body.equipment_changed.connect(_refresh_balance_region)
 
 func _refresh_balance_region() -> void:
+	if not target: return
+	var chest := slot in Binding.CHEST_SLOTS
+	if chest and not balance and not slip_round:
+		# Inserting or removing rings moves the same belt or rope between layers.
+		var point := body.chest_belt_slot()
+		if body.binding_at(point) == target: slot = point
+	# A released QTE target belongs to the scoring callback until it publishes the result.
+	var settling := (balance != null or slip_round != null) and target.released_by(method)
+	var displaced := (chest or target.is_tape) and (body.binding_at(slot) != target or body.covered_by_suit(slot))
+	if body.covered_by_tape(slot) or (displaced and not settling):
+		cancel()
+		return
 	if balance:
 		balance.other_region_levels = body.other_restraint_levels(slot)
 
@@ -62,21 +76,45 @@ func can_untie(point: StringName) -> bool:
 
 func reachable_fastening(point: StringName) -> Binding:
 	var item := body.binding_at(point)
-	if body.covered_by_armbinder(point) or not item or not item.has_hand_fastening or not _hand_reaches(point):
+	if body.arm_grade > 1 or not item or not item.has_hand_fastening or not hand_reaches(point):
 		return null
-	return item if body.arm_grade == 0 or item.kind in [Binding.Kind.BELT, Binding.Kind.FINE_BELT, Binding.Kind.HIGH_HEELS] else null
+	return item
 
-func _hand_reaches(point: StringName) -> bool:
-	var grade := body.arm_grade
-	if grade == 0:
-		return true
-	if grade > 2 or actor.posture == actor.Posture.SUPINE:
+func foot_in_reach(point: StringName) -> bool:
+	if body.upper_back_method in [Body.Upper.Back.JAPANESE, Body.Upper.Back.PRAYER]:
 		return false
-	match point:
-		&"thigh_root": return true
-		&"mid_thigh": return grade == 1
-		&"ankle", &"sole", &"toes", &"footwear": return actor.posture == actor.Posture.SITTING
-	return false
+	if actor.posture == actor.Posture.SITTING:
+		return true
+	# Talent gates use allocated points, never the bonus from reaching the target.
+	return actor.posture == actor.Posture.SUPINE and actor.dexterity >= (10 if point == &"ankle" else 5)
+
+func hand_reaches(point: StringName) -> bool:
+	if not body.is_worn(point) or body.egg_blocked(point) or body.covered_for_tools(point):
+		return false
+	if body.arm_grade <= 1:
+		return true
+	if point in [&"wrist", Body.Upper.WRIST_SLOT, &"palm", &"fingers"]:
+		return true
+	# Physical reach doesn't require a free item slot. Tool use checks the slot separately.
+	if point in Body.FOOT_POINTS:
+		return foot_in_reach(point)
+	if body.arm_grade > 2 or actor.posture == actor.Posture.SUPINE:
+		return false
+	return point == &"thigh_root" or (point == &"footwear" and actor.posture == actor.Posture.SITTING)
+
+func toes_reach(point: StringName) -> bool:
+	return (body.toe_rank > 0 and body.hand_point(point) and body.is_worn(point)
+		and not body.covered_for_tools(point) and body.can_hold_with_toes
+		and not body.covered_by_suit(&"toes") and foot_in_reach(&"toes"))
+
+func toe_assists(point: StringName) -> bool:
+	return body.toe_rank >= 2 and toes_reach(point)
+
+func hand_assists(point: StringName) -> bool:
+	return (body.arm_grade > 1 and hand_reaches(point)) or toe_assists(point)
+
+func has_reach_hint(point: StringName) -> bool:
+	return hand_reaches(point) or toes_reach(point)
 
 func tool_at(point: StringName, source: int) -> Item:
 	if actor.locked or target:
@@ -85,26 +123,28 @@ func tool_at(point: StringName, source: int) -> Item:
 	return _reachable_tool(point, source, binding) if binding else null
 
 func _reachable_tool(point: StringName, source: int, binding: Binding) -> Item:
-	if body.covered_by_armbinder(point):
+	if body.covered_for_tools(point):
 		return null
+	if source == BLADE_SOURCE:
+		return actor.magic_knife if actor.direct_blade() and actor.magic_knife.can_use_on(binding,point) else null
 	if source == MAGIC_SOURCE:
 		return _tool if _tool and telekinesis.available(_tool, point) else null
 	if source == WALL_SOURCE:
 		var site := installation
 		var installed: Item = site.tool_at(actor, point) if site else null
-		return installed if installed and installed.can_use_on(binding) else null
-	if not Inventory.is_hand(source) or not actor.inventory.slot_enabled(source):
+		return installed if installed and installed.can_use_on(binding, point) else null
+	var feet := source == Inventory.Slot.FEET
+	if not feet and not Inventory.is_hand(source): return null
+	if not actor.inventory.slot_enabled(source) or (feet and actor.inventory.handle_slot == source):
 		return null
 	var tool: Item = actor.inventory.item_at(source)
-	if not tool or not tool.can_use_on(binding):
+	if not tool or not tool.can_use_on(binding, point):
 		return null
-	if point in [&"wrist", &"palm", &"fingers"]:
-		return tool
-	return tool if _hand_reaches(point) else null
+	return tool if (toes_reach(point) if feet else hand_reaches(point)) else null
 
 func tool_sources(point: StringName) -> Dictionary[int, Item]:
 	var sources: Dictionary[int, Item] = {}
-	for source: int in [Inventory.Slot.LEFT_HAND, Inventory.Slot.RIGHT_HAND, WALL_SOURCE]:
+	for source: int in TOOL_SOURCES:
 		var tool := tool_at(point, source)
 		if tool:
 			sources[source] = tool
@@ -172,7 +212,7 @@ func start(point: StringName, way: Binding.Method, source := -1) -> bool:
 		Action.BALANCE:
 			bind_balance(Balance.new(item, actor.struggle_strength_at(point), randi(), item.action_dexterity(actor.dexterity_at(point))))
 			_refresh_balance_region()
-			balance.hold_factor = actor.action_time_factor()
+			balance.hold_factor = actor.attribute_time_factor(actor.personal_strength_at(slot))
 			qte_started.emit()
 		Action.SLIP:
 			bind_slip(Slip.new(item, item.action_dexterity(actor.dexterity_at(point))))
@@ -219,7 +259,7 @@ func cancel() -> void:
 func advance(delta: float) -> void:
 	if not target or delta <= 0.0:
 		return
-	if actor.locked or body.binding_at(slot) != target or (target.gear and not body.allows_active(target, method, actor.dexterity_at(slot))):
+	if actor.locked or body.covered_by_suit(slot) or body.binding_at(slot) != target or ((target.gear or balance) and not body.allows_active(target, method, actor.dexterity_at(slot))):
 		cancel()
 		return
 	if slip_round:
@@ -245,7 +285,7 @@ func advance(delta: float) -> void:
 		var dex := target.action_dexterity(actor.dexterity_at(slot))
 		if balance.strength != force or balance.dexterity != dex:
 			balance.set_attributes(force, dex)
-		balance.hold_factor = actor.action_time_factor()
+		balance.hold_factor = actor.attribute_time_factor(actor.personal_strength_at(slot))
 		if balance.held[0] or balance.held[1]:
 			_use_muscle()
 		_pay_qte(balance.advance(delta, actor.stamina_budget()))
@@ -271,19 +311,23 @@ func advance(delta: float) -> void:
 		elif _advance_bar(delta, duration):
 			var point := slot
 			cancel()
-			actor.action_resolved.emit(body.take_off(point))
+			var worn := body.binding_at(point)
+			var removed := body.take_off(point)
+			if removed and worn.kind in Binding.RINGS:
+				actor.pleasure.gain(body.vibration_gain(Binding.RING_RELEASE_GAIN[worn.kind]))
+			actor.action_resolved.emit(removed)
 		return
 	if _body_action(slot, target, method, true) != Action.CHANNEL:
 		cancel()
 		return
 	var item := target
 	var point := slot
-	var time_factor: float = actor.attribute_time_factor(target.action_dexterity(actor.dexterity_at(point))) if method == Binding.Method.SLIP else actor.action_time_factor()
+	var time_factor: float = actor.attribute_time_factor(target.action_dexterity(actor.dexterity_at(point))) if method == Binding.Method.SLIP else actor.attribute_time_factor(actor.personal_strength_at(slot))
 	var funded := minf(delta, actor.stamina_budget() / FINISH_DRAIN)
 	if funded > 0.0:
 		_use_muscle()
 	var used := body.advance_loose_escape(point, method, actor.struggle_strength_at, actor.dexterity_at,
-			funded / time_factor, can_untie(point), _channel_oiled, not _channel_started)
+			funded / time_factor, _channel_oiled, not _channel_started)
 	_channel_started = target == item and used > 0.0
 	actor.spend_stamina(used * time_factor * FINISH_DRAIN)
 	if body.binding_at(point) != item:
@@ -321,7 +365,9 @@ func _pick_result(result:int, original:Binding, tool:Item)->void:
 		actor.action_resolved.emit(false)
 
 func _spend_tool(source: int, tool: Item) -> void:
-	if source == MAGIC_SOURCE:
+	if source == BLADE_SOURCE:
+		tool.use_once()
+	elif source == MAGIC_SOURCE:
 		telekinesis.spend(tool)
 	elif source == WALL_SOURCE:
 		tool.use_once()
@@ -357,8 +403,7 @@ func _resolve_struggle_zone() -> void:
 		game.phase = Balance.Phase.FINISHED
 
 func _resolve_escape(point: StringName, way: Binding.Method, result: Balance = null, grade := Slip.Grade.CLEAN) -> bool:
-	var hand_assisted := way == Binding.Method.STRUGGLE and can_untie(point)
-	return body.resolve_escape(point, way, actor.struggle_strength_at, actor.dexterity_at, result, grade, hand_assisted)
+	return body.resolve_escape(point, way, actor.struggle_strength_at, actor.dexterity_at, result, grade)
 
 func _pay_qte(cost: float) -> void:
 	# Resource changes from this payment are emitted synchronously, including interruptions.
@@ -367,19 +412,23 @@ func _pay_qte(cost: float) -> void:
 	paying_qte_stamina = false
 	if paid > 0.0:
 		qte_stamina_spent.emit(paid)
+	if actor.locked or actor.qte_interrupt_left > 0.0: return
 	var chance: float = actor.pleasure.release_chance(paid)
-	if chance <= 0.0 or actor.locked or actor.pleasure.rng.randf() >= chance:
-		return
+	if chance > 0.0 and actor.pleasure.rng.randf() < chance:
+		actor.interrupt_qte()
+
+func release_qte_input() -> bool:
 	var game: Variant = balance if balance else slip_round
 	if not game or (balance and balance.phase == Balance.Phase.FINISHED) or (slip_round and slip_round.finished()):
-		return
+		return false
 	if not game.held.has(true):
-		return
+		return false
 	for side in 2:
 		if game.held[side]:
 			game.press(side, false)
 			forced_release.emit(side)
 	qte_interrupted.emit()
+	return true
 
 func _resolve_slip(grade: Slip.Grade) -> void:
 	if body.binding_at(slot) != target or not target or slip_round.finished():

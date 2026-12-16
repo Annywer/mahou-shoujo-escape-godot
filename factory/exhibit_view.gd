@@ -6,6 +6,8 @@ var camera := Camera3D.new()
 var display := Node3D.new()
 var source: PackedScene
 var _leather_level := 2
+# Keep grade overrides alive while queued viewport draws still use the previous finish.
+var _finishes: Dictionary[StandardMaterial3D, Dictionary] = {}
 var model: Node3D
 var field := ShaderMaterial.new()
 var yaw := 0.0
@@ -41,9 +43,6 @@ func show_armbinder(shoulders: bool, upper_band: bool, wrist_band: bool) -> void
 func _ready() -> void:
 	clip_contents = true
 	focus_mode = Control.FOCUS_ALL
-	mouse_default_cursor_shape = Control.CURSOR_DRAG
-	tooltip_text = "拖动旋转" if OS.has_feature("mobile") else "拖动旋转 · 方向键微调"
-	accessibility_name = "旋转模型"
 	var paper := ColorRect.new()
 	add_child(paper)
 	paper.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -78,7 +77,7 @@ func _ready() -> void:
 	_light(stage, Vector3(-3,5,4), Color("#ffe7cd"), 2.1)
 	_light(stage, Vector3(4,2,-4), Color("#a7cfe7"), 1.9)
 	_light(stage, Vector3(2,1,4), Color("#f0f1ff"), 0.65)
-	texture.texture = viewport.get_texture()
+	_set_preview(null)
 	texture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	texture.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(texture)
@@ -101,7 +100,17 @@ func _light(stage: Node3D, pos: Vector3, tone: Color, energy: float) -> void:
 	lamp.light_color = tone
 	lamp.light_energy = energy
 
+func _set_preview(art: Texture2D) -> void:
+	dragging = false
+	texture.texture = art if art else viewport.get_texture()
+	texture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED if art else TextureRect.STRETCH_SCALE
+	mouse_default_cursor_shape = Control.CURSOR_ARROW if art else Control.CURSOR_DRAG
+	tooltip_text = "" if art else ("拖动旋转" if OS.has_feature("mobile") else "拖动旋转 · 方向键微调")
+	accessibility_name = "穿戴预览" if art else "旋转模型"
+
 func show_model(asset: PackedScene, front := false, pixel := false, equipment := false) -> void:
+	if texture.texture != viewport.get_texture():
+		_set_preview(null)
 	if source == asset and equipment_inspection == equipment and not pixel and not pixel_inspection:
 		return
 	equipment_inspection = equipment
@@ -143,6 +152,10 @@ const LeatherColors := {
 	3: {"Hide":"#302d38","Edge":"#191822","Liner":"#17151a","Cord":"#918c99"},
 	4: {"Hide":"#214779","Edge":"#102345","Liner":"#141d33","Cord":"#8faece"}
 }
+const RopeColors := {
+	3: {"Fibre":"#8a1726"},
+	4: {"Fibre":"#0d3662"}
+}
 
 func _show_gag_core(extended: bool) -> void:
 	if extended == (_gag_core != null and _gag_core.visible):
@@ -159,24 +172,35 @@ func _show_gag_core(extended: bool) -> void:
 	pitch = 0.54 if extended else 0.25
 	_render()
 
-func show_equipment(asset: PackedScene, kind: Binding.Kind, level: int, dildo_gag := false) -> void:
-	show_model(asset, kind in [Binding.Kind.BLINDFOLD, Binding.Kind.BALL_GAG, Binding.Kind.HARNESS_GAG, Binding.Kind.HIGH_HEELS], false, true)
+func show_equipment(asset: Resource, kind: Binding.Kind, level: int, dildo_gag := false) -> void:
+	if asset is Texture2D:
+		if texture.texture != asset:
+			show_model(null)
+			_set_preview(asset)
+		return
+	show_model(asset, kind in Binding.MOUTH_KINDS or kind in [Binding.Kind.BLINDFOLD, Binding.Kind.HIGH_HEELS], false, true)
 	if kind in [Binding.Kind.BALL_GAG, Binding.Kind.HARNESS_GAG]:
 		_show_gag_core(dildo_gag)
 		return
-	if not Binding.supports_advanced_belt(kind) or level == _leather_level:
+	var rope: bool = Binding.TYPES[kind].get("family") == Binding.Family.ROPE
+	if (not rope and not Binding.supports_advanced_belt(kind)) or level == _leather_level:
 		return
 	_leather_level = level
-	var palette: Dictionary = LeatherColors.get(level,{})
+	var colors := RopeColors if rope else LeatherColors
+	var palette: Dictionary = colors.get(level,{})
 	for part: MeshInstance3D in model.find_children("*","MeshInstance3D",true,false):
 		for i in part.mesh.get_surface_count():
 			var base := part.mesh.surface_get_material(i) as StandardMaterial3D
-			if not base or not LeatherColors[3].has(base.resource_name):
+			if not base or not colors[3].has(base.resource_name):
 				continue
 			var finish: StandardMaterial3D
 			if palette.has(base.resource_name):
-				finish = base.duplicate()
-				finish.albedo_color = Color(palette[base.resource_name])
+				var finishes: Dictionary = _finishes.get_or_add(base, {})
+				if not finishes.has(level):
+					finish = base.duplicate()
+					finish.albedo_color = Color(palette[base.resource_name])
+					finishes[level] = finish
+				finish = finishes[level]
 			part.set_surface_override_material(i,finish)
 	_render()
 
@@ -225,6 +249,7 @@ func _draw_frame() -> void:
 		ruler.draw_rect(Rect2(Vector2.ONE,size-Vector2(2,2)),Color("#b2b9fa"),false,1)
 
 func _gui_input(event: InputEvent) -> void:
+	if not model: return
 	var limit := PI/2 if pixel_inspection else 1.4
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		dragging = event.pressed

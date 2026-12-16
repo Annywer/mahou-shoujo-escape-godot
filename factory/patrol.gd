@@ -1,6 +1,7 @@
 extends CharacterBody2D
 
 const Item := preload("res://items/item.gd")
+const Style := preload("res://factory/interface_finish.gd")
 const Geometry := preload("res://factory/sight_geometry.gd")
 const Sight := preload("res://factory/sight.gd")
 const Paths := preload("res://factory/patrol_paths.gd")
@@ -8,11 +9,12 @@ const Actor := preload("res://player/player.gd")
 const DroneArt := preload("res://factory/art/patrol_drone.png")
 const BoxArt := preload("res://factory/art/patrol_box.png")
 enum Kind { DRONE, BOX }
-enum Mode { PATROL, CHASE, RETURN, ESCORT, INVESTIGATE }
+enum Mode { PATROL, CHASE, RETURN, ESCORT, INVESTIGATE, COLLECT }
 signal status_changed
 const AIRBORNE_LAYER := 1 << 3
 const DOWN_SECONDS := 2.5
 const HIT_FLASH := 0.16
+const SHUTDOWN_FLASH := 0.36
 const SPOT_SECONDS := 0.8
 const LOST_SECONDS := 2.0
 const INVESTIGATION_DISTANCE := 20.0
@@ -22,6 +24,7 @@ const DRONE_INTERVAL := 2.5
 const DRONE_HIT_DAMAGE := 14.0
 const DRONE_BIND_BELOW := 0.5
 const BOX_DAMAGE_PER_SECOND := 9.0
+const BOX_INTERVAL := 0.45
 
 @export var kind := Kind.DRONE
 @export_enum("中:2", "高:4") var flight_height: int = Item.Height.HIGH:
@@ -45,6 +48,10 @@ var sight_cooldown := 0.0
 var reported_sighting := false
 var health: int
 var mode := Mode.PATROL
+var cargo: Array[Item] = []
+# Cargo is append-only until defeat. A scan reveals only the current prefix.
+var sensed_cargo := 0
+var pickup_target: Node2D
 var spotted_for := 0.0
 var memory_left := 0.0
 var last_seen := Vector2.ZERO
@@ -52,12 +59,15 @@ var sound_origin := Vector2.ZERO
 var _look_time := 0.0
 var _blocked_time := 0.0
 var attack_wait := 0.0
+var _box_remote := false
 const UNITS_PER_METRE := 40.0
 var attack_radius: float:
 	get: return 32.0 if kind == Kind.DRONE else 20.0
 var paths := Paths.new()
 var encounter: Node
 @onready var actor: Actor = $"../../Player"
+var recoil := Vector2.ZERO
+var provoked_chase := false
 var down_left := 0.0
 var down_duration := DOWN_SECONDS
 var _tilt := 0.0
@@ -79,6 +89,10 @@ var _anim := 0.0
 var _sector := PackedVector2Array()
 var _visible_sector: Array[PackedVector2Array] = []
 var _beam := Node2D.new()
+var _beam_pose: Transform2D
+var _beam_height := 0
+var _beam_revision := -1
+var _beam_chasing := false
 @onready var sight: Sight = $"../../Sight"
 
 func _ready() -> void:
@@ -123,7 +137,7 @@ func take_hit(damage: int, knock_down: bool, duration := DOWN_SECONDS) -> void:
 		if actor:
 			var outcome := "已停机" if health == 0 else "生命 −%d" % loss
 			actor.action_reported.emit("%s · %s" % [title, outcome], &"info")
-		_flash_left = HIT_FLASH
+		_flash_left = SHUTDOWN_FLASH if health == 0 else HIT_FLASH
 	if health == 0:
 		down_left = 0.0
 		_sync_collision()
@@ -131,16 +145,17 @@ func take_hit(damage: int, knock_down: bool, duration := DOWN_SECONDS) -> void:
 	elif knock_down and duration >= down_left:
 		down_duration = duration
 		down_left = duration
-	var provoked := health > 0 and damage > 0 and encounter != null
+	var provoked := health > 0 and encounter != null
 	if provoked:
 		encounter.interrupt_custody(self)
 	if provoked and encounter.can_engage(true):
+		pursuing_decoy = false
+		provoked_chase = actor.invisible_left <= 0.0
 		begin_chase()
 	elif knock_down or health == 0:
 		disengage()
 	if down_left > 0.0 or health == 0:
-		_visible_sector.clear()
-		_beam.queue_redraw()
+		_sync_beam()
 	queue_redraw()
 	status_changed.emit()
 
@@ -190,6 +205,9 @@ func apply_alert(tier: int) -> void:
 	stock_limit = limit
 	status_changed.emit()
 
+func push_back(motion: Vector2) -> void:
+	if health > 0: recoil = motion
+
 func _physics_process(delta: float) -> void:
 	sight_cooldown = maxf(0.0,sight_cooldown-delta)
 	if reload_left > 0.0 and health > 0:
@@ -204,11 +222,14 @@ func _physics_process(delta: float) -> void:
 		if down_left == 0.0:
 			status_changed.emit()
 	elif health > 0:
-		_update_behavior(delta)
+		if recoil.length_squared() > 0.01:
+			var motion := recoil * minf(1.0,delta*22.0)
+			recoil = Vector2.ZERO if move_and_collide(motion) else recoil-motion
+		else:
+			_update_behavior(delta)
 	visible = sight.can_see(global_position, false, true)
 	if visible:
-		_visible_sector = field_of_view()
-		_beam.queue_redraw()
+		_sync_beam()
 		queue_redraw()
 
 var pursuing_decoy := false
@@ -252,11 +273,35 @@ func _sees(point: Vector2) -> bool:
 			and absf(angle_difference(global_rotation, offset.angle())) <= deg_to_rad(view_degrees * 0.5)
 			and has_line_to(point))
 
+func collect_drop(ground: Node2D) -> void:
+	pickup_target = ground
+	_blocked_time = 0.0
+	mode = Mode.COLLECT
+	status_changed.emit()
+
+func _advance_collection(delta: float) -> void:
+	if not is_instance_valid(pickup_target) or not pickup_target.item:
+		disengage()
+		return
+	var at := pickup_target.global_position
+	if global_position.distance_to(at) <= Actor.Footprint.CONTACT_REACH and has_line_to(at):
+		cargo.append(pickup_target.item)
+		pickup_target.finish_remote_pickup()
+		disengage()
+		return
+	var start := global_position
+	move_toward_point(encounter.door_waypoint(self, at), delta)
+	_blocked_time = _blocked_time + delta if start.distance_squared_to(global_position) < 0.0001 else 0.0
+	if _blocked_time >= BLOCKED_SECONDS:
+		pickup_target.patrol_delay = BLOCKED_SECONDS
+		disengage()
+
 func begin_chase() -> void:
 	if not pursuing_decoy and actor.invisible_left > 0.0:
 		return
 	last_seen = encounter.decoy.global_position if pursuing_decoy and encounter.decoy else actor.global_position
 	memory_left = LOST_SECONDS
+	if not pursuing_decoy: actor.sync_focus(true)
 	if mode == Mode.CHASE:
 		return
 	mode = Mode.CHASE
@@ -269,7 +314,7 @@ func begin_chase() -> void:
 func _update_behavior(delta: float) -> void:
 	if mode == Mode.ESCORT or (encounter and encounter.on_assignment(self)):
 		return
-	var lure: Node2D = encounter.decoy if encounter else null
+	var lure: Node2D = encounter.decoy if encounter and not provoked_chase else null
 	var lure_seen := lure != null and _sees(lure.global_position)
 	pursuing_decoy = lure_seen or (pursuing_decoy and lure != null and not sees_actor())
 	var target: Vector2 = lure.global_position if pursuing_decoy else actor.global_position
@@ -306,11 +351,9 @@ func _update_behavior(delta: float) -> void:
 				if pursuing_decoy:
 					_animate_travel(delta, 0.0)
 					return
+				actor.sync_focus(true)
 				if kind == Kind.BOX:
-					var loss:float = encounter.damage_player(BOX_DAMAGE_PER_SECOND * delta)
-					if loss > 0.0 and attack_wait <= 0.0:
-						attack_wait = 0.45
-						show_contact(false)
+					_box_action(delta)
 				else:
 					_animate_travel(delta, 0.0)
 					if attack_wait <= 0.00001:
@@ -319,7 +362,9 @@ func _update_behavior(delta: float) -> void:
 			else:
 				move_toward_point(destination, delta)
 			return
-	if mode == Mode.INVESTIGATE:
+	if mode == Mode.COLLECT:
+		_advance_collection(delta)
+	elif mode == Mode.INVESTIGATE:
 		advance_investigation(delta)
 	elif mode == Mode.RETURN:
 		var home := _start + _route.sample_baked(_distance)
@@ -330,8 +375,24 @@ func _update_behavior(delta: float) -> void:
 	else:
 		_patrol(delta)
 
+func _remote_attack() -> bool:
+	if not actor.try_raise_motors(encounter.rng): return false
+	show_contact(true)
+	actor.action_reported.emit(title + "调高了震动档位", &"enemy")
+	return true
+
+func _box_action(delta: float) -> void:
+	# A remote command replaces the entire contact interval, not just its first frame.
+	var strike := attack_wait <= 0.00001
+	if strike:
+		attack_wait = BOX_INTERVAL
+		_box_remote = actor.dodge_attack() or _remote_attack()
+	if _box_remote: return
+	if encounter.damage_player(BOX_DAMAGE_PER_SECOND * delta) > 0.0 and strike:
+		show_contact(false)
+
 func _drone_action() -> void:
-	if stock == 0:
+	if stock == 0 or actor.dodge_attack() or _remote_attack():
 		return
 	# Decide once per action. A hit that crosses the threshold cannot also bind.
 	if actor.stamina < actor.stamina_limit * DRONE_BIND_BELOW:
@@ -356,11 +417,14 @@ func show_contact(binding: bool) -> void:
 		effect.source = effect.to_local(global_position)
 
 func disengage() -> void:
+	provoked_chase = false
+	recoil = Vector2.ZERO
 	reported_sighting = false
 	pursuing_decoy = false
 	spotted_for = 0.0
 	memory_left = 0.0
-	if mode in [Mode.CHASE, Mode.ESCORT, Mode.INVESTIGATE]:
+	pickup_target = null
+	if mode in [Mode.CHASE, Mode.ESCORT, Mode.INVESTIGATE, Mode.COLLECT]:
 		mode = Mode.RETURN
 		_distance = _route.get_closest_offset(position - _start)
 		status_changed.emit()
@@ -368,8 +432,8 @@ func disengage() -> void:
 func move_toward_point(target: Vector2, delta: float, travel_speed := -1.0) -> void:
 	if target == Vector2.INF:
 		return
-	var approaching_sound := mode == Mode.INVESTIGATE and target == sound_origin
-	var waypoint := paths.waypoint(global_position, target, encounter.grid_for(self), delta, approaching_sound)
+	var approach := (mode == Mode.INVESTIGATE and target == sound_origin) or (mode == Mode.COLLECT and target == pickup_target.global_position)
+	var waypoint := paths.waypoint(global_position, target, encounter.grid_for(self), delta, approach)
 	var motion := (waypoint - global_position).limit_length((speed if travel_speed < 0.0 else travel_speed) * delta)
 	if motion.length_squared() < 0.000001:
 		return
@@ -395,6 +459,26 @@ func _patrol(delta: float) -> void:
 func _animate_travel(delta: float, distance: float) -> void:
 	_anim = fposmod(_anim + (delta * 20.0 if kind == Kind.DRONE else distance * 0.44), 4.0)
 
+# The cone is world-space geometry. Player movement alone cannot change it.
+func _sync_beam() -> void:
+	if down_left > 0.0 or health <= 0:
+		if _beam_revision != -1:
+			_beam_revision = -1
+			_visible_sector.clear()
+			_beam.queue_redraw()
+		return
+	var chasing := mode == Mode.CHASE
+	var revision: int = sight.room.cover_revision
+	if _beam_pose != global_transform or _beam_height != eye_height or _beam_revision != revision:
+		_beam_pose = global_transform
+		_beam_height = eye_height
+		_beam_revision = revision
+		_visible_sector = field_of_view()
+	elif chasing == _beam_chasing:
+		return
+	_beam_chasing = chasing
+	_beam.queue_redraw()
+
 func field_of_view() -> Array[PackedVector2Array]:
 	if down_left > 0.0 or health <= 0:
 		return []
@@ -403,15 +487,18 @@ func field_of_view() -> Array[PackedVector2Array]:
 func survey_bounds() -> Rect2:
 	return Rect2(global_position - Vector2(10,10), Vector2(20,20))
 
+func is_stunned() -> bool:
+	return down_left > 0.0 and down_duration > DOWN_SECONDS
+
 func description() -> String:
-	var state: String = ["巡逻", "追踪", "返回巡逻路线", "押送", "调查声源"][mode]
+	var state: String = ["巡逻", "追踪", "返回巡逻路线", "押送", "调查声源", "拾取物品"][mode]
 	if encounter and encounter.on_assignment(self):
 		state = encounter.assignment_label(self)
 	if health <= 0 or down_left > 0.0:
-		state = "停机" if health <= 0 else ("眩晕" if down_duration > DOWN_SECONDS else "倒地")
+		state = "停机" if health <= 0 else ("眩晕" if is_stunned() else "倒地")
 	if kind == Kind.DRONE:
 		state += " · 装填中" if reload_left > 0.0 else " · 余量 %d/%d" % [stock,stock_limit]
-	return "%s　生命 %d / %d\n视野　%d° · %s 米\n攻击半径　%s 米" % [state, health, max_health, roundi(view_degrees), String.num(view_distance / UNITS_PER_METRE, 1), String.num(attack_radius / UNITS_PER_METRE, 1)]
+	return "%s\n生命 %d / %d\n视野　%d° · %s 米\n攻击半径　%s 米" % [state, health, max_health, roundi(view_degrees), String.num(view_distance / UNITS_PER_METRE, 1), String.num(attack_radius / UNITS_PER_METRE, 1)]
 
 func _draw_beam() -> void:
 	var tint := Color("#73deec32") if kind == Kind.DRONE else Color("#f8bc6935")
@@ -420,6 +507,18 @@ func _draw_beam() -> void:
 		Geometry.paint(_beam, piece, tint)
 	if mode == Mode.CHASE and health > 0 and down_left <= 0.0:
 		_beam.draw_arc(global_position, attack_radius, 0, TAU, 60, Color("#f6a2859c"), 0.7, true)
+
+func _draw_stun() -> void:
+	# Use the saved remaining time so the orbit also stops during pause.
+	var elapsed := down_duration - down_left
+	var fade := minf(1.0, down_left / 0.5)
+	for i in 3:
+		var dir := Vector2.from_angle(elapsed * 3.6 + i * TAU / 3)
+		var point := Vector2(0, -7) + dir * Vector2(10, 2.6)
+		var size := (2.25 + dir.y * 0.65) * fade
+		Style.spark(self, point, size * 1.5, Color("#172435"))
+		Style.spark(self, point, size, Color("#98fff2"))
+		draw_circle(point, size * 0.24, Color.WHITE, true, -1, true)
 
 func _draw() -> void:
 	var flying := kind == Kind.DRONE
@@ -447,6 +546,21 @@ func _draw() -> void:
 		draw_rect(hp_fill, Color("#e88c78"))
 	if down_left > 0.0:
 		draw_rect(Rect2(-8, -14, 16, 2), Color("#152334"))
-		draw_rect(Rect2(-7.6, -13.6, 15.2 * (1.0 - down_left / down_duration), 1.2), Color("#9fe1d4"))
-	if _flash_left > 0.0 and health > 0:
+		if is_stunned(): _draw_stun()
+		var fill := Color("#ffca74") if down_left < 0.5 else Color("#9fe1d4")
+		draw_rect(Rect2(-7.6, -13.6, 15.2 * (1.0 - down_left / down_duration), 1.2), fill)
+		if down_left < 0.5:
+			var rise := 1.0 - down_left / 0.5
+			for side in [-1, 1]:
+				var p := Vector2(side * 11.0, -5.0 - 4.0 * rise)
+				draw_polyline(PackedVector2Array([p + Vector2(-2.3,2), p, p + Vector2(2.3,2)]), Color(0.8,1.0,0.93,sin(rise * PI)), 1.0, true)
+	if _flash_left > 0.0 and health == 0:
+		var fade := _flash_left / SHUTDOWN_FLASH
+		var spread := 1.0 - fade * fade
+		for i in 8:
+			var ray := Vector2.from_angle(i * PI / 4.0 + 0.21)
+			var tip := ray * (4.0 + spread * (8 + i % 3 * 3)) + Vector2.DOWN * 5.0 * spread * spread
+			draw_line(tip - ray * fade * 4.0, tip, Color(1.0,0.72,0.31,fade), 1.0, true)
+			draw_circle(tip, 0.9 * fade, Color(1.0,0.96,0.83,fade), true,-1,true)
+	elif _flash_left > 0.0:
 		draw_arc(Vector2.ZERO, hull_radius + 1.8, 0, TAU, 32, Color(1.0, 0.77, 0.53, _flash_left / HIT_FLASH), 0.7, true)

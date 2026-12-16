@@ -125,7 +125,9 @@ class Grid extends AStarGrid2D:
 		if dirty.is_empty():
 			return
 		for area: Rect2i in dirty:
-			_scan(area)
+			# Rebuild the sweep like a fresh strip, including space vacated by the leaf.
+			fill_solid_region(area, false)
+			_populate(area)
 		dirty.clear()
 		revision += 1
 

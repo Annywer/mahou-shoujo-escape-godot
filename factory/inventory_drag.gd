@@ -4,7 +4,10 @@ const Actor := preload("res://player/player.gd")
 const WallCrevice := preload("res://factory/wall_crevice.gd")
 const INVALID := -1
 const GROUND := -2
+const Style := preload("res://factory/interface_finish.gd")
 const TARGET_COLOR := Color("#9fe3cc")
+const WARNING := Color("#ffb9a4")
+const SLOTS := Actor.Inventory.Slot
 
 var actor: Actor
 var source: Variant
@@ -14,6 +17,7 @@ var item: Actor.Item
 var panel: Control
 var slots: Array[Button]
 var hover_target := INVALID
+var hover_valid := false
 var drop_label := Label.new()
 
 func _init(player: Actor, slot: Variant, bounds: Control, buttons: Array[Button], controlled: Actor.Item = null) -> void:
@@ -29,50 +33,89 @@ func _ready() -> void:
 	get_window().focus_exited.connect(_cancel)
 
 func make_preview() -> Control:
-	var preview := TextureRect.new()
+	var preview := Control.new()
 	preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	preview.texture = item.icon
-	preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	preview.size = Vector2(42, 42)
-	preview.add_child(drop_label)
+	var icon := TextureRect.new()
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon.texture = item.icon
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.size = Vector2(38, 38)
+	icon.position = Vector2(-19, -52)
+	preview.add_child(icon)
+	add_child(drop_label)
 	drop_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	drop_label.text = "丢弃"
-	drop_label.position = Vector2(4, 39)
-	drop_label.add_theme_font_size_override("font_size", 15)
-	drop_label.add_theme_color_override("font_color", Color("#ffcfaa"))
-	drop_label.add_theme_color_override("font_outline_color", Color("#241f29"))
-	drop_label.add_theme_constant_override("outline_size", 5)
-	if magic:
-		drop_label.position = Vector2(-18, -26)
-		drop_label.text = item.inventory_label()
-	else:
-		drop_label.hide()
+	drop_label.add_theme_font_size_override("font_size", 16)
+	drop_label.add_theme_stylebox_override("normal", Style.box(Style.Midnight, Style.Edge, 10, 4))
+	drop_label.hide()
 	return preview
 
-func _destination(at_position: Vector2, data: Variant) -> int:
+func _slot_at(point: Vector2) -> int:
+	for i in slots.size():
+		if slots[i].is_visible_in_tree() and slots[i].get_global_rect().has_point(point):
+			return i
+	return INVALID
+
+func _on_ground(point: Vector2) -> bool:
+	# This full-screen drag layer receives drops over the HUD as well as the map.
+	var hud = get_parent()
+	if panel.get_global_rect().has_point(point) or not hud._prompt_bounds().has_point(point): return false
+	for control: Control in [hud.door_prompt, hud.nudge_prompt, hud.pickup_list, hud.info_panel,
+			hud.get_node("MagicHUD").panel, hud.event_log.list, hud.factory.get("minimap"), hud.factory.get("mission"),
+			hud.factory.get("contents_panel")]:
+		if control and control.is_visible_in_tree() and control.get_global_rect().has_point(point):
+			return false
+	return true
+
+func _destination(point: Vector2, data: Variant, slot: int) -> int:
 	if data != item or actor.inventory.drag_item(source) != item or actor.locked or get_tree().paused:
 		return INVALID
-	var point := get_global_transform() * at_position
-	for slot in slots.size():
-		var button := slots[slot]
-		if button.is_visible_in_tree() and button.get_global_rect().has_point(point):
-			if maxi(slot, source) >= Actor.Inventory.Slot.size():
-				return slot if actor.can_move_pocket(source, slot) else INVALID
-			return slot if actor.transfer_targets(source) & (1 << slot) else INVALID
-	if panel.get_global_rect().has_point(point) or not Rect2(Vector2.ZERO, size).has_point(at_position):
-		return INVALID
-	return GROUND if source < Actor.Inventory.Slot.size() else INVALID
+	if slot >= 0:
+		if Actor.Inventory.is_thigh(slot) or Actor.Inventory.is_thigh(source):
+			return slot if actor.can_move_thigh(source,slot) else INVALID
+		if maxi(slot, source) >= SLOTS.size():
+			return slot if actor.can_move_pocket(source, slot) else INVALID
+		return slot if actor.transfer_targets(source) & (1 << slot) else INVALID
+	return GROUND if source < SLOTS.size() and _on_ground(point) else INVALID
+
+func _hint(at: Vector2, text: String, tint: Color) -> void:
+	drop_label.visible = not text.is_empty()
+	if not drop_label.visible: return
+	if drop_label.text != text:
+		drop_label.text = text
+		drop_label.reset_size()
+	if drop_label.get_theme_color("font_color") != tint:
+		drop_label.add_theme_color_override("font_color", tint)
+	var pos := at - Vector2(drop_label.size.x * 0.5, 60 + drop_label.size.y)
+	if pos.y < 6: pos.y = at.y + 24
+	pos.x = clampf(pos.x, 6, size.x - drop_label.size.x - 6)
+	drop_label.position = pos.round()
+
+func _action(slot: int, target: int) -> String:
+	if target == GROUND: return "丢弃"
+	if slot == INVALID or slot == source: return ""
+	if Actor.Inventory.is_thigh(slot) or Actor.Inventory.is_thigh(source):
+		if target == INVALID: return "双手受限" if actor.body.arm_grade > 1 else "需要可用的手部栏位"
+		return "放入大腿根" if Actor.Inventory.is_thigh(slot) else "取到" + actor.inventory.slot_label(slot)
+	if target == INVALID:
+		if maxi(source, slot) >= SLOTS.size() and actor.mana < Actor.POCKET_COST: return "魔力不足"
+		return "无法放入"
+	if slot >= SLOTS.size(): return "存入背包 · %d 魔力" % Actor.POCKET_COST
+	var place := actor.inventory.slot_label(slot)
+	if source >= SLOTS.size(): return "取到%s · %d 魔力" % [place, Actor.POCKET_COST]
+	var other := actor.inventory.item_at(slot)
+	if not other: return "移到" + place
+	if Actor.Inventory.can_stack(other, item): return "合并到" + place
+	return "交换 · " + other.inventory_label()
 
 func _magic_destination(at: Vector2) -> Variant:
 	var hud = get_parent()
 	var sheet = hud.get_node("BodyInspector")
 	var screen := get_global_transform() * at
-	for slot in slots.size():
-		var button := slots[slot]
-		if button.is_visible_in_tree() and button.get_global_rect().has_point(screen):
-			hover_rect = button.get_global_rect()
-			return slot
+	var slot := _slot_at(screen)
+	if slot >= 0:
+		hover_rect = slots[slot].get_global_rect()
+		return slot
 	if hud.console.gear_surface.get_global_rect().has_point(screen):
 		hover_rect = hud.console.gear_surface.get_global_rect()
 		return sheet.selected
@@ -107,25 +150,32 @@ func _can_drop_data(at_position: Vector2, data: Variant) -> bool:
 		var valid: bool = not offer.is_empty() and offer.reason.is_empty()
 		if not valid: hover_rect = Rect2()
 		if previous != hover_rect: queue_redraw()
-		drop_label.text = offer.label if valid else offer.get("reason", item.inventory_label())
-		drop_label.add_theme_color_override("font_color", Color("#cdc5ff") if valid or offer.is_empty() else Color("#ffb9a4"))
+		_hint(at_position, offer.label if valid else offer.get("reason", item.inventory_label()), Style.Highlight if valid or offer.is_empty() else WARNING)
 		return valid
-	var target := _destination(at_position, data)
-	if hover_target != target:
-		hover_target = target
-		drop_label.visible = target == GROUND
+	var point := get_global_transform() * at_position
+	var slot := _slot_at(point)
+	var target := _destination(point, data, slot)
+	var valid := target != INVALID
+	var highlight := slot if slot != source else INVALID
+	if hover_target != highlight or hover_valid != valid:
+		hover_target = highlight
+		hover_valid = valid
 		queue_redraw()
-	return target != INVALID
+	_hint(at_position, _action(slot, target), WARNING if target < 0 else TARGET_COLOR)
+	return valid
 
 func _drop_data(at_position: Vector2, data: Variant) -> void:
 	if magic:
 		if data == item and not get_tree().paused:
 			actor.escape.telekinesis.use(source, item, _magic_destination(at_position))
 		return
-	var target := _destination(at_position, data)
+	var point := get_global_transform() * at_position
+	var target := _destination(point, data, _slot_at(point))
 	if target == GROUND:
 		actor.discard_slot(source)
-	elif target >= 0 and maxi(source, target) >= Actor.Inventory.Slot.size():
+	elif target >= 0 and (Actor.Inventory.is_thigh(source) or Actor.Inventory.is_thigh(target)):
+		actor.move_thigh(source,target)
+	elif target >= 0 and maxi(source, target) >= SLOTS.size():
 		actor.move_pocket(source, target)
 	elif target >= 0:
 		actor.transfer_item(source, target)
@@ -133,9 +183,15 @@ func _drop_data(at_position: Vector2, data: Variant) -> void:
 func _draw() -> void:
 	if magic and hover_rect.has_area():
 		draw_rect(get_global_transform().affine_inverse() * hover_rect.grow(-2), Color("#c8bbff"), false, 2)
-	if hover_target >= 0:
-		var bounds := slots[hover_target].get_global_rect()
-		draw_rect(get_global_transform().affine_inverse() * bounds.grow(-2), TARGET_COLOR, false, 2)
+	elif not magic:
+		var inverse := get_global_transform().affine_inverse()
+		var origin := inverse * slots[source].get_global_rect()
+		draw_rect(origin.grow(-2), Color(Style.Ink, 0.42))
+		if hover_target >= 0:
+			var bounds := inverse * slots[hover_target].get_global_rect().grow(-2)
+			var tint := TARGET_COLOR if hover_valid else WARNING
+			draw_rect(bounds, Color(tint, 0.16))
+			draw_rect(bounds, tint, false, 2)
 
 func _input(event: InputEvent) -> void:
 	if visible and event.is_action_pressed("ui_cancel"):

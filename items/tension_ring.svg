@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">
+<defs>
+  <linearGradient id="steel" x2=".35" y2="1"><stop stop-color="#a4b4d3"/><stop offset=".22" stop-color="#fafcff"/><stop offset=".52" stop-color="#626e8d"/><stop offset=".8" stop-color="#dfeaff"/><stop offset="1" stop-color="#8c9dbd"/></linearGradient>
+  <radialGradient id="bead" cx=".3" cy=".24" r=".78"><stop stop-color="white"/><stop offset=".24" stop-color="#cedcf6"/><stop offset=".72" stop-color="#4a5675"/><stop offset="1" stop-color="#afbedc"/></radialGradient>
+</defs>
+<g fill="none"><circle cx="48" cy="44" r="30" stroke="#101831" stroke-width="14"/><circle cx="48" cy="44" r="30" stroke="url(#steel)" stroke-width="10"/>
+<path d="M19 35Q24 21 39 16M72 61Q67 68 60 70" stroke="white" stroke-width="2.4" stroke-linecap="round"/></g>
+<circle cx="48" cy="74" r="11" fill="url(#bead)" stroke="#1b2443" stroke-width="3"/></svg>

@@ -1,0 +1,267 @@
+extends Control
+
+const Build := preload("res://player/talent_build.gd")
+const Skills := Build.Skills
+const Strip := preload("res://factory/status_strip.gd")
+const Style := preload("res://factory/interface_finish.gd")
+const Art := preload("res://factory/talent_art.gd")
+const Categories := ["普通", "罕见", "稀有"]
+const RowStep := 68
+const ListTop := 180
+const DetailX := 712
+const RankTop := 270
+const RankStep := 112
+var build: Build
+var menu
+var ids: Array[StringName] = []
+var choice := 0
+var rows: Array[Button] = []
+var switches: Array[Button] = []
+var tabs: Array[Button] = []
+var shortcuts: Array[Button] = []
+var icons: Array[Texture2D] = []
+var levels: Array[int] = []
+var remembered: Array[int] = []
+var free: Label
+var capacity: Label
+var minus: Button
+var plus: Button
+var next_button: Button
+var title: Label
+var icon: TextureRect
+var status: Label
+var progress: Label
+var rank_labels: Array[Label] = []
+var descriptions: Array[Label] = []
+var note: Label
+var empty: Label
+var used := 0
+
+func _ready() -> void:
+	menu = get_parent()
+	build = menu.build
+	draw.connect(_paint)
+	menu._label(self, Rect2(464, 16, 160, 42), "已用技能位", 21, Style.Print)
+	capacity = menu._label(self, Rect2(614, 16, 142, 42), "", 25, Style.Mint, HORIZONTAL_ALIGNMENT_RIGHT)
+	minus = menu._button(self, Rect2(788, 25, 54, 52), "−", _adjust.bind(-1))
+	plus = menu._button(self, Rect2(852, 25, 54, 52), "＋", _adjust.bind(1))
+	minus.accessibility_name = "退回一个空闲的额外技能位"
+	plus.accessibility_name = "用一点天赋增加一个技能位"
+	free = menu._label(self, Rect2(950, 14, 306, 38), "", 22, Style.Gold)
+	menu._label(self, Rect2(950, 52, 310, 34), "1 点天赋换 1 位，最多 %d 位" % Skills.MAX_SLOTS, 18, Style.Quiet)
+	for group in Skills.GROUPS:
+		_make_group(group, tabs.size())
+	_make_detail()
+	menu._label(self, Rect2(38, 744, 116, 60), "下局技能", 21, Style.Mint)
+	empty = menu._label(self, Rect2(160, 744, 800, 60), "暂未装备", 20, Style.Quiet)
+	menu._button(self, Rect2(924, 747, 108, 54), "取消", menu._close)
+	next_button = menu._button(self, Rect2(1046, 747, 218, 54), "下一步　天赋与法术", menu._close_skills, true)
+	_refresh_loadout()
+	var first := ids.find(build.skills.keys()[0]) if not build.skills.is_empty() else levels.find_custom(func(level): return level > 0)
+	_select(maxi(first, 0))
+
+func _make_group(group: Array, category: int) -> void:
+	var learned := 0
+	var start := ids.size()
+	for j in group.size():
+		var id: StringName = group[j]
+		var i := ids.size()
+		ids.append(id)
+		var rank := build.progress.skill_level(id)
+		levels.append(rank)
+		if rank:
+			if not learned: start = i
+			learned += 1
+		var y := ListTop + j * RowStep
+		var row: Button = menu._button(self, Rect2(30, y, 652, 64), "", _select.bind(i), false, true)
+		row.toggle_mode = true
+		row.focus_entered.connect(_select.bind(i))
+		var active := Style.box(Color("#2c3453"), Color.TRANSPARENT, 0, 0)
+		active.set_border_width_all(0)
+		active.border_color = Style.Gold
+		active.border_width_left = 4
+		for state in ["pressed", "hover_pressed"]: row.add_theme_stylebox_override(state, active)
+		rows.append(row)
+		icons.append(Strip.status_icon(Strip.first_skill + Skills.NAMES.keys().find(id)))
+		var glyph: TextureRect = menu._icon(row, Vector2(17, 10), icons[i], 44)
+		if not rank: glyph.modulate.a = 0.55
+		menu._label(row, Rect2(78, 0, 208, 64), Skills.NAMES[id], 22, Style.Paper if rank else Style.Quiet)
+		if rank:
+			menu._label(row, Rect2(286, 0, 85, 64), "%d 级" % rank, 19, Style.Mint)
+		else:
+			menu._icon(row, Vector2(294, 21), Style.LockIcon, 22)
+		menu._label(row, Rect2(388, 0, 110, 64), "占 %d 位" % Skills.COST[id], 18, Style.Quiet)
+		var button: Button = menu._button(self, Rect2(548, y + 8, 120, 48), "", _toggle.bind(i))
+		button.focus_neighbor_left = button.get_path_to(row)
+		button.focus_entered.connect(_select.bind(i))
+		switches.append(button)
+		var jump: Button = menu._button(self, Rect2(0, 748, 46, 52), "", _jump.bind(i))
+		jump.icon = icons[i]
+		jump.add_theme_constant_override("icon_max_width", 36)
+		jump.add_theme_constant_override("h_separation", 7)
+		jump.accessibility_name = "查看" + Skills.NAMES[id]
+		shortcuts.append(jump)
+	remembered.append(start)
+	var tab: Button = menu._button(self, Rect2(30 + category * 220, 114, 212, 52), "%s   %d/%d" % [Categories[category], learned, group.size()], _open_group.bind(category), false, true)
+	tab.toggle_mode = true
+	tab.add_theme_font_size_override("font_size", 21)
+	for state in ["pressed", "hover_pressed"]:
+		var underline := Style.box(Color("#252e4a"), Style.Gold, 0, 0, 0)
+		underline.set_border_width_all(0)
+		underline.border_width_bottom = 3
+		tab.add_theme_stylebox_override(state, underline)
+		tab.add_theme_color_override("font_" + state + "_color", Style.Gold)
+	tabs.append(tab)
+
+func _make_detail() -> void:
+	icon = menu._icon(self, Vector2(751, 135), null, 66)
+	title = menu._label(self, Rect2(838, 123, 370, 52), "", 30, Style.Paper, HORIZONTAL_ALIGNMENT_LEFT, true)
+	status = menu._label(self, Rect2(840, 174, 415, 36), "", 19, Style.Mint)
+	progress = menu._label(self, Rect2(754, 626, 503, 40), "", 20, Style.Gold)
+	progress.mouse_filter = Control.MOUSE_FILTER_PASS
+	for i in 3:
+		var y := RankTop + i * RankStep
+		rank_labels.append(menu._label(self, Rect2(784, y, 72, 108), "%d 级" % (i + 1), 20))
+		var text: Label = menu._label(self, Rect2(857, y, 379, 108), "", 20)
+		text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		descriptions.append(text)
+	note = menu._label(self, Rect2(755, 207, 505, 54), "", 19, Style.Print)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+func _open_group(category: int) -> void:
+	_select(remembered[category])
+
+func _jump(index: int) -> void:
+	_select(index)
+	rows[index].grab_focus()
+
+func _adjust(delta: int) -> void:
+	if build.adjust_slots(delta):
+		_refresh_loadout()
+
+func _toggle(i: int) -> void:
+	var id: StringName = ids[i]
+	if build.set_skill(id, not build.skills.has(id)):
+		_refresh_loadout()
+		_select(i)
+
+func _refresh_loadout() -> void:
+	used = Skills.cost(build.skills)
+	free.text = "剩余天赋点　%d" % build.remaining()
+	capacity.text = "%d / %d" % [used, build.capacity()]
+	menu.skill_button.tooltip_text = "已用技能位　" + capacity.text
+	minus.disabled = not build.can_adjust_slots(-1)
+	plus.disabled = not build.can_adjust_slots(1)
+	minus.tooltip_text = "退回 1 点天赋" if not minus.disabled else ("技能位已占满" if build.extra_slots else "基础技能位不能退回")
+	plus.tooltip_text = "增加 1 个技能位" if not plus.disabled else "天赋点不足"
+	if build.capacity() == Skills.MAX_SLOTS: plus.tooltip_text = "技能位已达上限"
+	empty.visible = build.skills.is_empty()
+	var named := build.skills.size() <= 5
+	var step := mini(178, 752 / maxi(1, build.skills.size()))
+	var x := 156
+	for i in ids.size():
+		var id: StringName = ids[i]
+		var level := levels[i]
+		var on := build.skills.has(id)
+		var missing: int = used + Skills.COST[id] - build.capacity()
+		var button := switches[i]
+		button.disabled = not on and (not level or missing > 0)
+		button.mouse_filter = Control.MOUSE_FILTER_IGNORE if button.disabled else Control.MOUSE_FILTER_STOP
+		# The action sits inside the row, so directional focus cannot infer its neighbor.
+		rows[i].focus_neighbor_right = ^"." if button.disabled else rows[i].get_path_to(button)
+		button.text = "卸下" if on else ("差 %d 位" % missing if missing > 0 else "装上")
+		button.add_theme_color_override("font_color", Style.Mint if on else Style.Paper)
+		button.accessibility_name = button.text + " " + Skills.NAMES[id]
+		var state := "已装备" if on else ("%d 级" % level if level else "未学会")
+		rows[i].accessibility_name = "%s，%s，占 %d 位" % [Skills.NAMES[id], state, Skills.COST[id]]
+		var jump := shortcuts[i]
+		jump.visible = on
+		if on:
+			jump.text = Skills.NAMES[id] if named else ""
+			jump.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT if named else HORIZONTAL_ALIGNMENT_CENTER
+			jump.tooltip_text = "%s　%d 级" % [Skills.NAMES[id], level]
+			jump.position.x = x
+			jump.size.x = step - 6
+			x += step
+	queue_redraw()
+
+func _select(index: int) -> void:
+	choice = index
+	var id: StringName = ids[index]
+	var category := Skills.group(id)
+	remembered[category] = index
+	for i in tabs.size():
+		tabs[i].set_pressed_no_signal(i == category)
+	for i in ids.size():
+		var show_row := Skills.group(ids[i]) == category
+		rows[i].visible = show_row
+		switches[i].visible = show_row and levels[i] > 0
+		rows[i].set_pressed_no_signal(i == index)
+	var level := levels[index]
+	var goals := Skills.thresholds(id)
+	icon.texture = icons[index]
+	title.text = Skills.NAMES[id]
+	var state := "已装备" if build.skills.has(id) else ("未装备" if level else "未学会")
+	status.text = "%s　·　占 %d 位" % [state, Skills.COST[id]]
+	if level: status.text = "%d 级　·　" % level + status.text
+	status.add_theme_color_override("font_color", Style.Mint if build.skills.has(id) else Style.Quiet)
+	progress.tooltip_text = Skills.progress(build.progress.tapes.get(id, 0), id)
+	if level == 0:
+		progress.text = "带出 %d 盘同名录像带即可学会" % goals[0]
+	elif level == 3:
+		progress.text = "已满级"
+	else:
+		var missing: int = goals[level] - build.progress.tapes[id]
+		progress.text = "再带出 %d 盘同名录像带，升至 %d 级" % [missing, level + 1]
+	for i in 3:
+		var current := i + 1 == level
+		rank_labels[i].add_theme_color_override("font_color", Style.Gold if current else Style.Quiet)
+		descriptions[i].text = Skills.rank_effect(id, i + 1)
+		descriptions[i].add_theme_color_override("font_color", Style.Paper if current else Style.Quiet)
+	note.text = "升级后保留之前的效果。" if id in [&"eye",&"sense",&"focus",&"affinity",&"wave",&"toes",&"luck"] else Skills.CONTEXT.get(id, "")
+	if id == &"breath": note.text = "体力恢复加成最高为 25%。"
+	if id == &"blade": note.text = "需同时携带魔力刃。"
+	queue_redraw()
+
+func _meter(rect: Rect2, amount: int, total: int, ink: Color) -> void:
+	var gap := 3.0
+	var step := (rect.size.x + gap) / total
+	for i in total:
+		draw_rect(Rect2(rect.position + Vector2.RIGHT * step * i, Vector2(step - gap, rect.size.y)), ink if i < amount else Style.Edge)
+
+func _paint() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Color("#131a30"))
+	Art.wash(self, Rect2(0, 0, size.x, 100), Color("#31304b"), Color("#19233e"))
+	Art.wash(self, Rect2(DetailX, 100, size.x - DetailX, 628), Color("#242c4a"), Color("#19223d"))
+	draw_rect(Rect2(0, 728, size.x, 92), Color("#10182d"))
+	for y in [100, 728]:
+		draw_line(Vector2(0, y), Vector2(size.x, y), Art.Rule)
+	draw_line(Vector2(DetailX, 100), Vector2(DetailX, 728), Art.Rule)
+	draw_rect(Rect2(Vector2.ZERO, size), Style.Edge, false, 1)
+	var center := Vector2(61, 50)
+	draw_arc(center, 23, 0, TAU, 48, Style.Gold, 1.4, true)
+	Style.spark(self, center, 19, Style.Gold)
+	Style.spark(self, center + Vector2(18, -16), 7, Style.Paper)
+	_meter(Rect2(464, 65, 292, 9), used, build.capacity(), Style.Mint)
+	var id: StringName = ids[choice]
+	for j in Skills.GROUPS[Skills.group(id)].size():
+		var y: int = ListTop + j * RowStep - 2
+		if j: draw_line(Vector2(42, y), Vector2(670, y), Color(Art.Rule, 0.65))
+	var level := levels[choice]
+	var count: int = build.progress.tapes.get(id, 0)
+	var goals := Skills.thresholds(id)
+	var start: int = goals[level - 1] if level else 0
+	var track := Rect2(755, 680, 500, 8)
+	if level < 3:
+		_meter(track, count - start, goals[level] - start, Style.Gold)
+	else:
+		_meter(track, 1, 1, Style.Mint)
+	var active := level - 1
+	if level:
+		Art.wash(self, Rect2(742, RankTop + active * RankStep, 520, 108), Color("#3d3b55"), Color("#2b324e"))
+	var top := Vector2(762, RankTop + 54)
+	draw_line(top, top + Vector2.DOWN * 2 * RankStep, Style.Edge, 2)
+	for i in 3:
+		var point := top + Vector2.DOWN * RankStep * i
+		draw_circle(point, 9, Color("#222a45"), true, -1, true)
+		Art.diamond(self, point, 8, Style.Gold if i == active else Style.Quiet, level > i)

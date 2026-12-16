@@ -24,8 +24,14 @@ var dock := Panel.new()
 var item_dock := Panel.new()
 var side := Panel.new()
 var portrait := Portrait.new()
+var portrait_flip := Button.new()
+var portrait_facing := Portrait.Facing.AUTO
+var portrait_back_slot: StringName
+var _before_preview_slot: StringName
+var _before_preview_facing := Portrait.Facing.AUTO
 var anatomy := Panel.new()
 var anatomy_list := VBoxContainer.new()
+var region_scroll := ScrollContainer.new()
 var gear_surface := Panel.new()
 var model_home: Control
 var selected_heading := Label.new()
@@ -46,6 +52,8 @@ var proficiency_value := Label.new()
 var room_plate := PanelContainer.new()
 var shift_home := MarginContainer.new()
 var map_header := Control.new()
+var run_clock := Label.new()
+var _shown_seconds := -1
 var meters := HBoxContainer.new()
 var endurance := Vital.new("体力", 0, Color("#70e2c1"), 0.5)
 var mana := preload("res://factory/mana_meter.gd").new("魔力", 1, Color("#b7a2ff"))
@@ -53,7 +61,10 @@ var pleasure := Vital.new("快感", 2, Color("#f8a5bb"), 0.5)
 var fall := Vital.new("摔倒积蓄", 3, Color("#ffbd77"))
 var eq_heading := HBoxContainer.new()
 var first_worn: StringName
+var _before_suit: StringName
 var equipment_meta := Label.new()
+var reach_hint := Label.new()
+var reach_tint := Style.Mint
 var action_box := VBoxContainer.new()
 var action_home: Control
 var action_nodes: Array[Control] = []
@@ -112,16 +123,34 @@ func _ready() -> void:
 	_surface(item_dock, Style.Midnight)
 	_surface(side, Style.Ocean)
 	add_child(portrait)
+	add_child(portrait_flip)
+	_button(portrait_flip, "")
+	portrait_flip.hide()
+	portrait_flip.pressed.connect(_flip_portrait)
 	status_home = sheet.effects.get_parent()
 	sheet.selection_changed.connect(_sync_selection)
+	sheet.rope_preview_changed.connect(_show_rope_preview)
 	_surface(anatomy, Style.Midnight)
 	_surface(gear_surface, Style.Ocean)
 	anatomy.add_child(anatomy_list)
+	region_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	region_scroll.follow_focus = true
+	anatomy_list.add_child(region_scroll)
+	sheet.part_index.minimum_size_changed.connect(_layout, CONNECT_DEFERRED)
+	sheet.selection_changed.connect(_reveal_selection, CONNECT_DEFERRED)
+	region_scroll.resized.connect(_reveal_selection, CONNECT_DEFERRED)
+	sheet.part_index.resized.connect(_reveal_selection, CONNECT_DEFERRED)
 	side.add_child(shift_home)
 	map_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(map_header)
 	map_header.draw.connect(_draw_map_header)
 	map_header.add_child(meters)
+	map_header.add_child(run_clock)
+	_text(run_clock, "", 18, Style.Print)
+	run_clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	run_clock.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	run_clock.accessibility_name = "本局用时"
+	_sync_clock()
 	meters.item_rect_changed.connect(map_header.queue_redraw)
 	meters.add_theme_constant_override("separation", 16)
 	fall.base_color = pleasure.color
@@ -138,7 +167,7 @@ func _ready() -> void:
 		column.add_theme_constant_override("separation",4)
 		attrs.add_child(column)
 		var label := Label.new()
-		_text(label, entry[0], 14, Muted)
+		_text(label, entry[0], 16, Style.Print)
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		column.add_child(label)
 		var value: Control = entry[1]
@@ -151,6 +180,10 @@ func _ready() -> void:
 	gear_surface.add_child(eq_heading)
 	eq_heading.add_child(model_column)
 	eq_heading.add_theme_constant_override("separation", 7)
+	gear_surface.add_child(reach_hint)
+	_text(reach_hint, "", 15, Style.Mint)
+	reach_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	reach_hint.hide()
 	gear_surface.add_child(side_scroll)
 	side_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	side_scroll.follow_focus = true
@@ -163,12 +196,13 @@ func _ready() -> void:
 	title_stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_stack.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	eq_heading.add_child(title_stack)
-	_text(selected_heading,"",18,Style.Gold)
+	_text(selected_heading,"",20,Style.Gold)
 	selected_heading.add_theme_font_override("font", DisplayFont)
 	selected_heading.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	selected_heading.mouse_filter = Control.MOUSE_FILTER_PASS
+	selected_heading.resized.connect(_fit_equipment_title)
 	title_stack.add_child(selected_heading)
-	_text(equipment_meta,"",14,Style.Quiet)
+	_text(equipment_meta,"",16,Style.Print)
 	equipment_meta.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	equipment_meta.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_stack.add_child(equipment_meta)
@@ -214,7 +248,7 @@ func _ready() -> void:
 	pause_button.tooltip_text = "暂停游戏" if OS.has_feature("mobile") else "暂停游戏（Esc）"
 	pause_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	room_row.add_child(pause_button)
-	_text(location, "", 16, Paper)
+	_text(location, "", 18, Paper)
 	location.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	var inset := StyleBoxEmpty.new()
 	inset.content_margin_left = 0
@@ -236,10 +270,20 @@ func _ready() -> void:
 		bar.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
 		bar.draw.connect(_draw_group.bind(bar,color))
 		var text := Label.new()
-		_text(text,entry[0],14,color)
+		_text(text,entry[0],16,color)
 		bar.add_child(text)
-		_place(text,15,0,40,20)
+		_place(text,15,0,40,22)
 		bars.append(bar)
+	_text(spells.context, "", 16)
+	spells.context.hide()
+	spells.context.clip_text = true
+	spells.context.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	bars[1].add_child(spells.context)
+	spells.context.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	spells.context.offset_left = 58
+	spells.context.offset_right = -22
+	spells.context.offset_bottom = -76
+	spells.context.visibility_changed.connect(bars[1].queue_redraw)
 	bag.panel_bounds = bars[2]
 	bag.caption.clip_text = true
 	bag.caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -249,6 +293,7 @@ func _ready() -> void:
 	bag.alignment = BoxContainer.ALIGNMENT_CENTER
 	moves.add_theme_constant_override("separation", 5)
 	spells.actions.minimum_size_changed.connect(_layout, CONNECT_DEFERRED)
+	moves.minimum_size_changed.connect(_layout, CONNECT_DEFERRED)
 	attrs.minimum_size_changed.connect(_layout, CONNECT_DEFERRED)
 	meters.minimum_size_changed.connect(_layout, CONNECT_DEFERRED)
 	bag.minimum_size_changed.connect(_layout, CONNECT_DEFERRED)
@@ -258,9 +303,11 @@ func _ready() -> void:
 	_layout()
 	_actions_location()
 	actor.body.equipment_changed.connect(_equipment_changed)
-	actor.body.nipple_rings_changed.connect(portrait.show_equipment.bind(actor.body).unbind(1))
 	actor.inventory.changed.connect(_refresh_actions)
-	actor.posture_changed.connect(func(_p): _refresh_actions())
+	actor.posture_changed.connect(func(_p):
+		_refresh_actions()
+		_sync_equipment_label()
+	)
 	actor.stamina_changed.connect(_sync_endurance)
 	mana.bind(actor)
 	actor.pleasure.value_changed.connect(_sync_pleasure)
@@ -271,6 +318,10 @@ func _ready() -> void:
 	_sync_fall()
 	_equipment_changed()
 
+func _reveal_selection() -> void:
+	if region_scroll.is_visible_in_tree() and sheet.selected in sheet.points:
+		region_scroll.ensure_control_visible(sheet.points[sheet.selected])
+
 func _actions_location() -> void:
 	var in_sheet: bool = sheet.backdrop.visible
 	sheet.tracks.vertical = in_sheet
@@ -278,11 +329,15 @@ func _actions_location() -> void:
 	if sheet.effects.get_parent() != status_parent:
 		sheet.effects.reparent(status_parent,false)
 		sheet.effects.set_sidebar(not in_sheet)
-	var list_host: Control = sheet.region_home if in_sheet else anatomy_list
+	region_scroll.visible = not in_sheet
+	var list_host: Control = sheet.region_home if in_sheet else region_scroll
 	if sheet.part_index.get_parent() != list_host:
 		sheet.part_index.reparent(list_host,false)
 		sheet.part_index.size_flags_vertical = Control.SIZE_EXPAND_FILL if in_sheet else Control.SIZE_FILL
-		if not in_sheet: list_host.move_child(sheet.part_index,0)
+		sheet.part_index.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var tabs_host: Control = sheet.part_index if in_sheet else anatomy_list
+		sheet.region_tabs.reparent(tabs_host,false)
+		tabs_host.move_child(sheet.region_tabs,0)
 	var model_host: Control = model_home if in_sheet else model_column
 	if sheet.studio.get_parent() != model_host:
 		sheet.studio.reparent(model_host,false)
@@ -307,34 +362,105 @@ func _modal_changed() -> void:
 		_refresh_actions()
 
 func _equipment_changed() -> void:
+	var was_suited := first_worn == Binding.SUIT_FRONT
 	first_worn = &""
-	for point in sheet.points:
-		if actor.body.is_worn(point):
-			first_worn = point
-			break
-	portrait.show_equipment(actor.body)
-	if first_worn != &"" and not actor.body.binding_at(sheet.selected) and not sheet.backdrop.visible and not sheet.field_read:
-		sheet._select(first_worn)
+	var suited: bool = actor.body.is_worn(Binding.SUIT_FRONT)
+	var just_suited := suited and not was_suited
+	if just_suited: _before_suit = sheet.selected
+	if suited:
+		first_worn = Binding.SUIT_FRONT
+	else:
+		for point in sheet.points:
+			if actor.body.is_worn(point) and not actor.body.covered_by_tape(point):
+				first_worn = point
+				break
+	portrait.show_equipment(actor.body, sheet.rope_preview)
+	# Accessories do not move focus away from a deliberately selected empty site.
+	var fallback: bool = first_worn != &"" and not actor.body.binding_at(sheet.selected) and not actor.body.binding_at(first_worn).is_accessory
+	if (fallback or (just_suited and actor.body.covered_by_suit(sheet.selected))) and not sheet.backdrop.visible and not sheet.field_read and not actor.casting_equipment_spell():
+		var lost_band: bool = sheet.selected in actor.body.BAND_SITES and actor.body.is_worn(&"armbinder")
+		if was_suited and not suited and sheet.selected in Binding.SUIT_ZIPS and actor.body.is_worn(_before_suit):
+			sheet._select(_before_suit)
+		else:
+			sheet._select(&"armbinder" if lost_band else first_worn)
 	else:
 		_sync_selection()
 
+func _flip_portrait() -> void:
+	portrait_facing = Portrait.Facing.BACK if portrait.figure.visible else Portrait.Facing.FRONT
+	_sync_portrait()
+
+func _show_rope_preview() -> void:
+	portrait.show_equipment(actor.body, sheet.rope_preview)
+	_sync_portrait()
+	_layout()
+
+func _sync_portrait() -> void:
+	var slot := Portrait.back_slot(sheet.body, portrait.upper_rope)
+	if slot != portrait_back_slot:
+		# A temporary fitting must not undo a pinned view of unchanged equipment.
+		if slot == &"rope_upper":
+			_before_preview_slot = portrait_back_slot
+			_before_preview_facing = portrait_facing
+		var restore := portrait_back_slot == &"rope_upper" and slot == _before_preview_slot
+		portrait_facing = _before_preview_facing if restore else Portrait.Facing.AUTO
+		portrait_back_slot = slot
+	if sheet.rope_home:
+		# Keep a single live portrait, including its facing and animation clock.
+		sheet.rope_home.visible = sheet.trying and slot == &"rope_upper"
+		var host: Control = sheet.rope_home if sheet.rope_home.visible else self
+		if portrait.get_parent() != host:
+			portrait.reparent(host, false)
+			portrait_flip.reparent(host, false)
+	portrait_flip.visible = slot != &""
+	portrait.show_facing(sheet.body, sheet.selected, portrait_facing)
+	portrait_flip.text = "显示背后立绘" if portrait.figure.visible else "显示正面立绘"
+
 func _sync_selection() -> void:
 	side_scroll.scroll_vertical = 0
+	_sync_portrait()
+	_sync_equipment_label()
+	_layout()
+
+func _fit_equipment_title() -> void:
+	var label_width := DisplayFont.get_string_size(selected_heading.text,HORIZONTAL_ALIGNMENT_LEFT,-1,20).x
+	var points := 20 if label_width <= selected_heading.size.x else 17
+	if selected_heading.get_theme_font_size("font_size") != points:
+		selected_heading.add_theme_font_size_override("font_size",points)
+
+func _sync_equipment_label() -> void:
 	var selected_item: Binding = sheet.body.binding_at(sheet.selected)
-	portrait.show_armbinder(selected_item != null and (selected_item.is_sleeve or selected_item.kind in [Binding.Kind.SHOULDER_STRAP, Binding.Kind.REINFORCEMENT_BELT]))
 	var part: String = sheet.names_by_point[sheet.selected]
 	if selected_item:
-		selected_heading.text = selected_item.display_name
+		var combo := selected_item.upper_rope
+		if combo:
+			selected_heading.text = Binding.Upper.FRONT_NAMES[combo.front] if sheet.selected in Binding.Upper.FRONT_SLOTS else Binding.Upper.BACK_NAMES[combo.back]
+		else:
+			selected_heading.text = selected_item.display_name
 		var facts := PackedStringArray([part])
 		if selected_item.level > 0: facts.append("%d 级" % selected_item.level)
-		if selected_item.has_lock: facts.append("已锁")
+		elif selected_item.kind in Binding.SHACKLES: facts.append("无等级")
+		if sheet.body.covered_by_suit(sheet.selected): facts.append("拘束衣覆盖")
+		elif sheet.body.covered_by_tape(sheet.selected): facts.append("胶带覆盖")
+		elif selected_item.locked_at(sheet.selected): facts.append("已锁")
 		equipment_meta.text = " · ".join(facts)
 	else:
 		selected_heading.text = part if first_worn != &"" else "未穿戴装备"
 		equipment_meta.text = "空位" if first_worn != &"" else ""
-	selected_heading.tooltip_text = selected_heading.text
+	selected_heading.tooltip_text = selected_item.display_name if selected_item else selected_heading.text
 	equipment_meta.visible = not equipment_meta.text.is_empty()
-	_layout()
+	equipment_meta.tooltip_text = equipment_meta.text
+	_fit_equipment_title()
+	var show_reach: bool = selected_item != null and not sheet.backdrop.visible and actor.escape.has_reach_hint(sheet.selected)
+	var changed := show_reach != reach_hint.visible
+	reach_hint.visible = show_reach
+	if show_reach:
+		var removable: bool = actor.escape.can_untie(sheet.selected)
+		reach_tint = Style.Gold if removable else Style.Mint
+		reach_hint.text = sheet.hand_hint(sheet.selected)
+		reach_hint.add_theme_color_override("font_color", reach_tint)
+		gear_surface.queue_redraw()
+	if changed: _layout()
 
 func _refresh_actions() -> void:
 	if not sheet.backdrop.visible and not practice.shade.visible:
@@ -356,7 +482,8 @@ func _layout() -> void:
 	var stats_height := ceilf(meters.get_combined_minimum_size().y) + 20.0
 	var has_item: bool = sheet.body.is_worn(sheet.selected)
 	var head_height := 52.0 if has_item else 36.0
-	var actions_top := head_height + 14.0
+	var hint_height := 30.0 if reach_hint.visible else 0.0
+	var actions_top := head_height + 14.0 + hint_height
 	var gear_height := 46.0
 	if has_item:
 		gear_height = clampf(actions_top + operations.get_combined_minimum_size().y + 10.0, 145.0, 240.0)
@@ -373,29 +500,50 @@ func _layout() -> void:
 	_place(side, width, 0, remainder, rail_top)
 	_place(shift_home, 0, 0, remainder, stats_height)
 	_place(map_header, 12, 0, width-24, stats_height)
-	# For long names, use the free space before the history button first.
+	# Leave the clock and history button in place even before the first event.
+	var clock_right: float = map_header.size.x - hud.event_log.ToggleSize - 6.0
+	_place(run_clock, clock_right - 94.0, 0, 94.0, stats_height)
 	var room_end := room_plate.get_combined_minimum_size().x + 26
-	var meter_width := minf(720, minf(width - 360, map_header.size.x - room_end - 60))
-	var meter_x := maxf(room_end, roundf((map_header.size.x - meter_width) * .5))
+	var meter_end := run_clock.position.x - 26.0
+	var meter_width := minf(720, minf(width - 360, meter_end - room_end))
+	var meter_x := clampf(roundf((map_header.size.x - meter_width) * .5), room_end, meter_end - meter_width)
 	_place(meters, meter_x, 10, meter_width, stats_height-20)
 	var body_height := gear_top - stats_height
-	_place(portrait, width, (stats_height + rail_top - portrait_h) * 0.5, portrait_w, portrait_h)
+	# Keep the equipment column fixed and use any spare height before shrinking the art.
+	var flip_h := maxf(40.0, portrait_flip.get_combined_minimum_size().y) if portrait_flip.visible else 0.0
+	portrait_h = minf(portrait_h, rail_top - stats_height - flip_h)
+	if portrait.get_parent() == self:
+		_place(portrait, width, (stats_height + rail_top - portrait_h - flip_h) * 0.5, portrait_w, portrait_h)
+		if portrait_flip.visible:
+			_place(portrait_flip, width, portrait.get_rect().end.y, portrait_w, flip_h)
+	else:
+		var frame: Vector2 = sheet.rope_home.custom_minimum_size
+		_place(portrait, 0, 40, frame.x, frame.y - flip_h - 40)
+		_place(portrait_flip, 0, frame.y - flip_h, frame.x, flip_h)
 	portrait.figure.offset_bottom = -12
 	_place(anatomy, width + portrait_w, stats_height, column_w, body_height)
 	var attrs_height := attrs.get_combined_minimum_size().y
 	var attrs_top := 5.0
 	_place(attrs, 10, attrs_top, column_w-20, attrs_height)
 	_place(attribute_rule, 10, attrs_height+10, column_w-20, 1)
-	_place(anatomy_list, 10, attrs_height+17, column_w-20,body_height-attrs_height-30)
+	var list_h := body_height - attrs_height - 25.0
+	if sheet.part_index.get_parent() == region_scroll:
+		# Pin the tabs and leave a row for status icons below long lists.
+		var free: float = list_h - sheet.region_tabs.get_combined_minimum_size().y - 2 * anatomy_list.get_theme_constant("separation")
+		region_scroll.custom_minimum_size.y = minf(sheet.part_index.get_combined_minimum_size().y, maxf(0, free - 48))
+	_place(anatomy_list, 10, attrs_height+17, column_w-20,list_h)
 	_place(gear_surface, width + portrait_w, gear_top, column_w, gear_height)
 	var inset := 10.0
 	_place(eq_heading, inset, 4, column_w - inset*2, head_height)
+	if reach_hint.visible:
+		_place(reach_hint, inset + 25, head_height + 7, column_w - inset * 2 - 25, hint_height)
 	if model_column.visible:
 		_place(side_scroll, inset, actions_top, column_w - inset*2, gear_height-actions_top-10.0)
 	gear_surface.queue_redraw()
 	# Keep the rightmost tray anchored below the equipment it can affect.
-	var motion_w := 318.0
-	var magic_w: float = spells.fit_row(width - motion_w - 132 - 48)
+	var tech_min: float = moves.get_combined_minimum_size().x
+	var motion_w := clampf(width - 48 - tech_min - spells.minimum_row_width(), 292, 318)
+	var magic_w: float = spells.fit_row(width - motion_w - maxf(132,tech_min) - 48)
 	var tech_x := 24.0 + motion_w
 	var tech_w := width - motion_w - magic_w - 48
 	var magic_x := tech_x + tech_w + 12
@@ -412,7 +560,9 @@ func _layout() -> void:
 
 func _draw_group(bar: Panel, tint: Color) -> void:
 	Style.spark(bar,Vector2(6,10),7,tint)
-	bar.draw_line(Vector2(51,10),Vector2(bar.size.x-4,10),Color(tint,.25))
+	if bar.size.x < 88: return
+	if bar != bars[1] or not spells.context.visible:
+		bar.draw_line(Vector2(54,10),Vector2(bar.size.x-20,10),Color(tint,.25))
 	for i in 3:
 		var end := Vector2(bar.size.x-2-i*5,7)
 		bar.draw_line(end-Vector2(3,-6),end,Color(tint,.75-i*.18),1.5,true)
@@ -421,28 +571,42 @@ func _draw_equipment_header() -> void:
 	var height := eq_heading.position.y + eq_heading.size.y + 3.0
 	gear_surface.draw_rect(Rect2(0,0,gear_surface.size.x,height),Color("#223346"))
 	gear_surface.draw_rect(Rect2(0,10,3,height-20),Style.Gold)
+	if reach_hint.visible:
+		var row := Rect2(0, height, gear_surface.size.x, reach_hint.size.y)
+		gear_surface.draw_rect(row, Color(reach_tint, 0.10))
+		var icon := Rect2(10, row.get_center().y - 10, 20, 20)
+		gear_surface.draw_texture_rect(sheet.CommandFace.symbol_texture(&"hands"), icon, false, reach_tint)
 
 func _sync_endurance() -> void:
 	endurance.display(actor.stamina, actor.stamina_limit, actor.exhausted)
 
 func _sync_pleasure(_change := 0.0) -> void:
-	pleasure.display(actor.pleasure.value, actor.pleasure.MAXIMUM)
+	pleasure.display(actor.pleasure.value, actor.pleasure.maximum)
 
 func _sync_fall() -> void:
 	var base: float = actor.fall_baseline()
 	var maximum: float = actor.fall_limit()
 	fall.display(minf(base + actor.balance.added, maximum), maximum, actor.balance.checking(), base)
 
+func _sync_clock() -> void:
+	var seconds := floori(hud.factory.run_seconds + 0.000001)
+	if seconds == _shown_seconds: return
+	_shown_seconds = seconds
+	run_clock.text = "%02d:%02d:%02d" % [floori(seconds / 3600.0), floori(seconds / 60.0) % 60, seconds % 60]
+
 func _process(_delta: float) -> void:
+	_sync_clock()
 	# Temporary dexterity changes can move the limit even with no new jumps.
 	_sync_fall()
-	strength_readout.display(actor.current_strength, actor.strength, sheet.effects.environment_bonus)
+	strength_readout.display(actor.personal_strength_at(sheet.selected), actor.strength, sheet.effects.environment_bonus)
 	var dexterity: int = actor.dexterity_at(sheet.selected)
 	var binding = actor.body.binding_at(sheet.selected)
 	if binding: dexterity = binding.action_dexterity(dexterity)
 	if dexterity != _shown_dexterity:
+		_sync_equipment_label()
 		_shown_dexterity = dexterity
 		dexterity_value.text = str(dexterity)
+		dexterity_value.add_theme_color_override("font_color", Style.PrintedGreen if dexterity > actor.dexterity else Paper)
 	if not sheet.backdrop.visible and not practice.shade.visible:
 		var fixture = hud.factory.nearby_crevice()
 		var installed = fixture.item if fixture else null

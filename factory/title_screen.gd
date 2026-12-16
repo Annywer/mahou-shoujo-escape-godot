@@ -7,6 +7,7 @@ const DebugScene := "res://pixel_top/debug_factory.tscn"
 const Portrait := preload("res://factory/art/title_character.png")
 const Matte := preload("res://factory/title_character.gdshader")
 var character := Sprite2D.new()
+const DisplayOptions := preload("res://factory/display_options.gd")
 const Device := preload("res://factory/input_device.gd")
 const Finish := preload("res://factory/interface_finish.gd")
 const NightSky := preload("res://factory/art/title_sky.svg")
@@ -19,6 +20,7 @@ const CoverSize := Vector2(1440, 900)
 @onready var abilities: Button = $Menu/Actions/Abilities
 @onready var exit_button: Button = $Menu/Exit
 
+const Loot := preload("res://factory_loot.gd")
 const Alert := preload("res://factory/alert_rules.gd")
 
 func _ready() -> void:
@@ -32,13 +34,15 @@ func _ready() -> void:
 	move_child(character, 0)
 	resized.connect(_layout_cover)
 	_layout_cover()
-	var resolution := preload("res://factory/display_options.gd").new()
+	var resolution := DisplayOptions.new()
 	resolution.position = Vector2(78, 796)
 	resolution.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
 	resolution.add_theme_color_override("font_color",Finish.Quiet)
 	resolution.add_theme_stylebox_override("normal",Finish.box(Color("#161d34"),Color("#444966"),12,4,5))
 	resolution.add_theme_stylebox_override("hover",Finish.box(Finish.Plate,Finish.Highlight,12,4,5))
 	$Menu.add_child(resolution)
+	if OS.has_feature("android"):
+		_add_compat_switch()
 	var switch := preload("res://factory/marker_switch.gd").new()
 	switch.position = Vector2(328,796)
 	switch.size = Vector2(136,38)
@@ -86,10 +90,19 @@ func _ready() -> void:
 		control.add_theme_font_size_override("font_size",20)
 		control.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
 		row.add_child(control)
+	var bonus := Label.new()
+	bonus.name = "MediaBonus"
+	bonus.position = Vector2(78,642)
+	bonus.add_theme_font_size_override("font_size",16)
+	bonus.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
+	$Menu.add_child(bonus)
 	number.share(slider)
 	slider.value_changed.connect(func(amount:float):
 		Alert.initial = int(amount)
 		var tier := Alert.tier_for(Alert.initial)
+		var rates := Loot.media_bonus(Alert.initial)
+		bonus.text = "资料与录像带　罕见 +%s%%　稀有 +%s%%" % [String.num(rates.x / 100.0,2),String.num(rates.y / 100.0,2)]
+		bonus.add_theme_color_override("font_color",Finish.Gold if amount > 0 else Finish.Quiet)
 		level.text = Alert.NAMES[tier]
 		level.add_theme_color_override("font_color",Strip.Tones[tier])
 		track.bg_color = Strip.Tones[tier]
@@ -121,6 +134,32 @@ func _ready() -> void:
 	if get_tree().has_meta(&"load_error"):
 		_open_saves()
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		if $Menu.visible:
+			get_tree().quit()
+		else:
+			Device.navigate_back(get_viewport())
+
+func _add_compat_switch() -> void:
+	var button := CheckButton.new()
+	button.name = "PortraitCompat"
+	button.position = Vector2(78,792)
+	button.size = Vector2(240,46)
+	button.text = "立绘兼容模式"
+	button.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
+	button.add_theme_font_size_override("font_size",19)
+	button.add_theme_stylebox_override("normal",Finish.box(Color("#161d34"),Color("#444966"),12,4,5))
+	button.button_pressed = DisplayOptions.portrait_compat
+	button.toggled.connect(func(enabled: bool):
+		if DisplayOptions.store_option("portrait","compatibility",enabled):
+			DisplayOptions.portrait_compat = enabled
+		else:
+			button.set_pressed_no_signal(DisplayOptions.portrait_compat)
+			button.text = "保存失败"
+	)
+	$Menu.add_child(button)
+
 func _open_saves() -> void:
 	$Menu.hide()
 	var menu := preload("res://factory/save_menu.gd").new()
@@ -132,7 +171,7 @@ func _open_saves() -> void:
 
 func _launch(scene: String) -> void:
 	if scene == DebugScene and not BuildMode.allows_tools(): return
-	if Build.new().sensitivity_remaining() != 0:
+	if scene != DebugScene or Build.new().sensitivity_remaining() != 0:
 		_open_abilities(scene)
 	else:
 		get_tree().change_scene_to_file(scene)
@@ -141,9 +180,16 @@ func _open_abilities(scene := "") -> void:
 	$Menu.hide()
 	var window := preload("res://factory/talent_menu.gd").new()
 	window.launch_after_save = not scene.is_empty()
-	window.closed.connect(func(): $Menu.show(); abilities.grab_focus())
+	var origin := abilities if scene.is_empty() else (debug_button if scene == DebugScene else start_button)
+	var restore := func():
+		$Menu.show()
+		origin.grab_focus()
+	window.closed.connect(restore)
 	if not scene.is_empty():
-		window.saved.connect(func(): get_tree().change_scene_to_file.call_deferred(scene))
+		window.saved.connect(func():
+			window.closed.disconnect(restore)
+			get_tree().change_scene_to_file.call_deferred(scene)
+		)
 	add_child(window)
 
 func _guide_link(caption: String, x: int, help: bool) -> void:

@@ -2,6 +2,7 @@ extends Node2D
 
 signal hold_notice_changed(message: String)
 signal mana_absorption_started
+signal spell_aim_changed(previous, current)
 
 const Playfield := preload("res://factory/playfield.gd")
 const Pickup := preload("res://factory/item_pickup.gd")
@@ -16,8 +17,10 @@ const Patrol := preload("res://factory/patrol.gd")
 const ManaSpring := preload("res://factory/mana_spring.gd")
 const MagicBolt := preload("res://factory/magic_bolt.gd")
 const ShockCapsule := preload("res://items/shock_capsule.gd")
-var throw_limit_ring: Line2D
-var impact_ring: Line2D
+const BURST_RADIUS := 48.0
+@onready var area_aim := preload("res://factory/area_aim.gd").new()
+@onready var throw_button: Button = $Overlay/Location/InventoryBar.throw_button
+var _aim_screen := Vector2.INF
 const INFO_RANGE := 20.0
 enum Detail { BED, WALL, DOOR, OPEN_DOOR, LOCKER, OPEN_LOCKER, KNOB, CREVICE, READER, DRONE, BOX, RACK, CRATE }
 const BED_INFO := ["单人床", "薄床垫搁在方形钢架上。", Detail.BED]
@@ -51,8 +54,19 @@ const DOOR_SPEED_FACTOR := 0.50
 const DIFFICULT_GRIP_SPEED := 0.25
 const HOLD_BASE := 3.0
 const HOLD_PER_BINDING := 1.0
-var aimed_spell: Actor.Spell
-var channel: ManaSpring
+var aimed_spell: Actor.Spell:
+	set(next):
+		if aimed_spell == next: return
+		var previous := aimed_spell
+		aimed_spell = next
+		if next: throw_button.button_pressed = false
+		_reset_preview()
+		spell_aim_changed.emit(previous, next)
+var channel: ManaSpring:
+	set(next):
+		channel = next
+		spell_fx.set_spring(next)
+var run_seconds := 0.0
 @onready var mana_springs := $ManaSprings.get_children()
 var hold_target: Node2D
 var _hold_source: StringName = &""
@@ -77,8 +91,14 @@ var cell_walls: Array[Rect2] = []
 
 func _ready() -> void:
 	$Overlay.add_child(walk_stick)
+	add_child(area_aim)
+	throw_button.toggled.connect(_on_throw_toggled)
+	$InputDevice.changed.connect(_sync_throw_button)
+	player.inventory.changed.connect(_sync_throw_button)
+	_sync_throw_button()
 	walk_stick.changed.connect(func(axis: Vector2): player.set_touch_axis(axis, walk_stick.sprinting))
 	player.actions_interrupted.connect(_interrupt_actions)
+	player.vibration_started.connect(_flash_vibration)
 	player.techniques.strike.connect(_melee_strike)
 	player.bolt_fired.connect(_launch_bolt)
 	for unit: Patrol in $Patrols.get_children():
@@ -108,6 +128,7 @@ func _ready() -> void:
 		ground.stock(ground.initial_item, player.support_height_at)
 		_register_ground(ground)
 	player.item_to_ground.connect(_drop_item)
+	player.knife_conjured.connect(_drop_item.bind(true, Vector2.INF, Vector2.ZERO, true))
 	player.fall_item_dropped.connect(_drop_item.bind(false, Vector2.INF, Vector2.ZERO, true))
 	player.posture_changed.connect(_cancel_hold.unbind(1))
 	process_physics_priority = 2
@@ -115,6 +136,7 @@ func _ready() -> void:
 	player.spell_cast.connect(perception.on_spell_cast)
 	player.spell_cast.connect(func(_spell, result, _method):
 		if result == Actor.Spell.Result.STARTED:
+			_cancel_aim()
 			_cancel_hold()
 	)
 	player.door_resistance = _motion_factor
@@ -171,6 +193,14 @@ func _patrol_changed(unit: Patrol) -> void:
 
 func _melee_strike(move: Actor.Techniques.Move, direction: Vector2, reach: float, heights: int, damage: int) -> void:
 	var origin := player.marker.global_position
+	var moves := player.techniques
+	if move == Actor.Techniques.Move.PUNCH and moves.swing_ranged:
+		var wave := MagicBolt.new()
+		wave.direction = direction
+		wave.damage = damage
+		add_child(wave)
+		wave.launch_wave(player,$Sight,moves.swing_strong)
+		return
 	# Reacquire on each swing, including held punches. Measure reach to the near rim.
 	var nearest: PhysicsBody2D
 	var best := INF
@@ -200,6 +230,8 @@ func _melee_strike(move: Actor.Techniques.Move, direction: Vector2, reach: float
 		# Keep the movement heading and posture footprint independent from the attack.
 		player.techniques.swing_angle = Vector2.UP.angle_to(aim)
 		nearest.take_hit(damage, move == Actor.Techniques.Move.KICK)
+		if nearest is Patrol and move == Actor.Techniques.Move.PUNCH and moves.wave_rank >= 2:
+			nearest.push_back(aim * moves.PUSH_DISTANCE * (2.0 if moves.swing_strong else 1.0))
 	elif move == Actor.Techniques.Move.KICK and not ducts.is_empty():
 		var ray := PhysicsRayQueryParameters2D.create(origin, origin + direction * reach, 1, [player.get_rid()])
 		ray.hit_from_inside = true
@@ -219,31 +251,10 @@ func lock_visible(target: Node2D) -> bool:
 	return target in openables and target.has_lock and $Sight.can_see(target.handle_toward(player.global_position), false, true)
 
 func _burst(point: Vector2) -> void:
-	const RADIUS := 48.0
 	for unit: Patrol in $Patrols.get_children():
-		if unit.global_position.distance_to(point) <= RADIUS:
+		if unit.global_position.distance_to(point) <= BURST_RADIUS:
 			unit.take_hit(12, false)
-	spell_fx.flash(Actor.Spell.Effect.BURST, point, RADIUS)
-
-func _new_ring(radius: float, tint: Color) -> Line2D:
-	var ring := Line2D.new()
-	ring.closed = true
-	ring.width = 1.5
-	ring.default_color = tint
-	for i in 48:
-		ring.add_point(Vector2.from_angle(TAU*i/48.0)*radius)
-	ring.z_index = 5
-	add_child(ring)
-	return ring
-
-func _pulse_ring(point: Vector2, radius: float, tint: Color) -> void:
-	var ring := _new_ring(radius,tint)
-	ring.global_position = point
-	ring.scale = Vector2.ONE*0.25
-	var tween := ring.create_tween()
-	tween.tween_property(ring, "scale", Vector2.ONE, 0.18)
-	tween.tween_property(ring, "modulate:a", 0.0, 0.23)
-	tween.tween_callback(ring.queue_free)
+	spell_fx.flash(Actor.Spell.Effect.BURST, point, BURST_RADIUS)
 
 func _held_capsule() -> ShockCapsule:
 	var bag := player.inventory
@@ -257,24 +268,68 @@ func _throw_allowed(at: Vector2) -> bool:
 		return false
 	return player.global_position.distance_to(at) <= ShockCapsule.THROW_REACH[player.body.arm_grade] and $Sight.can_see(at,false,true) and $RoomSight.clear_between(player.global_position,at)
 
-func _update_throw_preview() -> void:
-	var held := _held_capsule()
-	if not held or not is_processing_unhandled_input() or player.restraint_controls or aimed_spell:
-		if throw_limit_ring:
-			throw_limit_ring.hide()
-			impact_ring.hide()
+func _sync_throw_button() -> void:
+	throw_button.visible = $InputDevice.using_touch and _held_capsule() != null
+	throw_button.button_pressed = false
+
+func _on_throw_toggled(active: bool) -> void:
+	if active and aimed_spell:
+		aimed_spell = null
+	_reset_preview()
+
+func _reset_preview() -> void:
+	_aim_screen = Vector2.INF
+	area_aim.hide()
+
+func _cancel_aim() -> void:
+	aimed_spell = null
+	throw_button.button_pressed = false
+
+func _area_point(screen: Vector2) -> Vector2:
+	if not Playfield.rect(get_viewport_rect().size).has_point(screen) or get_viewport().gui_get_hovered_control():
+		return Vector2.INF
+	return get_canvas_transform().affine_inverse() * screen
+
+func _update_area_preview() -> void:
+	if player.casting == Actor.Talents.BURST:
+		area_aim.present(player.global_position, player.casting_location(), 0.0, BURST_RADIUS, true, player.cast_progress)
 		return
-	if not throw_limit_ring:
-		throw_limit_ring = _new_ring(1.0,Color("#93c6ce90"))
-		impact_ring = _new_ring(ShockCapsule.RADIUS,Color("#86f3de"))
-	var reach:float = ShockCapsule.THROW_REACH[player.body.arm_grade]
-	throw_limit_ring.global_position = player.global_position
-	throw_limit_ring.scale = Vector2.ONE * reach
-	throw_limit_ring.width = 0.6 / reach
-	throw_limit_ring.show()
-	var at := get_global_mouse_position()
-	impact_ring.global_position = at
-	impact_ring.visible = not get_viewport().gui_get_hovered_control() and _throw_allowed(at)
+	var burst := aimed_spell == Actor.Talents.BURST
+	var touch: bool = $InputDevice.using_touch
+	var capsule := not aimed_spell and (not touch or throw_button.button_pressed) and _held_capsule() != null
+	if not (burst or capsule) or not is_processing_unhandled_input() or player.restraint_controls:
+		area_aim.hide()
+		return
+	var at := _area_point(_aim_screen if touch else get_viewport().get_mouse_position())
+	if burst:
+		area_aim.present(player.global_position, at, 0.0, BURST_RADIUS, at.is_finite() and $Sight.view().has_point(at))
+	else:
+		var reach: float = ShockCapsule.THROW_REACH[player.body.arm_grade]
+		area_aim.present(player.global_position, at, reach, ShockCapsule.RADIUS, at.is_finite() and _throw_allowed(at))
+
+func _finish_area_drag(event: InputEventMouseButton) -> void:
+	_aim_screen = Vector2.INF
+	var point := _area_point(event.position)
+	if event.canceled or not point.is_finite():
+		_cancel_aim()
+	elif throw_button.button_pressed:
+		_throw_capsule(point)
+	elif aimed_spell == Actor.Talents.BURST:
+		_cast_at(point)
+
+func _cast_at(at: Vector2) -> void:
+	if aimed_spell == Actor.Talents.REMOTE:
+		for door in openables:
+			if (door.contains_pointer(at) or door.points_at_handle(at)) and lock_visible(door):
+				player.cast_spell(aimed_spell, &"", door)
+				aimed_spell = null
+				return
+		_blocked("请选择视野内的锁")
+	elif $Sight.view().has_point(at):
+		player.cast_spell(aimed_spell, &"", null, &"", at)
+		aimed_spell = null
+	else:
+		_blocked("目标不在视野内")
 
 func _throw_capsule(at: Vector2) -> bool:
 	var item := _held_capsule()
@@ -284,25 +339,18 @@ func _throw_capsule(at: Vector2) -> bool:
 		return false
 	player.inventory.remove_at(player.inventory.selected)
 	player.voluntary_action.emit()
-	var sprite := Sprite2D.new()
-	sprite.texture = item.icon
-	sprite.scale = Vector2.ONE * 0.13
-	sprite.z_index = 6
-	add_child(sprite)
-	sprite.global_position = player.global_position
-	var flight := sprite.create_tween()
-	flight.tween_property(sprite,"global_position",at,0.22)
-	flight.tween_callback(func():
-		var count := 0
-		for unit: Patrol in $Patrols.get_children():
-			if unit.global_position.distance_to(at) <= ShockCapsule.RADIUS and $RoomSight.clear_between(at,unit.global_position):
-				if unit.health > 0: count += 1
-				unit.take_hit(0,true,ShockCapsule.SECONDS)
-		player.action_reported.emit("震荡弹 · 击晕了 %d 个目标" % count if count else "震荡弹未命中", &"info")
-		_pulse_ring(at,ShockCapsule.RADIUS,Color("#86f3de"))
-		sprite.queue_free()
-	)
+	var flight := preload("res://factory/capsule_flight.gd").new()
+	add_child(flight)
+	flight.launch(item.icon, player.global_position, at, _resolve_capsule.bind(at))
 	return true
+
+func _resolve_capsule(at: Vector2) -> void:
+	var count := 0
+	for unit: Patrol in $Patrols.get_children():
+		if unit.global_position.distance_to(at) <= ShockCapsule.RADIUS and $RoomSight.clear_between(at,unit.global_position):
+			if unit.health > 0: count += 1
+			unit.take_hit(0,true,ShockCapsule.SECONDS)
+	player.action_reported.emit("震荡弹 · 击晕了 %d 个目标" % count if count else "震荡弹未命中", &"info")
 
 func lock_in_reach(target: Node2D) -> bool:
 	if not target is Openable or not target.has_lock or target.is_queued_for_deletion() or target not in openables:
@@ -311,11 +359,7 @@ func lock_in_reach(target: Node2D) -> bool:
 	return player.global_position.distance_to(point) <= Openable.HAND_REACH and $RoomSight.sees(point)
 
 func _gripped_fixture() -> Openable:
-	if player.inventory.handle_slot >= 0:
-		for fixture in openables:
-			if fixture.is_gripped():
-				return fixture
-	return null
+	return player.grip_owner() as Openable
 
 func _spring_in_reach(spring: ManaSpring) -> bool:
 	return spring.reachable(player) and $RoomSight.sees(spring.global_position)
@@ -348,15 +392,19 @@ func _sync_nearby_items() -> void:
 	if is_node_ready():
 		_item_area = area
 
-func cycle_pickup_wheel(event: InputEventMouseButton) -> bool:
+func cycle_pickup_wheel(event: InputEventMouseButton, scope: Node2D = null) -> bool:
 	if not event.pressed or event.button_index not in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		return false
-	return cycle_pickup(-1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1)
+	return cycle_pickup(-1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1, scope)
 
-func cycle_pickup(step := 1) -> bool:
-	if player.restraint_controls or player.movement_locked or aimed_spell or not is_processing_unhandled_input():
+func cycle_pickup(step := 1, scope: Node2D = null) -> bool:
+	if hold_target or player.restraint_controls or player.movement_locked or aimed_spell or not is_processing_unhandled_input():
 		return false
 	var current := interaction_target()
+	return _cycle_target(current, step, scope)
+
+func _cycle_target(current: Node2D, step: int, scope: Node2D) -> bool:
+	if scope and scope not in pickup_choices: return false
 	if pickup_choices.size() < 2 or current not in pickup_choices:
 		return false
 	_chosen_pickup = pickup_choices[posmod(pickup_choices.find(current) + step, pickup_choices.size())]
@@ -490,7 +538,8 @@ func describe_fixture(subject: Variant, inspect_contents := true) -> Array:
 	if subject is Rect2:
 		return WALL_INFO if subject in cell_walls else ["混凝土墙", WALL_INFO[1], Detail.WALL]
 	if subject is Patrol:
-		return [subject.title, subject.description(), Detail.DRONE if subject.kind == Patrol.Kind.DRONE else Detail.BOX,"",{"height":subject.heights}]
+		var cargo: Dictionary = perception.sensed_cargo(subject)
+		return [subject.title, subject.description()+cargo.summary, Detail.DRONE if subject.kind == Patrol.Kind.DRONE else Detail.BOX,"",{"height":subject.heights,"cargo":cargo.items}]
 	if subject is AccessDoor.Reader:
 		if subject.get_parent().free_passage:
 			return ["门禁读卡器", "无需刷卡，靠近即可通行。", Detail.READER]
@@ -516,7 +565,7 @@ func describe_fixture(subject: Variant, inspect_contents := true) -> Array:
 		return [str(subject.get_meta(&"survey_title", subject.name)), str(subject.get_meta(&"survey_description", "")), -1]
 	return []
 
-func fixture_info(action_target: Node2D) -> Array:
+func fixture_info(action_target: Node2D, with_install_hint := false) -> Array:
 	var subject: Variant = _nearby_fixture(action_target)
 	if action_target is Pickup and action_target.item:
 		perception.observe(action_target.item)
@@ -529,7 +578,11 @@ func fixture_info(action_target: Node2D) -> Array:
 	if subject is Node and subject == locker and locker.opened and locker.shelf.item:
 		perception.observe(locker.shelf.item)
 	var site := crevice_for(subject)
-	return describe_fixture(subject, site != null and site == nearby_crevice())
+	var nearby := site != null and site == nearby_crevice()
+	var info := describe_fixture(subject, nearby)
+	if with_install_hint and nearby and not site.item:
+		info[1] += "\n" + WallCrevice.install_hint(player.inventory)
+	return info
 
 func _nearby_fixture(action_target: Node2D) -> Variant:
 	var point := player.position
@@ -720,7 +773,18 @@ func _cancel_hold(completed := false) -> void:
 	_held_seconds = 0.0
 	_mouse_drag = Vector2.ZERO
 
+func _flash_vibration() -> void:
+	var flash := ColorRect.new()
+	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	flash.color = Color(1.0,0.26,0.57,0.25)
+	$Overlay.add_child(flash)
+	flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var fade := flash.create_tween()
+	fade.tween_property(flash,"modulate:a",0.0,0.32)
+	fade.tween_callback(flash.queue_free)
+
 func _interrupt_actions() -> void:
+	_cancel_aim()
 	_tap_detail = -1
 	_cancel_hold()
 	var trial = $Overlay/Location/StruggleTrial
@@ -807,15 +871,25 @@ func _finish_interaction(target: Node2D, slot: int, source: StringName, displace
 	var message := _interaction_line(target, slot, cue, true)
 	if target is Pickup:
 		var item: Actor.Item = target.transfer_item(player, slot)
+		# Holding and crouching suspend the normal proximity query.
+		var advance := cue == &"take" and target == _chosen_pickup
+		if advance and pickup_choices.is_empty():
+			interaction_target()
 		if not target.take(player, nudge):
 			return false
+		if advance and pickup_choices.size() > 1:
+			var row := pickup_choices.find(target)
+			if row >= 0:
+				_chosen_pickup = pickup_choices[row + 1 if row + 1 < pickup_choices.size() else row - 1]
+		if cue == &"stow" and slot == Actor.Inventory.Slot.FEET:
+			player.foot_item_placed.emit(item)
 		perception.observe(item)
 	elif target.has_lock:
 		var tool:=player.inventory.item_at(slot)
 		if tool and tool.use_method==Actor.Body.Binding.Method.PICK:
 			begin_door_pick(target,slot)
 			return true
-		if not target.unlock():
+		if not _unlock_fixture(target):
 			return false
 		player.inventory.use_held(slot)
 	else:
@@ -828,6 +902,12 @@ func _finish_interaction(target: Node2D, slot: int, source: StringName, displace
 	player.action_resolved.emit(true)
 	return true
 
+func _unlock_fixture(target: Openable) -> bool:
+	if not target.unlock():
+		return false
+	spell_fx.flash(Actor.Spell.Effect.UNLOCK, target.handle_toward(player.global_position))
+	return true
+
 func begin_door_pick(target: Openable, slot: int, saved := {}) -> void:
 	var tool := player.inventory.item_at(slot)
 	var message := _interaction_line(target,slot,_interaction_cue(target,slot,false),true)
@@ -837,7 +917,7 @@ func begin_door_pick(target: Openable, slot: int, saved := {}) -> void:
 		if result==PickTrial.Result.CANCEL:
 			player.action_reported.emit("取消开锁", &"info")
 			return
-		if result==PickTrial.Result.OPEN and not target.unlock():return
+		if result==PickTrial.Result.OPEN and not _unlock_fixture(target):return
 		player.inventory.use_held(slot)
 		player.action_reported.emit(message if result==PickTrial.Result.OPEN else "开锁失败", &"unlock" if result==PickTrial.Result.OPEN else &"blocked")
 		player.action_resolved.emit(result==PickTrial.Result.OPEN), part, saved)
@@ -895,17 +975,25 @@ func set_field_input_enabled(enabled: bool) -> void:
 	set_process_unhandled_input(enabled)
 	if not enabled:
 		walk_stick.clear()
-		aimed_spell = null
+		_cancel_aim()
 		_tap_detail = -1
 		_cancel_hold()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		_tap_detail = -1
+		if is_node_ready(): _cancel_aim()
 		if not (player and player.menu_paused):
 			_cancel_hold()
 
 func _input(event: InputEvent) -> void:
+	if _aim_screen.is_finite() and event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
+		if event is InputEventMouseMotion:
+			_aim_screen = event.position
+		elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+			_finish_area_drag(event)
+			get_viewport().set_input_as_handled()
+			return
 	if event.device == InputEvent.DEVICE_ID_EMULATION and not walk_stick.contacts.is_empty():
 		if event is InputEventMouseMotion:
 			walk_stick.drag(0,event.position)
@@ -945,21 +1033,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouse and not Playfield.rect(get_viewport_rect().size).has_point(event.position):
 		return
-	if aimed_spell and event is InputEventMouseButton and event.is_action_pressed("move_to_pointer"):
-		var at: Vector2 = get_canvas_transform().affine_inverse() * event.position
-		if aimed_spell == Actor.Talents.REMOTE:
-			for door in openables:
-				if (door.contains_pointer(at) or door.points_at_handle(at)) and lock_visible(door):
-					player.cast_spell(aimed_spell, &"", door)
-					aimed_spell = null
-					break
-		elif $Sight.view().has_point(at):
-			player.cast_spell(aimed_spell, &"", null, &"", at)
-			aimed_spell = null
+	if event is InputEventMouseButton and event.is_action_pressed("move_to_pointer"):
+		if event.device == InputEvent.DEVICE_ID_EMULATION and (throw_button.button_pressed or aimed_spell == Actor.Talents.BURST):
+			_aim_screen = event.position
+			get_viewport().set_input_as_handled()
+			return
 		if aimed_spell:
-			_blocked("请选择视野内的锁" if aimed_spell == Actor.Talents.REMOTE else "目标不在视野内")
-		get_viewport().set_input_as_handled()
-		return
+			_cast_at(get_canvas_transform().affine_inverse() * event.position)
+			get_viewport().set_input_as_handled()
+			return
 	if $PatrolEncounter.is_towing() and event.is_action_pressed("move_to_pointer"):
 		_begin_steering(event)
 		get_viewport().set_input_as_handled()
@@ -1036,7 +1118,8 @@ func _begin_steering(event: InputEventMouseButton) -> void:
 		player.pointer_steering = true
 
 func _physics_process(delta: float) -> void:
-	_update_throw_preview()
+	run_seconds += delta
+	_update_area_preview()
 	exit_gate.advance(delta, player)
 	if channel:
 		if player.locked or player.restraint_controls or not _spring_in_reach(channel):

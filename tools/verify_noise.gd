@@ -31,6 +31,10 @@ func run() -> void:
 	await scene_changed
 	await process_frame
 	var p: Actor = current_scene.player
+	# The starting loadout can have no impact-triggered gear.
+	p.body.primary_family = State.Binding.Family.LEATHER
+	p.body.equip_binding(&"vagina_outer")
+	check(p.body.fall_stimulus() > 0.01, "impact can cross the threshold")
 	p.noise_made.connect(func(cue, _origin): cues.append(cue))
 	for kind in [Kind.BALL_GAG, Kind.HARNESS_GAG]:
 		for variant in [false, true]:

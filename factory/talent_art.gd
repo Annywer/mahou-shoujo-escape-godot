@@ -4,6 +4,8 @@ const Style := preload("res://factory/interface_finish.gd")
 const Tones := [Color("#ffb39e"), Color("#83dce9"), Color("#c5aaff")]
 const Rule := Color("#394566")
 const Gold := Style.Gold
+const SPELL_STEP := 61
+const SPELL_HEIGHT := SPELL_STEP - 3
 
 static func wash(c: CanvasItem, r: Rect2, left: Color, right: Color) -> void:
 	c.draw_polygon(PackedVector2Array([r.position,Vector2(r.end.x,r.position.y),r.end,Vector2(r.position.x,r.end.y)]),PackedColorArray([left,right,right,left]))
@@ -66,9 +68,9 @@ static func sheet(c: Control) -> void:
 	c.draw_set_transform(Vector2.ZERO)
 	for i in 3:
 		_stat(c,i)
-	for i in 6:
-		var y := 110 + i*69
-		c.draw_line(Vector2(806,y+66), Vector2(1260,y+66),Color("#8a95cd31"))
+	for i in preload("res://player/talent_build.gd").OPTIONS.size() - 1:
+		var y := 110 + i * SPELL_STEP + SPELL_HEIGHT
+		c.draw_line(Vector2(806,y), Vector2(1260,y),Color("#8a95cd31"))
 	c.draw_line(Vector2(806,600), Vector2(1260,600),Rule)
 	diamond(c,Vector2(803,600),4,Style.Highlight)
 	wash(c,Rect2(15,558,732,174),Color("#ee80bd0c"),Color("#ee80bd03"))
@@ -115,24 +117,25 @@ static func track(c: CanvasItem, i: int, value: int) -> void:
 static func spell_row(button: Button, cost: int) -> void:
 	var on := button.button_pressed
 	var tint := Gold if on else Style.Highlight
+	var mid := button.size.y * 0.5
 	if on:
-		wash(button,Rect2(0,2,484,62),Color("#f0bd6b40"),Color("#f5d6a308"))
-		button.draw_rect(Rect2(0,8,3,50),Gold)
-	diamond(button,Vector2(35,33),29,Color(tint,0.10))
-	diamond(button,Vector2(35,33),29,Color(tint,0.38),false)
+		wash(button,Rect2(0,2,484,button.size.y-4),Color("#f0bd6b40"),Color("#f5d6a308"))
+		button.draw_rect(Rect2(0,8,3,button.size.y-16),Gold)
+	diamond(button,Vector2(35,mid),mid-2,Color(tint,0.10))
+	diamond(button,Vector2(35,mid),mid-2,Color(tint,0.38),false)
 	for i in cost:
-		var p := Vector2(395-i*22,33)
+		var p := Vector2(395-i*22,mid)
 		diamond(button,p,9,tint)
 		diamond(button,p,5,Color("#4c4e72"))
 		Style.spark(button,p,4,tint)
-	var center := Vector2(455,33)
+	var center := Vector2(455,mid)
 	if not button.toggle_mode:
 		var muted := Color("#99a5c7")
 		button.draw_arc(center - Vector2(0,3),6,PI,TAU,20,muted,2,true)
-		button.draw_rect(Rect2(446,30,18,14),muted)
+		button.draw_rect(Rect2(446,mid-3,18,14),muted)
 		button.draw_circle(center+Vector2(0,3),2,Style.Ink,true,-1,true)
 		button.draw_line(center+Vector2(0,3),center+Vector2(0,7),Style.Ink,2)
 	else:
 		diamond(button,center,16,Gold if on else Style.Quiet,on)
 		if on:
-			button.draw_polyline(PackedVector2Array([Vector2(448,33),Vector2(453,38),Vector2(462,27)]),Style.Ink,3,true)
+			button.draw_polyline(PackedVector2Array([center+Vector2(-7,0),center+Vector2(-2,5),center+Vector2(7,-6)]),Style.Ink,3,true)

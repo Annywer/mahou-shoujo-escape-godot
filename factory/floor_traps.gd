@@ -2,35 +2,35 @@ extends Node2D
 
 const Actor := preload("res://player/player.gd")
 const Encounter := preload("res://factory/patrol_encounter.gd")
-const Routes := preload("res://factory/patrol_routes.gd")
-enum Kind { BIND, STIMULUS, MARK, ALARM, HEELS }
+enum Kind { BIND, STIMULUS, MARK, ALARM, HEELS, VIBRATION }
 const COUNT := [20, 30, 40, 50]
-const NAMES := ["拘束陷阱", "快感陷阱", "淫纹陷阱", "警报陷阱", "高跟鞋陷阱"]
+const NAMES := ["拘束陷阱", "快感陷阱", "淫纹陷阱", "警报陷阱", "高跟鞋陷阱", "震动陷阱"]
 const GRID := 32.0
 const HALF := 9.0
-const PATROL_RANGE := 28.0
-const FLASH := [Color("#ffbb64"), Color("#f980ac"), Color("#d693ff"), Color("#ff5749"), Color("#ff8568")]
+const UNROLLED := -1
+const FLASH := [Color("#ffbb64"), Color("#f980ac"), Color("#d693ff"), Color("#ff5749"), Color("#ff8568"), Color("#ba98ff")]
 
 var rng := RandomNumberGenerator.new()
 var actor: Actor
 var encounter: Encounter
 var sites: Array[Vector2] = []
-var alarm_sites: Array[Vector2] = []
 var plates: Dictionary[Vector2i, int] = {}
 var spent: Dictionary[Vector2i, bool] = {}
 var _pulse := 0.0
-var _flash_at := Vector2.ZERO
-var _flash_color := Color.WHITE
+var _flash := Node2D.new()
+var _flash_kind := Kind.BIND
 var _previous: Dictionary[Vector2i, int] = {}
 
 func configure(player: Actor, manager: Encounter, blocked: Array[Rect2]) -> void:
 	actor = player
 	encounter = manager
 	process_physics_priority = 2
+	# The plates only change on placement and activation. Animate the rim separately.
+	add_child(_flash)
+	_flash.draw.connect(_draw_flash)
 	# A fixed lattice keeps a grounded step to one lookup. A new layout takes
 	# different cells, without having to rebuild the static obstacle index.
 	var floor_node := get_parent()
-	var routes := Routes.posts(floor_node)
 	var known := {}
 	for patch: Dictionary in floor_node.patches:
 		var area: Rect2 = patch.area.grow(-HALF-1)
@@ -46,29 +46,18 @@ func configure(player: Actor, manager: Encounter, blocked: Array[Rect2]) -> void
 				if known.has(at) or at.distance_to(actor.global_position) < 52: continue
 				known[at] = true
 				var room: String = floor_node.location_at(at)
-				if room in ["", "东侧出口"]: continue
+				if room in ["", "东侧出口", "出口"]: continue
 				if obstacles.any(func(rect: Rect2): return rect.has_point(at)): continue
-				if room == "环廊" and _near_route(at,routes):
-					alarm_sites.append(at)
-				else:
-					sites.append(at)
+				sites.append(at)
 	encounter.alert_changed.connect(_top_up)
 	reset_layout()
-
-# Use the seven permanent circuits. Reserves can withdraw after an alert decrease.
-static func _near_route(at: Vector2, routes: Array) -> bool:
-	for index in Routes.BASE.size():
-		var points: PackedVector2Array = routes[index].points
-		for j in points.size():
-			if at.distance_to(Geometry2D.get_closest_point_to_segment(at,points[j-1],points[j])) <= PATROL_RANGE:
-				return true
-	return false
 
 func reset_layout() -> void:
 	_previous = plates
 	plates = {}
 	spent.clear()
 	_pulse = 0.0
+	_flash.hide()
 	set_process(false)
 	_top_up()
 
@@ -77,18 +66,14 @@ func _top_up() -> void:
 	if remaining <= 0: return
 	# Alert changes never rearm a spent plate or put a new one under the player.
 	# Keep the source arrays in map order so the RNG state alone can resume a draw.
-	var regular := sites.duplicate()
-	var alarms := alarm_sites.duplicate()
-	var batch: Array = []
+	var candidates := sites.duplicate()
 	for i in remaining:
-		if batch.is_empty(): batch = Kind.values()
-		var kind: int = batch.pop_at(rng.randi_range(0,batch.size()-1))
-		if not _place(kind, alarms if kind == Kind.ALARM else regular):
-			push_error("No free pressure plate site for kind %d" % kind)
+		if not _place(candidates):
+			push_error("No free pressure plate site")
 			break
 	queue_redraw()
 
-func _place(kind: int, candidates: Array[Vector2]) -> bool:
+func _place(candidates: Array[Vector2]) -> bool:
 	while not candidates.is_empty():
 		var index := rng.randi_range(0,candidates.size()-1)
 		var point := candidates[index]
@@ -96,9 +81,13 @@ func _place(kind: int, candidates: Array[Vector2]) -> bool:
 		candidates.pop_back()
 		var key := Vector2i(point/GRID)
 		if plates.has(key) or _previous.has(key) or actor.global_position.distance_squared_to(point) < 48*48: continue
-		plates[key] = kind
+		plates[key] = UNROLLED
 		return true
 	return false
+
+# Only the position is fixed. Ignore preset kinds stored by older saves.
+func _roll_kind() -> int:
+	return rng.randi_range(0, Kind.VIBRATION if actor.has_motors() else Kind.HEELS)
 
 func _physics_process(_delta: float) -> void:
 	if actor.being_escorted or (actor.bed and actor.bed.transferring): return
@@ -110,9 +99,11 @@ func _physics_process(_delta: float) -> void:
 	var offset := (at-center).abs()
 	if maxf(offset.x,offset.y) > HALF: return
 	spent[key] = true
-	var kind := plates[key]
-	_flash_at = center
-	_flash_color = FLASH[kind]
+	var kind := _roll_kind()
+	_flash.position = center
+	_flash.show()
+	_flash.queue_redraw()
+	_flash_kind = kind
 	_pulse = .52
 	set_process(true)
 	queue_redraw()
@@ -121,34 +112,78 @@ func _physics_process(_delta: float) -> void:
 		Kind.ALARM: encounter.trigger_alarm(center)
 		Kind.MARK: actor.pleasure.apply_mark()
 		Kind.HEELS: encounter.alert.fit_trap_gear(actor.body, &"footwear")
-		Kind.STIMULUS:
-			for slot in [&"nipples",&"vagina_outer"]:
-				encounter.alert.fit_trap_gear(actor.body, slot)
+		Kind.STIMULUS: encounter.alert.stimulus_trap(actor.body, encounter.rng)
+		Kind.VIBRATION: actor.start_overdrive()
 		Kind.BIND: encounter.alert.bind_trap(actor.body, encounter.rng)
 
 func _process(delta: float) -> void:
 	_pulse = maxf(0.0,_pulse-delta)
-	if _pulse <= 0: set_process(false)
-	queue_redraw()
+	if _pulse <= 0:
+		_flash.hide()
+		set_process(false)
+	else:
+		_flash.queue_redraw()
 
 func _draw() -> void:
 	for key in plates:
 		var at := Vector2(key)*GRID
 		var used := spent.has(key)
 		var panel := Rect2(at-Vector2.ONE*HALF,Vector2.ONE*(HALF*2))
-		draw_rect(panel,Color("#131b2736") if used else Color("#bdcfc414"))
-		draw_rect(panel,Color("#17212d80"),false,.5)
+		# Live plates borrow the floor seams. The stamped cross stays visible after activation.
+		draw_rect(panel, Color("#131b2736") if used else Color("#11192408"))
+		draw_rect(panel, Color("#17212d80") if used else Color("#1119242e"), false, 0.5 if used else 0.32)
+		var bolt := Vector2.ONE * (1.06 if used else 0.72)
+		var bolt_color := Color("#283339b0") if used else Color("#10192350")
 		for sx in [-1,1]:
 			for sy in [-1,1]:
 				var p := at+Vector2(sx,sy)*(HALF-1.6)
-				draw_rect(Rect2(p-Vector2.ONE*.53,Vector2.ONE*1.06),Color("#283339b0"))
+				draw_rect(Rect2(p - bolt * 0.5, bolt), bolt_color)
+		if not used: continue
 		for i in range(-1,2):
 			var slot := at+Vector2(i*2.3,0)
-			draw_line(slot-Vector2(.5,1.6),slot+Vector2(.5,1.6),Color("#17223288") if used else Color("#eed391aa"),.74)
-		if used:
-			draw_line(panel.position+Vector2(3,3),panel.end-Vector2(3,3),Color("#202531a8"),1.2)
-			draw_line(panel.position+Vector2(3,15),panel.end-Vector2(3,15),Color("#202531a8"),1.2)
-	if _pulse>0:
-		var t := _pulse/.52
-		var edge := Vector2.ONE*(HALF+11*(1-t))
-		draw_rect(Rect2(_flash_at-edge,edge*2),Color(_flash_color,t),false,1.5)
+			draw_line(slot-Vector2(.5,1.6),slot+Vector2(.5,1.6),Color("#17223288"),.74)
+		draw_line(panel.position+Vector2(3,3),panel.end-Vector2(3,3),Color("#202531a8"),1.2)
+		draw_line(panel.position+Vector2(3,15),panel.end-Vector2(3,15),Color("#202531a8"),1.2)
+
+func _draw_flash() -> void:
+	var t := 1.0 - _pulse / .52
+	var out := 1.0 - (1.0 - t) * (1.0 - t)
+	var tint := Color(FLASH[_flash_kind], 1.0 - smoothstep(0.38, 1.0, t))
+	var edge := Vector2.ONE * HALF
+	_flash.draw_rect(Rect2(-edge, edge * 2), Color(tint, 0.26 * (1.0 - t)))
+	_flash.draw_rect(Rect2(-edge, edge * 2), Color(tint, 1.0 - t), false, 0.9)
+	match _flash_kind:
+		Kind.ALARM:
+			# The noise cue already draws the alarm's expanding waves.
+			for side in [-1, 1]:
+				for i in 3:
+					var d := Vector2(side, 0).rotated((i - 1) * 0.48)
+					var p := d * (12.0 + 5.0 * out)
+					_flash.draw_line(p, p + d * (5.0 - 3.0 * t), tint, 1.7, true)
+		Kind.BIND:
+			for i in 4:
+				var d := Vector2.from_angle(i * PI / 2.0 + PI / 4.0)
+				var p := d * (22.0 - 11.0 * out)
+				_flash.draw_polyline(PackedVector2Array([p+d.rotated(-PI/4)*6, p, p+d.rotated(PI/4)*6]), tint, 1.5, true)
+		Kind.MARK:
+			for i in 6:
+				var a := i * PI / 3.0 + t
+				var p := Vector2.from_angle(a) * (11.0 + 5.0 * out)
+				_flash.draw_arc(Vector2.ZERO, p.length(), a-0.42, a+0.42, 12, tint, 0.85, true)
+				_flash.draw_line(p * 0.88, p * 1.2, tint, 1.4, true)
+		Kind.VIBRATION:
+			for side in [-1, 1]:
+				for i in 3:
+					var radius := 5.0 + 4.0 * i + 9.0 * out
+					var angle := PI if side < 0 else 0.0
+					_flash.draw_arc(Vector2.ZERO, radius, angle - 0.8, angle + 0.8, 16, tint, 1.5, true)
+		Kind.STIMULUS:
+			for i in 12:
+				var d := Vector2.from_angle(i * PI / 6.0)
+				var p := d * (HALF + out * (11.0 if i % 2 else 5.0))
+				_flash.draw_line(p - d * 3, p, tint, 1.4, true)
+		Kind.HEELS:
+			for side in [-1, 1]:
+				for i in 2:
+					var p := Vector2(side * 13, 7.0 - 13.0 * out + i * 5)
+					_flash.draw_polyline(PackedVector2Array([p + Vector2(-3,3), p, p + Vector2(3,3)]), tint, 1.2, true)

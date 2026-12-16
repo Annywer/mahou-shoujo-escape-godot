@@ -8,6 +8,8 @@ const Unlock := preload("res://factory/audio/field/unlock.wav")
 const Drop := preload("res://factory/audio/field/drop.wav")
 const Cut := preload("res://factory/audio/field/cut.wav")
 const Unfasten := preload("res://factory/audio/field/unfasten.wav")
+const Slide := preload("res://factory/audio/field/zip_slide.wav")
+const Snap := preload("res://factory/audio/field/zip_snap.wav")
 const Actions := {
 	&"card": preload("res://factory/audio/field/scan.wav"),
 	&"unlock": Unlock,
@@ -22,6 +24,7 @@ const Equipment := {
 	&"cut": Cut, &"severed": Cut,
 	&"oiled": preload("res://factory/audio/field/oil.wav"),
 	&"removed": Unfasten, &"slipped": Unfasten, &"escaped": Unfasten,
+	&"untied": Unfasten,
 }
 const Spells := {
 	Spell.Effect.PERCEPTION: preload("res://factory/audio/field/perception.wav"),
@@ -33,6 +36,7 @@ const Spells := {
 	Spell.Effect.CALM: preload("res://factory/audio/field/calm.wav"),
 	Spell.Effect.BURST: preload("res://factory/audio/field/burst.wav"),
 	Spell.Effect.BLADE: preload("res://factory/audio/field/blade.wav"),
+	Spell.Effect.TELEPORT: preload("res://factory/audio/field/invisible.wav"),
 }
 
 signal requested
@@ -50,7 +54,11 @@ func bind(actor: Actor) -> void:
 	actor.inventory.received.connect(_pickup)
 	actor.action_reported.connect(func(_words: String, cue: StringName): _offer(Actions.get(cue)))
 	actor.body.binding_notice.connect(func(_slot: StringName, _item: Binding, event: StringName): _offer(Equipment.get(event)))
+	# The zipper cue supersedes the generic removal sound in the same turn.
+	actor.zipper_opened.connect(func(forced: bool): _offer(Snap if forced else Slide))
 	actor.spell_cast.connect(_spell)
+	actor.techniques.strike.connect(func(_move,_direction,_reach,_heights,_damage):
+		if actor.techniques.swing_ranged: _offer(Spells[Spell.Effect.BOLT]))
 
 func _pickup(item: Actor.Item, _slot: int) -> void:
 	if item.document_id != &"":

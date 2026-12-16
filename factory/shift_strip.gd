@@ -78,6 +78,6 @@ func _draw() -> void:
 		draw_set_transform(Vector2.ZERO)
 
 func _draw_reading(title: String, value: String, tint: Color) -> void:
-	draw_string(FontBody, Vector2(22, -4), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Style.Quiet)
-	var points := 16 if FontBody.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x > 69 else 19
+	draw_string(FontBody, Vector2(22, -4), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Style.Print)
+	var points := 16 if FontBody.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x > size.x / 6.0 + 2 else 20
 	draw_string(FontBody, Vector2(22, 18), value, HORIZONTAL_ALIGNMENT_LEFT, -1, points, tint)

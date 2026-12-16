@@ -1,0 +1,791 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>数值实验室 · 逃出地下工厂</title>
+<style>*{box-sizing:border-box} :root{--ink:#202439;--muted:#737990;--line:#e5e7f1;--accent:#6554db;--tint:#f1efff;--bg:#f5f6fa;--mono:"Cascadia Mono","Consolas",monospace}body{margin:0;font:14px/1.55 "Segoe UI","Microsoft YaHei UI",sans-serif;color:var(--ink);background:var(--bg);font-variant-numeric:tabular-nums}button,input,select{font:inherit;color:inherit;accent-color:var(--accent)}button,select{cursor:pointer}button{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:8px 13px;border:1px solid #dfe1ec;border-radius:9px;background:white;white-space:nowrap;font-weight:550;font-size:13px}button:hover,select:hover{color:var(--accent);border-color:#b9b1fa}button:active{transform:translateY(1px)}:focus-visible{outline:3px solid #9d92fe;outline-offset:2px}button.primary{background:var(--accent);border-color:transparent;color:white}button.primary:hover{background:#5544c6}.icon{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}h1,h2,h3,p{margin:0}h1{font-size:25px;letter-spacing:.2px}h2{font-size:16px}h3{font-size:14px}small,.muted{color:var(--muted);font-size:12px}.line,.flex,.between{display:flex;align-items:center;gap:10px}.between{justify-content:space-between}.rail{position:fixed;width:205px;inset:0 auto 0 0;display:flex;flex-direction:column;background:#1d2138;color:#e8e9ff;overflow:auto;padding:25px 15px 16px;z-index:3}.brand{gap:11px;line-height:1.4;margin:0 5px 36px}.brand b{font-size:17px;letter-spacing:1px;color:#fff}.brand small{display:block;color:#aaaecd;font-size:11px;letter-spacing:1px}.mark{width:40px;height:44px;flex:none}.rail .label{font-size:11px;color:#999fbf;letter-spacing:2px;margin:0 13px 12px}.rail button{font-size:14px;justify-content:flex-start;border:0;font-weight:450;width:100%;padding:12px 14px;color:#bfc4de;background:none;gap:13px;margin-bottom:5px}.rail button:hover{color:white;background:#ffffff0d}.rail button.on{background:#6659da;color:white;font-weight:600;box-shadow:0 4px 16px #11152d33}.rail button.on:after{content:"";margin-left:auto;width:5px;height:5px;background:#d3cfff;border-radius:50%}.rail .icon{width:19px;height:19px}.rail hr{border:0;border-top:1px solid #ffffff17;margin:19px 9px}.railFoot{margin-top:auto;padding:36px 10px 4px;color:#adb3d3;font-size:12px}.railFoot .flex{margin:0 0 6px;color:#d5dafa}.dot{width:7px;height:7px;border-radius:50%;background:#5bcbb1;box-shadow:0 0 0 4px #5bcbb116}.main{margin-left:205px;padding:25px clamp(20px,2.25vw,42px);max-width:1760px}.top{margin:0 0 23px}.tag{display:inline-flex;background:#edebfc;color:#6355b9;border-radius:6px;padding:3px 9px;font-size:12px;white-space:nowrap}.layout{display:grid;grid-template-columns:clamp(286px,23vw,347px) minmax(0,1fr);gap:20px;align-items:start}.card{border:1px solid var(--line);border-radius:15px;background:white;box-shadow:0 2px 5px #242f6104;min-width:0}.block{padding:19px 20px}.block+.block{border-top:1px solid var(--line)}.textBtn{background:none;padding:3px;border:none;color:var(--muted);font-size:12px}.paramTitle{font-weight:650;font-size:15px}.paramTitle .icon{color:var(--accent)}.num{width:67px;padding:4px 5px;line-height:19px;font-weight:600;text-align:center;border-radius:7px;border:1px solid #dee1eb;background:#fbfbfe;font-family:var(--mono);font-size:14px;appearance:textfield;-moz-appearance:textfield}.num::-webkit-inner-spin-button{appearance:none}.num:focus{background:#fff;border-color:var(--accent)}.field{margin-top:15px}.field .between{gap:4px}.field label{font-weight:500;font-size:13px}.field .flex{gap:7px}.field.changed .num,.field.changed select{background:#f4f2ff;color:#5440d1;border-color:#c9c2ff}.attr{display:inline-grid;place-items:center;border-radius:7px;width:26px;height:26px;background:var(--soft);color:var(--col)}.attr .icon{width:17px;height:17px}.rng{display:block;width:100%;margin:10px 0 6px;height:6px;border:0;appearance:none;border-radius:9px;background:linear-gradient(to right,var(--col,var(--accent)) 0 var(--val),#eceef5 var(--val));cursor:pointer}.rng::-webkit-slider-thumb{appearance:none;height:14px;width:14px;border:3px solid var(--col,var(--accent));border-radius:50%;background:white;box-shadow:0 1px 4px #26316025}.rng::-moz-range-thumb{height:9px;width:9px;border:3px solid var(--col,var(--accent));border-radius:50%;background:white}.ticks{color:#8a90a6;font:11px var(--mono);margin-top:8px}.ticks i{height:4px;width:1px;background:#d5d9e6}.budget{padding:10px 12px;border-radius:8px;background:#f6f6fc;color:#646981;font-size:12px;margin-top:15px}.budget b{color:#5444c2}.budget.warn,.warn b{color:#ae5d26;background:#fff5e8}.seg{display:flex;gap:4px;padding:4px;border-radius:9px;background:#f2f3f8}.seg button{border:0;flex:1;background:none;padding:6px;color:#666e86;font-weight:500}.seg button.on{color:#5542d5;box-shadow:0 1px 4px #24295120;background:white;border-radius:6px;font-weight:650}.checks{display:grid;grid-template-columns:1fr 1fr;gap:12px 6px;margin-top:15px}.switch{display:flex;align-items:center;gap:7px;font-size:12px;cursor:pointer}.switch input{margin:0;appearance:none;width:28px;background:#d7dbe7;border-radius:10px;height:16px;padding:3px;cursor:pointer;flex:none}.switch input:checked{background:var(--accent)}.switch input:before{content:'';display:block;border-radius:50%;height:10px;width:10px;background:white;transition:transform .15s}.switch input:checked:before{transform:translateX(12px)}select,.entry{max-width:100%;border:1px solid #e0e3ee;background:#fff;border-radius:8px;padding:7px;font-size:13px}.field select{max-width:62%}summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}summary:after{content:'＋';color:#878ba1;font-weight:400;margin-left:auto}details[open]>summary:after{content:'−'}.aside details.block{padding:16px 20px}.aside{min-width:0}.chart{padding:21px 24px 14px}.chart select{border:0;font-weight:650;font-size:16px;background:#f5f5fb;padding:5px 7px}.chart .axis{font-size:13px;font-weight:500}.big{font:600 33px/1.3 var(--mono);letter-spacing:-1.5px}.unit{font-size:12px;color:var(--muted);font-weight:400;letter-spacing:0}.legend{display:flex;align-items:center;gap:16px;color:#737992;font-size:12px}.legend i{display:inline-block;width:18px;border-top:2px solid var(--accent);margin:0 6px 3px 0}.legend i.base{border-top:2px dashed #a0a7bf}.delta{font:600 12px var(--mono);padding:4px 7px;border-radius:6px;background:#f1f3f9;color:#858ca4}.plus{color:#08856b;background:#e0f7f1}.minus{color:#bb4f51;background:#feebeb}.graph{margin:4px 0 10px;position:relative;touch-action:pan-y;cursor:crosshair}.graph svg{display:block;width:100%;height:183px;overflow:visible}.tip{position:absolute;pointer-events:none;color:white;background:#262943;border-radius:7px;padding:6px 10px;top:10px;font-size:12px;box-shadow:0 4px 14px #10153430}.insight{display:flex;gap:9px;color:#635f88;background:#f6f5fe;border-radius:8px;padding:10px 12px;font-size:12px;align-items:center}.insight .icon{color:#7363dc}.right{display:grid;gap:18px;min-width:0}.table{overflow:hidden}.tableHead{padding:17px 21px}.search{display:flex;align-items:center;gap:7px;color:#9296aa;border:1px solid var(--line);padding:7px 9px;border-radius:8px;max-width:50%}.search:focus-within{border-color:#8676ee}.search input{border:0;width:146px;max-width:90%;padding:0;font-size:12px;color:var(--ink);outline:none}.search .icon{width:16px;height:16px}.tableRow{display:grid;grid-template-columns:minmax(104px,1.15fr) minmax(96px,1fr) 77px minmax(135px,2fr) 14px;gap:9px;align-items:center;text-align:left;width:100%;border:0;border-top:1px solid #eeeef5;padding:14px 20px;border-radius:0;white-space:normal;line-height:1.5;font-size:13px;font-weight:500}.tableRow.heading{background:#f8f9fc;color:#7d8299;font-size:12px;padding-block:10px}.tableRow:hover:not(.heading),.tableRow.active{background:#f9f8ff;color:#4938af;border-color:#e9e6fa}.tableRow b{font:600 15px var(--mono);color:#5140c3}.tableRow b.txt{font:500 12px "Microsoft YaHei UI",sans-serif}.tableRow .delta{justify-self:start}.tableRow .formula{font-size:12px;color:#63697e;overflow-wrap:anywhere}.tableRow .icon{width:15px;color:#9399b1}.active .icon{transform:rotate(90deg)}.detail{padding:0 20px 17px;background:#f9f8ff;color:#646880;font-size:13px}.detail code{font:11px/1.6 var(--mono);overflow-wrap:anywhere;color:#737991}.detail p{padding-bottom:8px}.detail .formula{font-weight:600;color:#494273}.detail button{padding:5px 8px;font-size:12px;margin-top:8px}.mini{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.mini label{font-size:12px}.mini .num{width:58px}.empty{padding:24px;text-align:center;color:var(--muted)}.foot{margin:15px 0;font-size:12px;color:#83899d}.wide{width:100%}.panel{padding:0;border:0;border-radius:18px;color:var(--ink);width:min(630px,94vw);max-height:89vh;box-shadow:0 18px 90px #16173235}.panel::backdrop{background:#17193366;backdrop-filter:blur(3px)}.dialogH{padding:20px 23px 12px;position:sticky;top:0;background:white;z-index:3;border-bottom:1px solid var(--line)}.dialogH p,.intro{font-size:12px;color:var(--muted);margin:8px 0}.dialogH .entry{width:100%;margin-top:8px}.panel .block{padding:18px 23px}.panel .num{width:90px}.panel h3{color:#5b4bc9}.panel .field{margin:11px 0}.panel .field .flex{gap:12px}.panel .field small{white-space:nowrap}.listItem{border-top:1px solid var(--line);padding:14px 0;gap:8px;flex-wrap:wrap}.listItem>span{overflow-wrap:anywhere;max-width:100%}.toast{position:fixed;bottom:30px;left:50%;transform:translateX(-50%);background:#222641;color:white;padding:11px 20px;border-radius:9px;z-index:20;box-shadow:0 10px 30px #16215025}.hide,[hidden]{display:none!important}.tabnum{font:12px var(--mono);color:#888da5}.help{font-size:13px;color:#6e7387}.help p{margin:8px 0 16px}.narrow{display:none}
+@media(min-width:1550px){.graph svg{height:218px}.tableRow{font-size:14px}.tableRow .formula{font-size:13px}.rail{width:226px}.main{margin-left:226px}}
+@media(max-width:1180px){.rail{width:170px;padding:22px 10px}.brand{gap:6px}.mark{width:32px}.brand b{font-size:15px}.main{margin-left:170px;padding:20px 16px}.layout{gap:14px;grid-template-columns:270px minmax(0,1fr)}.block,.aside details.block{padding:16px}.chart{padding:15px}.tableRow{padding:12px;gap:5px;grid-template-columns:1fr 1fr 62px 1.4fr 14px}.tableHead{padding:15px}.switch{font-size:12px}}
+@media(max-width:1010px){.rail{width:100%;position:static;display:grid;grid-template-columns:1fr auto;gap:10px;padding:11px 16px 8px}.rail .label,.rail hr,.railFoot,.brand small{display:none}.brand{margin:0}.mark{height:29px}.rail nav{display:flex;grid-column:1/-1;overflow:auto}.rail button{margin:0;width:auto;padding:8px 12px;font-size:13px;gap:6px}.rail button.on:after{display:none}.rail .railActions{display:flex;grid-area:1/2}.main{margin:0}.top{margin-bottom:15px}.railActions button{padding:7px}.layout{grid-template-columns:254px minmax(0,1fr)}.rail nav::-webkit-scrollbar{display:none}.chart select{font-size:14px}.chart .axis{font-size:12px}.tableRow{grid-template-columns:1.1fr 1fr 68px 14px}.tableRow .formula{grid-column:1/-1;grid-row:2}.heading .formula{display:none}.legend{gap:8px}.main h1{font-size:22px}}
+@media(max-width:760px){.layout{display:flex;flex-direction:column}.layout>*{width:100%}.main{padding:15px 10px}.top{flex-wrap:wrap;gap:10px}.top .flex{gap:6px}.top button,.rail button{font-size:12px;padding:7px 9px}.top .tag,.railActions button span{display:none}.sideCore{display:grid;grid-template-columns:1fr 1fr;gap:0 18px}.aside .block{padding:12px 14px}.aside details.block{padding:12px 14px}.num{width:56px;font-size:13px}.field{margin-top:10px}.checks{grid-template-columns:1fr 1fr 1fr}.switch{gap:5px}.wideLabel{display:none}.narrow{display:inline}.big{font-size:26px}.tableRow{grid-template-columns:1fr 1fr 60px 14px}.chart{padding:12px}.chart .axis{max-width:100px}.legend{font-size:11px}.line{gap:6px}.right{gap:14px}.graph svg{height:161px}.tableHead{padding:12px}.graph{margin-bottom:2px}.brand b{font-size:16px}.field label{font-size:12px}.top h1{font-size:19px}.panel .block,.dialogH{padding:15px}.panel .field .flex{gap:6px}.panel .num{width:70px}.aside details.block summary{font-size:13px}.top .icon{width:15px}}
+@media(max-width:430px){.checks{grid-template-columns:1fr 1fr}.sideCore{gap:0 12px}.top button{padding:7px}.main h1{font-size:17px}.top .flex{gap:4px}.legend i{width:12px;margin-right:4px}.chart select{max-width:155px}.chart .axis{max-width:90px}.top .muted{display:none}.ticks i:nth-child(even){display:none}.rail{padding:10px}.panel small{font-size:11px}.attr{width:21px;height:22px}}
+.filter{padding:0 20px 15px;display:flex;align-items:center;gap:7px;flex-wrap:wrap}.filter button{font-size:12px;padding:5px 13px;border-radius:7px;color:#656b84;border-color:#e7e8ef;font-weight:500}.filter button.on{color:#5a49c9;background:#eeebff;border-color:#d9d2ff;font-weight:600}.filter .help{line-height:1.7;font-size:12px;width:100%}.tableRow .delta{max-width:100%;white-space:normal;overflow-wrap:anywhere}.top{flex-wrap:wrap}.graph svg text{user-select:none}summary.paramTitle{font-size:14px}.attr{flex:none}@media(max-width:760px){.filter{gap:4px;padding:0 12px 10px}.filter button{padding:5px 10px}.rail nav button{flex:none}.graph .tip{max-width:100%}.tableHead h2{font-size:15px}.tableHead .tabnum{white-space:nowrap}.panel .field label{max-width:46%;overflow-wrap:anywhere}}
+/* Compact controls and result comparison */
+:root{--muted:#646c84}
+.block{padding:18px 20px}.field label,.switch{font-size:14px}.switch{min-height:28px}.stepper{display:inline-flex;align-items:center;background:#fafaff;border:1px solid #dde0ed;border-radius:8px;overflow:hidden;flex:none}
+.stepper button{background:#f5f5fc;color:#545a77;border:none;line-height:1;font-size:18px;width:31px;height:31px;padding:0;border-radius:0}.stepper button:hover{background:#eae7ff;color:#5f50ce}.stepper button:disabled{cursor:default;color:#c7cada}
+.stepper .num{background:#fff;box-shadow:inset 1px 0 #e4e6f0,inset -1px 0 #e4e6f0;border:none;border-radius:0;padding:5px 2px;width:52px;line-height:21px;font-size:15px}.stepper .num:focus{outline-offset:-2px;outline-width:2px}.panel .stepper .num{width:79px}.rng{margin:12px 0 8px;height:6px}.rng::-webkit-slider-thumb{height:16px;width:16px}.sideCore .field{margin:17px 0 21px}.field label{font-weight:550}.budget{font-size:13px}.checks{margin-top:12px;gap:7px 5px}.attr{width:26px;height:26px}
+#toggleChart{color:#6156be;background:#f3f1ff;border:none;font-size:12px;font-weight:500;padding:6px 9px}#toggleChart .icon{width:15px;height:15px}.tableHead{padding:19px 21px 14px}.filter{gap:8px;padding-bottom:14px}.filter button{font-size:13px;padding:6px 15px}.filter [data-act=changes]{margin-left:auto}.summary{padding:0 20px 14px;font-size:13px;color:#605993}.search input{font-size:13px;width:162px}
+.table{--columns:minmax(128px,1.6fr) minmax(82px,1fr) minmax(85px,1fr) minmax(60px,.65fr) 70px;--pad:20px}
+.result{position:relative;border-top:1px solid #eceef6}.table .tableRow{border:0;display:grid;grid-template-columns:var(--columns);gap:10px;align-items:center;padding:13px var(--pad);font-size:14px;min-height:62px;line-height:1.4;color:#292d46}
+.table .tableRow.heading{min-height:0;color:#737891;padding-block:10px;border-top:1px solid var(--line);font-size:13px}.tableRow.heading span:first-child{padding-left:22px}
+.result:hover,.result.expanded,.result .tableRow{background:transparent}.result:hover,.result.expanded{background:#f9f8ff}.resultName{display:flex;gap:8px;align-items:center}.resultName small{display:block;margin-top:4px;color:#717891;font-weight:400;font-size:12px}.resultName .icon{width:14px;height:14px;stroke-width:2.3}.expanded .icon:first-child{transform:none}.expanded .resultName .icon{transform:rotate(90deg);color:#6259ce}
+.result .beforeVal,.result .beforeVal b{color:#787f96;font-weight:400;font-size:14px}.result .nowVal b{font-size:16px}.result .nowVal .txt{font-size:14px}.result .beforeVal b.txt{font-size:13px}.result .unit{font-size:12px;color:#6c738a}.result .delta{font-size:13px}.same{color:#a6aabe;padding-left:7px}
+.result .adjust{position:absolute;top:50%;transform:translateY(-50%);right:var(--pad);padding:7px 10px;color:#6053c0;background:white;border-color:#e1dff5;gap:6px;font-size:12px}.adjust .icon{width:15px;height:15px}.adjust:hover{background:#eeebff;color:#4936ca}
+.more{width:100%;border:0;border-top:1px solid var(--line);border-radius:0;color:#5e53bb;padding:14px}.more:hover{background:#f9f8ff}.formula{line-height:1.7;overflow-wrap:anywhere}.detail{padding:2px 22px 16px 42px;font-size:14px}.detail code{font-size:12px}
+#resultPreview{padding:11px 14px;background:#f1efff;color:#4e44af;border-radius:9px;margin:10px 0 3px;font-weight:600}#resultPreview .formula{margin-top:6px;font-size:13px;color:#63627a;font-weight:400}.dialogH h2{font-size:18px}
+@media(max-width:1190px){.table{--pad:14px;--columns:minmax(114px,1.45fr) 1fr 1fr .75fr 46px}.result .adjust{padding:8px}.adjust span{display:none}.filter{gap:5px;padding-inline:14px}.filter button{padding:6px 10px}.tableHead{padding-inline:14px}.resultName{gap:4px}.table .tableRow{gap:6px}.table .beforeVal .unit{display:none}.switch{font-size:13px}.block{padding:15px}.stepper button{width:27px}.stepper .num{width:47px}.tableRow.heading span:first-child{padding-left:18px}.detail{padding-left:30px}}
+@media(max-width:1010px){.rail nav{justify-content:space-between}.rail nav button{font-size:13px;padding:8px}.rail nav button .icon{width:16px;height:16px}.table .tableRow{font-size:13px}.search input{width:119px}.tableHead .line{gap:6px}.search{max-width:40%}.table .tableRow.heading{font-size:12px}.table{--pad:12px;--columns:minmax(108px,1.4fr) .95fr 1.1fr .8fr 34px}.result .delta{padding:3px 4px}.beforeVal b,.result .nowVal b{overflow-wrap:anywhere}}
+@media(max-width:760px){.rail nav{display:grid;grid-template-columns:repeat(3,1fr);gap:3px}.rail nav button{justify-content:center;gap:5px;padding:8px 0}.rail .on{box-shadow:none}.rail{gap:6px}.top{margin-bottom:9px}.main{padding-top:10px}.block{padding:12px}.sideCore{gap:0 15px}.sideCore .field{margin:9px 0 6px}.sideCore .field label{font-size:13px;gap:3px}.sideCore .field .flex{gap:2px}.sideCore .stepper .num{width:36px;font-size:14px}.sideCore .stepper button{width:26px}.stepper button{height:30px}.attr{width:20px;height:22px}.sideCore .between{gap:2px}.sideCore small{display:none}.rng{margin:9px 0}.budget{margin-top:5px;padding:6px 9px}.aside details.block{padding:10px 14px}.aside summary .icon{height:16px}.paramTitle{font-size:14px}.table .tableRow{min-height:54px}.tableHead{padding:12px}.filter{gap:4px;padding:0 10px 10px}.filter button{padding:5px 9px;font-size:12px}.summary{padding:0 12px 9px}.result .nowVal b{font-size:15px}.resultName small{display:none}.table .tableRow.heading{min-height:32px}.panel .field{flex-wrap:wrap}.panel .field label{font-size:13px;max-width:100%}.panel .stepper .num{width:65px}.panel .field .flex{margin-left:auto}.panel .stepper button{width:30px}.panel .dialogH{padding-block:12px}}
+@media(max-width:470px){.table{--pad:10px;--columns:1.65fr 1fr .88fr 31px}.table .tableRow{gap:4px}.table .beforeVal,.tableRow.heading span:nth-child(2){display:none}.result .adjust{padding:7px}.result .nowVal .unit{font-size:10px}.result .delta{font-size:11px}.tableRow.heading span:first-child{padding-left:17px}.search input{width:100%}.tableHead{gap:4px}.tableHead .icon{width:14px}.filter button{padding:5px 7px}.filter [data-act=changes]{padding-inline:7px}#toggleChart{font-size:11px;padding:6px}.resultName{gap:3px;font-size:13px}.tableRow .txt{font-size:12px}.detail{padding:0 12px 13px}.panel .block{padding:12px 14px}.stepper button{width:25px}}
+@media(max-width:380px){.sideCore .attr,.rail nav .icon{display:none}.sideCore .stepper .num{width:31px}.sideCore .stepper button{width:24px}.filter{gap:3px}.filter button,.filter [data-act=changes]{padding-inline:5px}.rail nav button{font-size:12px}.table{--columns:1.42fr 1fr .80fr 30px}.result .nowVal b{font-size:13px}.tableHead h2{font-size:14px}.search{max-width:38%}}
+
+.mobileCompare{display:none}.tableRow:focus-visible{outline-offset:-3px}
+@media(max-width:470px){.mobileCompare{display:block;font-size:12px}.mobileCompare b{font-size:13px}.mobileCompare .unit{font-size:11px}}
+
+#equipment{padding:20px;min-width:0;font-variant-numeric:tabular-nums}
+.gearHead button{padding:5px 10px;color:var(--accent)}
+.gearTotal{font-size:29px;line-height:1.35;margin:8px 0;font-weight:600}
+.gearTotal strong,.gearGrid b,.gearTotal em{color:var(--accent);font-style:normal}
+.gearMath{font-size:14px;background:#f1f0ff;border-radius:8px;color:#473ba1;padding:10px 12px;font-weight:550;line-height:1.8}
+.gearSub,.gearNote{font-size:13px;color:#626985;margin:9px 0 0;line-height:1.8}
+.gearGrid,.catLine{display:grid;align-items:center;grid-template-columns:1.2fr 1fr .8fr 1.2fr .75fr;text-align:center;gap:6px;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px}
+.gearGrid>:first-child,.catLine>:first-child{text-align:left}
+.gearGrid>:last-child,.catLine>:last-child{text-align:right}
+.gearGrid select,.gearGrid input{min-width:0;width:100%;padding:6px 3px;border:1px solid #dde0ed;border-radius:6px;background:white;color:var(--ink);text-align:center;font-size:13px}
+.gearGrid input{max-width:72px;justify-self:center}
+.gearGrid small{display:block;font-size:11px}
+.gearGrid:not(.wearing){color:var(--muted)}
+.gearNote b{color:var(--ink)}
+.catLine{grid-template-columns:2.4fr repeat(4,1fr);padding:7px 9px;gap:2px;width:100%;border:0;border-bottom:1px solid #eef0f5;border-radius:0;font-size:13px;font-weight:400}
+.catLine:hover{background:#f7f7fe}.catLine[aria-pressed=true]{background:var(--tint);color:#503cc5;font-weight:600}
+.gearLegend{font-size:12px;margin-top:10px;color:var(--muted)}
+.catalog{margin-top:14px}.catalog summary{cursor:pointer;font-weight:600}.catalog .gearLegend{margin-top:6px}
+.tracks{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:15px 0}.track{height:8px;border-radius:5px;background:#e9e9f2;overflow:hidden;margin:7px 0 4px}
+.track i{display:block;height:100%;background:#8271e6}.tracks>div+div i{background:#23ab93}
+#params .block>.switch{margin-top:12px}
+@media(max-width:1100px){#equipment{padding:14px}.gearGrid{font-size:12px;gap:4px}.gearGrid select{font-size:12px}.tracks{gap:10px}.tracks .between{font-size:12px;gap:2px}}
+@media(max-width:1010px){.rail nav{display:grid;grid-template-columns:repeat(8,1fr)}.rail nav button{padding:7px 1px;gap:3px}}
+@media(max-width:760px){.rail nav{grid-template-columns:repeat(4,1fr)}#equipment{padding:13px}.gearTotal{font-size:23px}.gearGrid,.catLine,.gearSub,.gearNote,.gearMath{font-size:12px}.gearGrid{grid-template-columns:1.3fr 1.1fr .75fr 1fr .8fr}.gearGrid small{font-size:10px}.gearGrid select{padding:6px 0}.gearGrid b{overflow-wrap:anywhere}.catLine{padding:7px 2px}.gearMath{padding:7px}.tracks small{font-size:11px}.tracks .between{flex-wrap:wrap}}
+@media(max-width:430px){.rail nav button .icon{display:none}.gearGrid{gap:2px;font-size:11px}.gearGrid select{font-size:11px}.gearLegend{font-size:10px}.gearGrid input{font-size:12px}.gearGrid small{font-size:9px}.catLine{grid-template-columns:2.6fr repeat(4,1fr)}}
+
+#equipment .gearHead h2{min-width:0}#equipment .gearHead button{flex:none}
+#equipment .gearNote .gearSub{margin:6px 0}
+#equipment .gearHead button .icon{width:16px}
+#equipment .catLine:focus-visible{outline-offset:-2px}
+@media(max-width:430px){.gearGrid{grid-template-columns:1.25fr 1.15fr .75fr 1fr .9fr}.gearGrid input{appearance:textfield}.gearGrid input::-webkit-inner-spin-button{appearance:none}.gearGrid #unit0,.gearGrid #unit1,.gearGrid #unit2,.gearGrid #unit3{overflow-wrap:anywhere}}
+</style></head>
+<body>
+<aside class="rail">
+ <div class="brand flex"><svg class="mark" viewBox="0 0 48 48" fill="none"><circle cx="23" cy="25" r="17" stroke="#aca7ff" stroke-width="1.5"/><ellipse cx="23" cy="25" rx="23" ry="8" transform="rotate(-38 23 25)" stroke="#aca7ff" stroke-width="1.5"/><path fill="#ebeaff" d="M23 6C25 20 26 22 39 25C26 27 25 30 23 43C20 29 20 28 7 25C21 22 20 21 23 6"/><path d="M40 0L42 6L48 8L42 10L40 16L38 10L32 8L38 6Z" fill="#ffd280"/></svg><div><b>数值实验室</b><small>逃出地下工厂</small></div></div>
+ <div class="label">计算模块</div><nav id="nav"></nav><hr>
+ <div class="railActions"><button data-act="tune" title="调整系数" id="tune"></button><button data-act="profiles" title="方案管理" id="plans"></button><button data-act="help" title="使用说明" id="help"></button></div>
+ <div class="railFoot"><div class="flex"><i class="dot"></i><span id="saved">本地试算</span></div>调整不会改动游戏与存档</div>
+</aside>
+<main class="main"><header class="top between"><div class="flex"><h1 id="title"></h1><span class="tag" id="badge"></span></div><div class="flex"><button data-act="reset" id="reset"></button><button data-act="baseline" id="pin"></button><button class="primary" data-act="save" id="save"></button></div></header>
+<div class="layout"><div class="card aside" id="params"></div>
+<section class="right"><div id="equipment" class="card" hidden></div><div class="card chart" id="chart" hidden>
+ <div class="between"><select id="metric" aria-label="图表指标"></select><div class="line"><small>横轴</small><select id="axis" class="axis" aria-label="横轴属性"></select></div></div>
+ <div class="between" style="margin:10px 0 0"><div class="line" id="value"></div><div class="legend"><span><i></i>当前方案</span><span><i class="base"></i>基准</span></div></div>
+ <div class="graph" id="graph" aria-label="数值变化曲线，点击选择横轴数值"></div>
+ <div class="insight" id="insight"></div>
+</div>
+<div class="card table"><div class="between tableHead"><div class="line"><h2>计算结果</h2><button id="toggleChart" data-act="chart" aria-controls="chart" aria-expanded="false">查看曲线</button></div><label class="search" id="searchBox"><input id="find" type="search" placeholder="搜索，如行走速度" autocomplete="off" aria-label="搜索全部数值与公式"></label></div>
+<div class="filter" id="filter"></div><div class="summary" id="summary"></div><div class="tableRow heading"><span>指标</span><span>基准</span><span>当前</span><span>变化</span><span></span></div><div id="rows"></div><button id="more" class="more" data-act="more"></button></div>
+</section></div><footer class="foot">点击指标查看公式。调整仅用于试算，方案可在「方案管理」中导出。</footer></main>
+<dialog class="panel" id="dialog"></dialog><input hidden id="import" type="file" accept="application/json,.json"><div id="toast" class="toast" role="status" hidden></div>
+<script>
+'use strict'
+// Values follow the Godot project. Profiles only store numbers, never executable formulas.
+const topics=['角色属性','移动与姿势','近战与平衡','挣扎与滑脱','施法与开锁','警戒与结算','装备快感','拘束耐久']
+const poses=['站立','蹲下','坐下','仰躺'], tiers=['无警戒','低警戒','中警戒','高警戒']
+const spells=['感知术','魔法弹','开锁术','活动肌肉','替身术','隐身术','净心咒','高级开锁术','魔力爆发','魔力刃']
+const costs=[10,3,20,10,30,20,20,10,10,20]
+const stateNames=['即将失效','松脱','贴身','紧勒']
+const meta={}, defaults={}, groups=[]
+function group(name,items,coeff=false){
+ groups.push({name,items:Object.keys(items),coeff})
+ for(const [key,[label,val,lo=0,hi=10,step=1,unit='']] of Object.entries(items)){
+  const choices=Array.isArray(lo)?lo:null
+  meta[key]={label,lo:choices?0:lo,hi:choices?choices.length-1:hi,step,unit,choices,coeff,group:name}
+  defaults[key]=val
+ }
+}
+const flag=label=>[label,0,0,1],pct=(name,v=0,n=100)=>[name,v,0,n,1,'%']
+group('基础属性',{str:['力量',4],dex:['灵巧',4],mag:['法力',4],ple:pct('快感'),xp:['累计经验',0,0,180,.01]})
+group('行动状态',{pose:['姿势',0,poses],sprint:flag('冲刺'),cast:flag('咏唱中'),after:flag('余韵'),muscle:flag('活动肌肉生效'),heels:flag('高跟鞋'),prayer:flag('后手观音缚'),braced:flag('靠墙借力')})
+group('部位与装备',{thigh:flag('大腿受限'),calf:flag('小腿受限'),ankle:['脚踝',0,['自由','并拢','踝铐可分开','踝铐并拢']],feet:['足底与脚趾',0,['均自由','受限一处','受限两处']],carry:flag('脚部持物'),upper:flag('大臂受限'),fore:flag('小臂受限'),hand:flag('手部受限'),blind:['眼罩等级',0,0,5],count:['计入衰减的拘束件数',0,0,40]})
+group('移动条件',{prefer:flag('可切换时优先跳跃或挪动'),stick:pct('移动输入',100),angle:['转向后偏角',0,0,180,1,'°'],door:pct('门口通行倍率',100),distance:['行程',10,1,200,1,'米']})
+group('动作判定',{spent:['单次消耗体力',10,0,150,1],extra:['额外平衡按键',0,0,20]})
+group('挣脱目标',{level:['目标等级',2,1,5],wear:pct('挣扎剩余',100,200),slip:pct('滑脱剩余',100,200),neighbors:['除套体外相邻件数',1,0,10],other:['其他区域等级和',0,0,20],locked:flag('皮带上锁'),assist:flag('手部协助'),corner:flag('接触尖锐角落'),screw:flag('接触凸出螺丝')})
+group('单手套区域',{sleeve:flag('单手套覆盖区'),band:['判定位置',0,['普通部位','腕部加固带','加固带下的部位','套体','单手套肩带','已勾住的肩带']],blocked:['不可挣扎部位数',0,0,8],lower:flag('未选最高状态目标'),shoulder:flag('肩带已解除或即将失效'),band1:pct('上臂带状态',0,200),band2:pct('腕带状态',0,200)})
+group('法术与锁具',{spell:['法术',0,spells],charge:pct('魔法弹蓄力比例'),baseChance:['可用施法方式',0,['正常 · 100%','受阻 · 50%','受阻 · 25%','无可用方式']],reach:['控物距离',3,0,50,.1,'米'],lock:['锁具难度',2,1,5],lockTarget:['撬锁目标',0,['普通锁','接触挂钩的部位','加固带']]})
+group('警戒与资料',{alert:['警戒值',0,0,100],change:['警戒变化',-5,-100,100],file1:['一级资料',1,0,999],file2:['二级资料',1,0,999],file3:['三级资料',0,0,999]})
+const c=(label,v,hi=10,step=.01,lo=0)=>[label,v,lo,hi,step]
+const series=(prefix,names,vals,hi=3,step=.01,lo=0)=>Object.fromEntries(names.map((n,i)=>[prefix+i,c(n,vals[i],hi,step,lo)]))
+group('体力与行动',{hpBase:c('基础体力',100,500,1,1),hpAdd:c('每点力量增加体力',5,50,.5),rest:c('静止基础回复',3,20,.1),restAdd:c('每点力量回复加成',.1,2),boost:c('活动肌肉加值',2,8,1),time:c('每点属性动作速率',.04,.19),eye:c('每级眼罩耗时加成',.4,2),fade:c('快感基础衰减',2,20,.1),slow:c('每件衰减分母增量',.25,3),weakHP:c('余韵体力倍率',.5,1,.05,.05)},true)
+group('移动速度',{speed:c('基础移速',64,300,1,1),steady:c('稳步倍率',1.2,3,.05,.1),rush:c('冲刺倍率',1.5,4,.05,.1),weakMove:c('余韵移速倍率',.5,1,.05,.05),chant:c('咏唱移速倍率',.6,1,.05,.05),turn:c('基础转速',300,720,5,30),...series('pm',poses.map(n=>n+'速度倍率'),[1,.5,.5,.25],3,.01,.01),...series('pen',[0,1,2,3,4].map(n=>'受限 '+n+' 档倍率'),[1,.85,.35,.18,.09],2,.01,.01)},true)
+group('移动消耗与姿势',{...series('dr',poses.map(n=>n+'基础耗体'),[0,4,4,8],40,.5),rushCost:c('冲刺额外耗体',8,40,.5),hop:c('基础跳距',12,60,.5,1),hopAdd:c('每点力量跳距加成',.06,.19),wind:c('首跳准备时间',2,10,.1),hopCost:c('普通跳跃耗体',3,30,.5),hopRush:c('冲刺跳跃耗体',4.5,30,.5),poseGrade:c('每档换姿耗时加成',.4,2),poseDex:c('换姿灵巧系数',.006,.04,.001),wall:c('靠墙换姿倍率',.7,1,.05,.05)},true)
+group('近战与平衡',{punch:c('近身打基础伤害',6,100,1,1),kick:c('飞踢基础伤害',8,100,1,1),perHit:c('每加 1 伤害所需力量',4,15,1,1),punchCD:c('近身打间隔',.4,5,.05,.05),kickCD:c('飞踢间隔',1.8,8,.05,.05),gain:c('基础摔倒累计',7.2,40,.1),fallDex:c('每点灵巧累计倍率',.87,1.5,.01,.1),fallMax:c('稳步摔倒上限',200,600,1,1),fallEye:c('每级眼罩负荷加成',.5,3),legLoad:c('腿部负荷系数',.16,1),srcLoad:c('每处受限负荷系数',.12,1),footLoad:c('足部负荷系数',.35,1)},true)
+group('挣扎与滑脱',{sharp:c('尖锐角落力量',2,15,1),bolt:c('凸出螺丝力量',3,15,1),pull:c('力量奖励分母系数',4,20,1,1),strengthGain:c('每点力量挣扎增幅',.05,1),progressGain:c('满进度滑脱增幅',1,3),power:c('强力挣脱倍率',1.5,5,.1),help:c('手部协助倍率',2,5,.1),leather:c('上锁皮革伤害倍率',.5,2),lockForce:c('突破锁定所需力量',10,30,1,1),block:c('每个阻塞部位减伤',.2,1),reinforce:c('加固带部位伤害倍率',.5,1),slide:c('滑脱基础门槛',.5,2),perDex:c('每点灵巧门槛增量',.04,.5),effort:c('每点属性基础效力',2,15,.1),diff:c('每级难度分母增量',.35,2)},true)
+group('小游戏判定',{stretch:c('每点力量拉伸增量',.12,1),widthStr:c('每点力量判定宽度',.1,1),widthDex:c('每点灵巧单侧容差',.025,.25,.001),pullSec:c('每点力量缩短保持秒数',.025,.035,.001),slipScale:c('滑脱灵巧速度系数',.15,2),slipDex:c('每点灵巧增加半宽',.0025,.01,.0005),slideSec:c('每点灵巧缩短保持秒数',.02,.1,.001),zoneMove:c('每档目标区移速',.12,1)},true)
+group('魔力与施法',{mpBase:c('基础魔力',100,500,1,1),mpAdd:c('每点法力增加魔力',5,50,.5),mpTick:c('每点法力每轮回复',.5,5,.05),castRate:c('每点法力咏唱速率',.1,.19),magicTime:c('每点魔耗咏唱秒数',.1,1),expert:c('精通咏唱耗时倍率',.8,2,.05,.05),expertAdd:c('精通每点成功率加成',.05,1),units:c('每点控物魔力距离',24,200,1,1),...series('cost',spells.map(n=>n+'消耗'),costs,100,1)},true)
+group('撬锁',{zoneAdd:c('每点灵巧区间增量',.004,.05,.001),low:c('最低光标速度',.38,3,.01,.01),high:c('最高光标速度',.8,3,.01,.01),...series('zone',[1,2,3,4,5].map(n=>'难度 '+n+' 基础区间'),[.21,.15,.11,.08,.055],.5,.001,.001)},true)
+group('警戒与结算',{hpEnemy:c('每档生命加成',.25,2),stock:c('无人机基础库存',4,30,1),highFit:c('高警戒基础紧度',1.2,2),fitAdd:c('每点高警戒紧度增量',.01,.05,.001),escapeXP:c('逃出保底经验',1,50,.1),xpStep:c('每级所需经验',10,100,1,1),...series('patrol',tiers.map(n=>n+'巡逻间隔'),[240,240,180,120],600,5,5),...series('trap',tiers.map(n=>n+'陷阱目标数'),[20,30,40,50],200,1)},true)
+const {min,max,floor,ceil,round,cos,PI,exp}=Math
+const fmt=n=>typeof n==='number'?Number(n.toFixed(4)).toString():n
+const mult=(...vs)=>vs.map(fmt).join(' × ')
+
+
+// The first six modules predate equipment. Old local profiles inherit only added fields.
+const legacyFields=new Set(Object.keys(defaults).filter(k=>!['strengthGain','progressGain','prayer'].includes(k)))
+const sites=['股间皮带','胸部皮带','腿根皮带','足底细带'],parts=['小穴','乳头','腿根','足底']
+const arrange=a=>a.length?a.flatMap(i=>arrange(a.filter(j=>i!==j)).map(rest=>[i,...rest])):[[]]
+const orders=arrange([0,1,2,3])
+const pulseKeys='pulseBase0 pulseBase1 siteSensitivity pulseTight pulseFit pulseLoose pulseFail eyeGain markGain afterGain tension interval collarTight collarFit'
+group('快感试算',{eventType:['触发方式',0,['消耗体力','摔倒']],requested:['基础耗体',3,0,150,.1],available:['剩余体力',100,0,500,.1],neckState:['项圈',0,['未佩戴','紧勒','贴身','松脱','即将失效']],mark:flag('淫纹'),stopGain:['当前状态',0,['正常','净心咒生效','高潮中']],sequence:['结算顺序',0,orders.map(a=>a.map(i=>['股','胸','腿','足'][i]).join(' → '))],
+ ...Object.fromEntries(sites.flatMap((n,i)=>[['gearState'+i,[n,i===0?1:0,['未佩戴','紧勒','贴身','松脱','即将失效']]],['sens'+i,[parts[i]+'敏感度',i===0?2:0]],['carryCost'+i,[n+'已累计',0,0,30,.1]]]))})
+group('装备快感',{pulseBase0:c('股间皮带基础值',2,50,.1),pulseBase1:c('胸部皮带基础值',2,50,.1),siteSensitivity:c('乳头与后庭敏感度系数',.5,2),pulseTight:c('紧勒倍率',1.5),pulseFit:c('贴身倍率',1),pulseLoose:c('松脱倍率',.5),pulseFail:c('即将失效倍率',0),tension:c('牵扯快感倍率',.5,2),interval:c('每次触发所需体力',3,30,.1,.1),eyeGain:c('每级眼罩快感加成',.15,2),markGain:c('淫纹倍率',1.5),afterGain:c('余韵快感倍率',.5,1,.05),collarTight:c('紧勒项圈耗体倍率',1.5),collarFit:c('贴身项圈耗体倍率',1.25),lockTime:c('高潮基础秒数',5,60,.1),afterTime:c('余韵基础秒数',30,180,.1),climaxLoss:c('体力与魔力扣除比例',.2,1)},true)
+// Indexed by Binding.Kind. The source keeps a struggle track even for items that prohibit struggling.
+const bindings=['普通拘束皮带','普通细拘束皮带','普通口球','皮革眼罩','股间皮带','手铐','马具口球','普通皮革项圈','皮革踝铐','趾铐','高跟鞋','单手套','单手套肩带','加固单手套','加固拘束皮带','乳胶全身拘束衣','口衔'].map((name,i)=>({
+ name,level:[2,2,2,2,2,0,3,2,2,0,2,3,2,3,3,2,1][i],key:[5,9].includes(i)?'metal':'dur'+i,
+ fixed:[2,6,16].includes(i),metal:i===5||i===9,sliding:![4,7,8].includes(i),locked:[5,8,9].includes(i),canFight:![3,5,7,9,10,12].includes(i)
+}))
+const blades=['小刀 / 魔力小刀','锯条 / 剪刀','裁皮剪']
+group('拘束具试算',{itemIndex:['拘束具',0,bindings.map(b=>b.name)],grade:['等级',0,['原始等级','1 级','2 级','3 级','4 级','5 级']],tightness:pct('初始紧度',100,200),lockOption:['锁定',0,['默认','已上锁','已开锁']],blade:['切割工具',0,blades],cuts:['切割次数',0,0,40],oils:['涂油次数',0,0,40],oneHand:flag('手部容量为 1')})
+group('拘束具基础耐久',Object.fromEntries(bindings.map((b,i)=>[b.key,c(b.metal?'手铐与趾铐':b.name,[60,36,45,60,60,999,60,60,90,999,60,180,45,180,60,60,30][i],3000,1,1)])),true)
+group('耐久与工具',{durScale:c('挣扎耐久倍率',2,5,.1,.1),...series('cutRate',blades,[.1,.05,.15],1),oilRate:c('润滑油系数',.1,1),singleRate:c('手部容量为 1 时的倍率',.5,1)},true)
+function tracks(p,i){
+ const b=bindings[i],raw=p[b.key]
+ return {...b,raw,initial:raw*(b.metal?1:p.durScale),slide:b.sliding?raw:0}
+}
+
+function calculate(p){
+ const out=[],{str:S,dex:D,mag:M,ple:P,pose:j,after:A,heels:H,level:L}=p
+ const penalty=P>50?1+floor((P-50)/10+1e-7):0, buff=p.muscle*p.boost
+ const s=max(0,S+buff-penalty),d=max(0,D+buff-penalty),strong=S>=10,steady=D>=10,expert=M>=10
+ const time=(1+p.eye*p.blind)/(1+p.time*(s-5))
+ const cap=(p.hpBase+p.hpAdd*S)*(A?p.weakHP:1),regen=p.rest+S*p.restAdd,mp=p.mpBase+M*p.mpAdd
+ const budget=x=>12+min(18,floor((x+1e-8)/p.xpStep))
+ let section=0,src='player/player.gd'
+ function row(id,name,v,u,f,keys='',note='',source=src){
+  out.push({id,name,v,u,f,keys:keys.split(' ').filter(Boolean),note,source,section})
+ }
+ row('cap','体力上限',cap,'点','('+p.hpBase+' + 力量 × '+p.hpAdd+') × '+(A?p.weakHP:1),'hpBase hpAdd weakHP','取基础力量，余韵期间降低上限。','player/talent_build.gd · stamina_capacity / player.gd · stamina_limit')
+ row('regen','静止体力恢复',regen,'点/秒',p.rest+' + 力量 × '+p.restAdd,'rest restAdd','施法、刚换姿势或本帧消耗体技时暂停。','player/player.gd · recover_stamina')
+ row('full','体力回满用时',regen?cap/regen:'不恢复','秒','体力上限 ÷ 静止回复','rest restAdd hpBase hpAdd','从空体力开始，期间不做其他动作。')
+ row('unS','力量特质',strong?'强力挣脱':S>=5?'独力起身':'未解锁','','5 点独力起身，10 点额外解锁强力挣脱','power','达到 5 点且没穿高跟鞋时可从仰躺直接站起。10 点时个人挣扎伤害 × '+p.power+'，保留前一特质。','player/talent_build.gd · TRAITS')
+ row('unD','灵巧特质',steady?'稳步':D>=5?'巧手':'未解锁','','5 点巧手，10 点额外解锁稳步','steady fallMax','巧手允许多失误一次。稳步使移速 × '+p.steady+'，平衡上限固定为 '+p.fallMax+'，不受快感影响。','player/talent_build.gd · TRAITS')
+ row('unM','法力特质',expert?'精通咏唱':M>=5?'空间背包与瞬发':'未解锁','','5 点空间背包与瞬发，10 点额外解锁精通咏唱','expert expertAdd','5 点开启两格空间背包，每次存取 5 魔力，点按魔法弹瞬发。10 点时咏唱时间 × '+p.expert+'，成功率额外增加 '+fmt(100*M*p.expertAdd)+' 个百分点。','player/talent_build.gd · TRAITS')
+ row('s','当前力量',s,'点','最大值(0, '+S+' + '+buff+' − '+penalty+')','boost','活动肌肉生效时加成，再减去快感惩罚。环境力量仅用于接触部位。')
+ row('d','当前灵巧',d,'点','最大值(0, '+D+' + '+buff+' − '+penalty+')','boost','当前值用于换姿、滑脱等判定。天赋解锁看基础点数。')
+ row('time','动作时间倍率',time,'倍','(1 + '+p.eye+' × 眼罩等级) ÷ (1 + '+p.time+' × (当前力量 − 5))','eye time','动作时间越短，倍率越小。','player/player.gd · attribute_time_factor')
+ row('mp','魔力上限',mp,'点',p.mpBase+' + 法力 × '+p.mpAdd,'mpBase mpAdd','魔力与储备魔力分别使用此上限。','player/talent_build.gd · mana_capacity')
+ row('tick','自然回魔',M*p.mpTick,'点/5秒','法力 × '+p.mpTick,'mpTick','每 5 秒结算一次。储备回填另算。','player/player.gd · _refill_mana')
+ row('slots','额外法术位',M,'格','法力 × 1','','每种可选法术按其所需槽位占用。','player/talent_build.gd · equip')
+ row('penalty','属性扣减',penalty,'点','快感 > 50 时，1 + 向下取整((快感 − 50) ÷ 10)','','力量、灵巧各扣一次。50 时不扣，51 时扣 1，60 时扣 2。','player/pleasure.gd · penalty')
+ row('decay','快感自然衰减',p.fade/(1+p.slow*p.count),'点/秒',p.fade+' ÷ (1 + '+p.slow+' × 拘束件数)','fade slow','默认等待 5 秒后开始，暂停衰减及净心咒期间另算。','player/pleasure.gd · advance')
+ row('risk','挣扎按键松开概率',100*(1-exp(-.35*max(0,P/50-1)*p.spent)),'%','1 − exp(−0.35 × max(0, 快感 ÷ 50 − 1) × 耗体)','','按本次实际消耗的体力和扣费后的快感计算。','player/pleasure.gd · release_chance')
+
+ section=1
+ const feet=p.feet>0||[1,3].includes(p.ankle),leg=p.calf||p.ankle>=2?2:p.thigh,full=!!(feet&&p.calf&&p.thigh),lg=full?3:leg
+ const arm=p.hand?(p.fore?3:2):p.fore?2:p.upper, sources=p.upper+p.fore+p.thigh+Number(!!p.calf||p.ankle>=2)
+ const hop=!j&&(p.feet>0||p.prefer&&(feet||p.carry)),scoot=j>=2||j===1&&(p.prefer||p.feet>0),walk=!hop&&!scoot
+ const grade=max(leg,feet?(walk?3:2):0)+Number(full),g=walk&&p.carry?4:grade
+ const steadyF=steady?p.steady:1,speed=p.speed*steadyF, rush=p.sprint?p.rush:1,post=speed*p['pm'+j]*rush,weak=A?p.weakMove:1,pace=post*p['pen'+g]*weak
+ const chant=p.cast?p.chant:1,align=p.angle>=90?0:cos(p.angle*PI/180),input=p.stick/100,door=p.door/100
+ const jump=p.hop*(1+p.hopAdd*(s-5))*(H?.5:1),step=hop?jump:6
+ const interval=max(hop?.12:.075,step/pace),actual=(walk?pace*align:align>=.985?step/interval:0)*chant*input*door
+ const drain=p['dr'+j]+p.rushCost*p.sprint,cost=hop?(p.sprint?p.hopRush:p.hopCost)+[0,0,1,2][arm]:6*input*drain/post
+ const gait=walk?'步行':hop?'跳跃':'挪动',speedKeys='speed steady pm'+j+' rush pen'+g+' weakMove chant'
+ src='player/player.gd · _update_motion / player/movement_step.gd · advance'
+ row('speed','实际移速',actual,'单位/秒',walk?mult(p.speed,steadyF,p['pm'+j],rush,p['pen'+g],weak,chant,input,align,door):'步幅 ÷ 步周期 × 咏唱 × 输入 × 通行倍率',speedKeys,(walk?'行走速度 = 基础速度 × 稳步 × 姿势 × 冲刺 × 受限 × 余韵 × 咏唱 × 输入 × max(0, cos 偏角) × 门口倍率。':gait+'速度 = 步幅 ÷ max(动作时长, 步幅 ÷ 受限后移速) × 咏唱 × 输入 × 通行倍率。步幅 '+fmt(step)+' 单位，动作时长 '+(hop?.12:.075)+' 秒。转向余弦须 ≥ 0.985。')+'按体力充足、无障碍时的持续均速计算，不计首跳准备。')
+ row('meters','换算移速',actual/40,'米/秒','实际移速 ÷ 40',speedKeys,'按巡逻界面的距离换算，40 个地图单位为 1 米。','factory/patrol.gd · UNITS_PER_METRE')
+ row('travel','行程用时',actual?p.distance*40/actual+(hop?p.wind*time:0):'无法移动','秒',p.distance+' 米 ÷ 换算移速'+(hop?' + 首跳准备':''),speedKeys,'假设可连续移动、没有障碍。步进动作按平均周期估算。')
+ row('base','基础移速',speed,'单位/秒',mult(p.speed,steadyF),'speed steady','仅基础灵巧满 10 点激活稳步。','player/player.gd · base_move_speed')
+ row('pace','受限后移速',pace,'单位/秒','基础移速 × '+mult(p['pm'+j],rush,p['pen'+g],weak),speedKeys,'姿势、冲刺、受限档位、余韵依次相乘。')
+ row('grade','移动受限',g,'档','max(腿部受限, 足部惩罚) + 完全受限','pen0 pen1 pen2 pen3 pen4','大腿 1 档，小腿或踝铐 2 档。双脚受限时步行至少 3 档，跳跃或挪动至少 2 档。大腿、小腿和足部同时受限再加 1 档。脚持物步行固定 4 档。','player/body_parts.gd · movement_penalty')
+ row('turn','转向速度',p.turn*[1,.85,.75,.6][j],'°/秒',mult(p.turn,[1,.85,.75,.6][j]),'turn','站、蹲、坐、躺分别乘 1、0.85、0.75、0.6。')
+ row('drain','移动体力消耗',walk?drain*actual/pace:actual?cost*actual/(step*input):0,'点/秒',walk?'('+p['dr'+j]+' + '+p.sprint*p.rushCost+') × 实际移速 ÷ 受限后移速':'每步耗体 × 每秒实际步数','dr'+j+' rushCost hopCost hopRush','挪动每步按实际距离 × 基础耗体率 ÷ 姿势冲刺速度计。跳跃按次。')
+ row('jump','单次跳距',jump,'单位',p.hop+' × (1 + '+p.hopAdd+' × (当前力量 − 5)) × '+(H?.5:1),'hop hopAdd','全量输入。高跟鞋跳距减半。','player/player.gd · hop_distance')
+ row('wind','首跳准备',p.wind*time,'秒',p.wind+' × 动作时间倍率','wind time eye','连续跳跃无需重复准备。','player/player.gd · hop_windup_duration')
+ row('jumpCost','每跳耗体',(p.sprint?p.hopRush:p.hopCost)+[0,0,1,2][arm],'点',(p.sprint?p.hopRush:p.hopCost)+' + '+[0,0,1,2][arm],'hopCost hopRush','手臂受限 0 至 3 档，分别额外消耗 0、0、1、2 点。')
+ // The prayer back method applies once while any rear rope remains. Limb restrictions are separate controls.
+ const prayer=p.prayer?1.25:1
+ for(const [a,b] of [[0,1],[1,0],[0,2],[2,0],[1,2],[2,3],[3,2],[3,0]]){
+  if(a===2&&b===3){
+   row('pose23',poses[a]+' → '+poses[b],0,'秒','立即完成','','坐下后仰躺无需读条，不消耗体力。','player/player.gd · set_posture')
+   continue
+  }
+  const direct=a===3&&!b,needs=!direct&&!b&&full&&arm>0
+  const reason=direct&&(S<5||H)?'需力量 5 且未穿高跟鞋':!b&&a===2&&H&&full&&arm>=2?'无法起身':needs&&!p.braced?'需要靠墙':''
+  const base=(a===3?1.6:b===0?2:1)*(a===1||b===1?.5:1),grade=a===3&&!direct?max(lg,arm):lg
+  const br=p.braced&&!needs?p.wall:1,sec=base*time*(1+p.poseGrade*grade)*(1-p.poseDex*(5+d))*(H?2:1)*prayer*br
+  const rate=direct?1.5+lg:a===3?1.5:!b?2.5+arm:1+.5*arm
+  row('pose'+a+b,poses[a]+' → '+poses[b],reason||sec,'秒',base+' × 动作倍率 × (1 + '+p.poseGrade+' × '+grade+') × (1 − '+p.poseDex+' × (5 + '+d+')) × '+mult(H?2:1,prayer,br),'poseGrade poseDex wall time eye',reason||'耗体 '+fmt(sec*rate)+' 点（每秒 '+rate+' 点）。用腿部档位，仰躺转坐取手臂和腿部较高档。穿高跟鞋耗时翻倍，后手观音缚再增加 25%。必须靠墙时不享受靠墙加速。','player/player.gd · _advance_posture')
+ }
+ section=2
+ const kickGrade=max(leg,feet?2:0)+Number(full)
+ const canPunch=!j&&arm<=1&&!p.hand,canKick=j!==3&&(j===2||leg<=1&&!feet),bonus=floor(S/p.perHit),timing=A?1.5:1
+ src='player/techniques.gd · _strike / allowed'
+ for(const k of ['punch','kick']){
+  const fist=k==='punch',name=fist?'近身打':'飞踢',available=fist?canPunch:canKick,sit=!fist&&j===2
+  const hit=sit?0:round((p[k]+bonus)*(A?.5:1)),cd=p[k+'CD']*timing*(sit?1.5+.5*kickGrade:(fist?arm:leg)===1?1.5:1)
+  row(k,name+'伤害',hit,'点',sit?'坐姿飞踢伤害为 0':'四舍五入(('+p[k]+' + ⌊力量 ÷ '+p.perHit+'⌋) × '+(A?.5:1)+')',k+' perHit',available?'只计基础力量，余韵伤害减半。':'当前姿势或部位限制使此招不可用，显示理论伤害。')
+  row(k+'CD',name+'间隔',cd,'秒',mult(p[k+'CD'],timing,sit?1.5+.5*kickGrade:(fist?arm:leg)===1?1.5:1),k+'CD','基础间隔 × 余韵 × 受限倍率。每次耗体 '+fmt(fist?8*cd:10)+' 点。')
+  row(k+'Reach',name+'距离',(fist?20:26)*[1,.85,.7,.55][fist?arm:kickGrade]*(sit?.5:1),'单位',mult(fist?20:26,[1,.85,.7,.55][fist?arm:kickGrade],sit?.5:1),'',available?'满足姿势与肢体条件。':'当前姿势或肢体受限。')
+ }
+ const fallD=steady?D:d,load=[.8,1.15,1.45,1.8][arm]*(1+p.legLoad*lg+p.srcLoad*sources)*(1+p.footLoad*p.feet)*(1+p.fallEye*p.blind)
+ const excess=max(0,load-2.1),soft=min(load,2.1)+excess/(1+excess/1.2),factor=soft*p.fallDex**(fallD-5),gain=p.gain*(H?2:1)*prayer*factor,limit=steady?p.fallMax:200*(1+.1*(d-5))
+ src='player/fall_balance.gd · multiplier / player/player.gd · _add_fall_gain'
+ row('fall','单次摔倒累计',gain,'点',mult(p.gain,H?2:1,prayer,soft)+' × '+p.fallDex+' ^ ('+fallD+' − 5)','gain fallDex fallEye legLoad srcLoad footLoad','无支撑时跳跃落地或从蹲姿站起才计入。高跟鞋使增量翻倍，后手观音缚再增加 25%。稳步按基础灵巧判定。')
+ row('load','原始负荷',load,'倍',mult([.8,1.15,1.45,1.8][arm],1+p.legLoad*lg+p.srcLoad*sources,1+p.footLoad*p.feet,1+p.fallEye*p.blind),'legLoad srcLoad footLoad fallEye','手臂倍率 × (1 + 腿档 × '+p.legLoad+' + 受限来源数 × '+p.srcLoad+') × (1 + 足部件数 × '+p.footLoad+') × (1 + 眼罩等级 × '+p.fallEye+')。当前来源数 '+sources+'。')
+ row('soft','折算负荷',soft,'倍','超过 2.1 的部分 x 折为 x ÷ (1 + x ÷ 1.2)')
+ row('limit','摔倒值上限',limit,'点',steady?'稳步固定 '+p.fallMax:'200 × (1 + 0.1 × (当前灵巧 − 5))','fallMax','未解锁稳步时，快感也占用此上限。')
+ row('times','触发平衡判定',gain?max(1,ceil((limit-(steady?0:P))/gain)):'无累计','次','向上取整((上限 − 起始值) ÷ 单次累计)','gain fallDex fallMax','累计从零开始，不含间隔衰减。停止 5 秒后每秒降低上限的 50%。')
+ row('keys','平衡按键数',max(2,ceil(1.7*factor))+p.extra,'个','max(2, ⌈1.7 × '+fmt(factor)+'⌉) + '+p.extra,'','输入时限 3.5 秒。每次成功后，下一次多 1 键。')
+
+ section=3
+ const force=s+p.corner*p.sharp+p.screw*p.bolt,dx=p.band===1?0:d
+ const strap=p.band===4||p.band===5,area=!strap&&(p.sleeve||p.band!==0)
+ const divisor=max(1,p.neighbors)+Number(area&&p.band!==3),tight=p.wear>75
+ const add=floor(force/(p.pull*L*divisor)),one=tight?1+add:3+2*add
+ const reduction=strap?0:area?(p.lower?0:max(0,1-p.blocked*p.block)*([1,2].includes(p.band)?p.reinforce:1)):1
+ const strengthScale=1+p.strengthGain*force
+ const scale=strengthScale*(strong?p.power:1)*(p.locked?p.leather:p.assist?p.help:1)*reduction
+ const dur=tracks(p,strap?12:p.band===3?11:p.band===1?14:0).initial,remain=dur*p.wear/100
+ const lockFloor=p.locked?max(0,1-force/p.lockForce):0,limitD=p.locked&&force===0?0:max(0,remain-lockFloor*dur)
+ const slipFloor=p.band===3?max(p.band1,p.band2):0,slipRatio=max(slipFloor,p.slip),sd=p.slide+p.perDex*dx
+ const progress=max(0,1-slipRatio/100),slipScale=1+p.progressGain*progress
+ const effortAt=attr=>(4+p.effort*attr)/(1+p.diff*(L-1))/divisor
+ const mode=x=>stateNames[x>75?3:x>50?2:x>25?1:0]
+ const hooked=p.band===5&&min(p.wear,slipRatio)<=100*sd+1e-7
+ const hookGain=hooked?2:1,hookSpeed=hooked?.65:1
+ const attempt=slipFloor>0&&slipRatio<=slipFloor?'加固带限制':p.band===3&&!p.shoulder&&min(p.wear,slipRatio)>25?'肩带限制':min(p.wear,slipRatio)<=100*sd+1e-7?'达到门槛':'未到门槛'
+ src='player/body_parts.gd · resolve_escape / player/balance_struggle.gd · zone_damage'
+ row('force','部位挣扎力量',force,'点',s+' + '+p.corner*p.sharp+' + '+p.screw*p.bolt,'sharp bolt','当前力量 + 对应部位的尖锐角落和凸出螺丝加成。','player/player.gd · struggle_strength_at')
+ row('ratio','当前状态',mode(p.wear)+' / '+mode(slipRatio),'','挣扎 / 滑脱 · '+p.wear+'% / '+slipRatio+'%','','剩余比例超过 75% 紧勒，超过 50% 贴身，超过 25% 松脱，其余即将失效。','player/restraint.gd · state')
+ row('divider','相邻除数',divisor,'','max(普通相邻件数, 1) + '+Number(area&&p.band!==3),'','覆盖区内目标额外计入一件单手套，套体自身不重复计入。','player/body_parts.gd · _escape_divisor')
+ row('strengthScale','力量伤害倍率',strengthScale,'倍','1 + '+force+' × '+p.strengthGain,'strengthGain sharp bolt','按部位有效力量计算，同时影响挣扎小游戏和持续挣扎。')
+ row('bonus','力量奖励',add,'点','向下取整('+force+' ÷ ('+p.pull+' × '+L+' × '+divisor+'))','pull','每增加 '+(p.pull*L*divisor)+' 点部位力量，奖励多 1 点。')
+ row('zone','普通区命中基础值',one,'点',tight?'1 + 力量奖励':'3 + 2 × 力量奖励','pull','紧勒最后一区 ×4，非紧勒最后一区 ×2。松脱后若切换到持续挣扎，按持续效力结算。')
+ row('scale','个人伤害倍率',scale,'倍',mult(strengthScale,strong?p.power:1,p.locked?p.leather:p.assist?p.help:1,reduction),'strengthGain power leather help block reinforce','力量伤害倍率 × 强力挣脱 × 上锁或协助倍率 × 区域倍率。上锁时协助无效。处于单手套区域且目标状态未排最高时，伤害为零。')
+ row('damage','普通区挣扎伤害',min(one*scale,limitD),'点','min('+mult(one,scale)+', 剩余可扣耐久)','pull strengthGain power leather help block reinforce lockForce','按目标初始挣扎耐久 '+fmt(dur)+' 估算实际可扣值，不计润滑与连带损伤。')
+ row('last','最后一区挣扎伤害',min(one*scale*(tight?4:2),limitD),'点','min('+mult(one,tight?4:2,scale)+', 剩余可扣耐久)','pull strengthGain power leather help block reinforce lockForce','按当前剩余耐久直接命中最后一区。')
+ row('floor','上锁耐久下限',lockFloor*100,'%','上锁时 max(0, 1 − 部位力量 ÷ '+p.lockForce+')','lockForce','按原始耐久计算。力量为零时不能对上锁目标造成挣扎伤害。','player/restraint.gd · struggle_damage_limit')
+ row('extension','拉伸增量',force*p.stretch,'单位','部位力量 × '+p.stretch,'stretch','每侧拉伸量。','player/balance_struggle.gd · set_attributes')
+ const over=max(0,p.wear/100-1),tension=p.wear/100+over*(1+.5*over)
+ const zoneWidth=(2.05+p.widthStr*force-.2*(L-1))/(.35+.65*tension)*(tight?.85:1)
+ const hold=(1.35+.11*(L-1)-p.pullSec*force)*(.65+.35*tension)*time
+ const pullNote='紧张系数 = 剩余比例 + 超过 100% 的部分 x × (1 + 0.5 × x)，本次为 '+fmt(tension)+'。'
+ src='player/balance_struggle.gd · set_attributes / _window'
+ row('pullWidth','挣扎判定区宽度',zoneWidth+2*dx*p.widthDex,'单位','(2.05 + '+p.widthStr+' × 力量 − 0.2 × (等级 − 1)) ÷ (0.35 + 0.65 × 紧张系数) × '+(tight?.85:1)+' + '+fmt(2*p.widthDex)+' × 灵巧','widthStr widthDex sharp bolt',pullNote+'力量、灵巧均取部位判定值。')
+ row('finalWidth','最终判定区宽度',zoneWidth*.8+2*dx*p.widthDex,'单位',fmt(zoneWidth)+' × 0.8 + '+fmt(2*p.widthDex)+' × 判定灵巧','widthStr widthDex','只缩小判定区基础宽度，灵巧带来的两侧容差保持不变。')
+ row('pullHold','挣扎保持时间',hold,'秒','(1.35 + 0.11 × (等级 − 1) − '+p.pullSec+' × 部位力量) × (0.65 + 0.35 × 紧张系数) × 动作倍率','pullSec time eye sharp bolt',pullNote+'最终区保持时间 ×1.25，即 '+fmt(hold*1.25)+' 秒。')
+ row('zoneSpeed','目标区移动速度',p.zoneMove*max(0,5-L-p.other),'单位/秒',p.zoneMove+' × max(0, 5 − 等级 − 其他区域等级和)','zoneMove','','player/balance_struggle.gd · zone_speed')
+ src='player/restraint.gd · slip_threshold / player/slip_practice.gd'
+ row('hookSway','挂钩时身体摆幅',1+min(1,max(0,(P-50)/50)),'倍','1 + max(0, 快感 − 50) ÷ 50','','50 及以下保持基础幅度，100 时达到两倍。','factory/hook_trial.gd · _pose')
+ row('effDex','判定灵巧',dx,'点',p.band===1?'加固带自身固定为 0':'当前灵巧','','接触挂钩不改变灵巧。大臂加固带不能滑脱。')
+ row('slipGate','滑脱门槛',sd*100,'%','('+p.slide+' + '+p.perDex+' × '+dx+') × 100%','slide perDex','取挣扎剩余和滑脱状态较低者判定。下限和肩带条件另算。')
+ row('slipOK','滑脱条件',attempt,'','min('+p.wear+'%, '+slipRatio+'%) ≤ '+fmt(sd*100)+'%','slide perDex','肩带要达到门槛才能勾住。套体或任一肩带即将失效，或肩带解除后才能尝试。')
+ row('slipMin','套体滑脱下限',slipFloor,'% ',p.band===3?'max(上臂带状态, 腕带状态)':'仅套体受此限制','','两条带取挣扎状态百分比较高者，已解除填 0。','player/restraint.gd · slip_floor_ratio')
+ row('progressScale','滑脱进度倍率',slipScale,'倍','1 + '+fmt(progress*100)+'% × '+p.progressGain,'progressGain','按当前挣脱进度计算，超过初始耐久时按 0% 进度。失误回紧量不变。')
+ row('channelSlip','持续滑脱速度',slipRatio<=50&&slipRatio>slipFloor?effortAt(dx)*(.5+progress)*slipScale*hookGain*(1+p.time*(dx-5))/(1+p.eye*p.blind):0,'点/秒','基础效力 ÷ 邻件数 × (0.5 + 进度) × 进度倍率 ÷ 动作时间倍率'+(hooked?' × 2':''),'effort diff progressGain eye time','滑脱剩余不超过 50% 时的瞬时速度，未计润滑。达到加固带下限后停止。')
+ row('channelPull','持续挣扎速度',p.wear<=50&&limitD>0?effortAt(force)*(1.5-p.wear/100)*scale/time:0,'点/秒','基础效力 ÷ 邻件数 × (1.5 − 挣扎剩余比例) × 个人伤害倍率 ÷ 动作时间倍率','effort diff strengthGain power leather help block reinforce lockForce eye time','挣扎剩余不超过 50% 时的瞬时速度。')
+ row('stroke','滑脱成功伤害',effortAt(dx)*(slipRatio>75?.35:.65)*slipScale*hookGain/3,'点','(4 + '+p.effort+' × '+dx+') ÷ (1 + '+p.diff+' × '+(L-1)+') × '+(slipRatio>75?.35:.65)+' ÷ '+divisor+' ÷ 3 × '+fmt(slipScale)+(hooked?' × 2':''),'effort diff progressGain','单次完美滑脱的理论值，未计润滑和下限。滑脱状态松脱后切换为持续动作。')
+ const half=min(.16,max(.065,(slipRatio>75?.12:.155)-.012*(L-2)))
+ row('slideWidth','滑脱判定区宽度',2*(hooked?min(.275,1.6*(half+p.slipDex*dx)):half+p.slipDex*dx),'单位',hooked?'2 × min(0.275, 原半宽 × 1.6)':'2 × ('+fmt(half)+' + '+p.slipDex+' × 判定灵巧)','slipDex','紧勒基础半宽 0.12，其他状态 0.155。扣除 0.012 × (等级 − 2) 后限制在 0.065 至 0.16。')
+ row('drive','滑脱推进速度',1.8*hookSpeed/(1+p.slipScale*dx),'单位/秒','1.8 ÷ (1 + '+p.slipScale+' × 判定灵巧)'+(hooked?' × 0.65':''),'slipScale','灵巧越高，推进和回弹越慢，更容易控制。')
+ row('return','滑脱回弹速度',2.4*hookSpeed/(1+p.slipScale*dx),'单位/秒','2.4 ÷ (1 + '+p.slipScale+' × 判定灵巧)'+(hooked?' × 0.65':''),'slipScale')
+ row('hold','滑脱保持时间',max(.42,min(.9,.62+.035*(L-2)-p.slideSec*(dx-6)))*(1+p.eye*p.blind)/(1+p.time*(dx-5))/hookGain,'秒','限制在 0.42 至 0.9 秒后 × 灵巧动作倍率'+(hooked?' × 0.5':''),'slideSec eye time','基础时间 = 0.62 + 0.035 × (等级 − 2) − '+p.slideSec+' × (判定灵巧 − 6)。')
+ section=4
+ const mana=p['cost'+p.spell],instant=p.spell===3||(p.spell===1&&M>=5),mr=1+p.castRate*(M-5)
+ const boltTime=max(.1,p.cost1*p.magicTime)*time/mr*(expert?p.expert:1)
+ const success=p.baseChance===3?0:min(1,max(0,[1,.5,.25][p.baseChance]-max(0,P/50-1))+(expert?p.expertAdd*M:0))
+ src='player/player.gd · cast_seconds / cast_chance'
+ row('seconds','咏唱时间',instant?0:max(.1,mana*p.magicTime)*time/mr*(expert?p.expert:1),'秒',instant?'瞬发':'max(0.1, '+mana+' × '+p.magicTime+') × 动作倍率 ÷ '+fmt(mr)+' × '+(expert?p.expert:1),'cost'+p.spell+' magicTime castRate expert time eye',spells[p.spell]+'。法力速率 = 1 + '+p.castRate+' × (法力 − 5)。活动肌肉瞬发，法力达到 5 时魔法弹点按瞬发。')
+ row('mana','单次魔耗',mana,'点',spells[p.spell]+' · 基础消耗','cost'+p.spell,'未计额外蓄力或其他消耗。','player/*_spell.tres · mana_cost')
+ row('chance','施法成功率',100*success,'%','max(0, 基础概率 − 快感惩罚) + 精通加成','expertAdd','超过 50 快感，每点扣 2 个百分点。精通后每点法力加 '+fmt(100*p.expertAdd)+' 个百分点，上限 100%，无可用施法方式时为 0。')
+ row('magicRate','咏唱速率',mr,'倍','1 + '+p.castRate+' × (法力 − 5)','castRate')
+ row('boltHit','魔法弹伤害',round(3+6*p.charge/100),'点','四舍五入(3 + 6 × 蓄力比例)','','零蓄力 3 点，蓄满 9 点。','player/player.gd · _finish_cast')
+ row('boltTime','魔法弹总准备时间',boltTime*((M>=5?0:1)+5*p.charge/100),'秒',fmt(boltTime)+' × ('+(M>=5?0:1)+' + 5 × 蓄力比例)','cost1 magicTime castRate expert time eye','单独计算魔法弹。达到 5 点法力后无需起始咏唱，满蓄力仍需 5 倍标准时间。','player/player.gd · _advance_cast')
+ row('deviation','魔法弹偏转概率',min(100,15*p.blind),'%','眼罩等级 × 15%','','发生偏转时在 ±30° 内随机取值。','player/player.gd · _finish_cast')
+ row('control','魔力控物消耗',max(1,ceil(p.reach*40/p.units-1e-9)),'点','max(1, ⌈'+fmt(p.reach*40)+' ÷ '+p.units+'⌉)','units','使用目标交互点到角色的实际距离，向上取整。','factory/telekinesis.gd · _cost')
+ const z=p.lock+1,zd=p.lockTarget===2?0:d,available=1-2*.036-.038*(z-1),len=min(p['zone'+(z-2)]+p.zoneAdd*zd,available/z),sweep=p.low+(p.high-p.low)*P/100
+ src='factory/lockpick_trial.gd · layout / speed'
+ row('targets','撬锁区间数',z,'段','难度 + 1')
+ row('width','单段命中宽度',len*100,'%','min('+p['zone'+(z-2)]+' + '+p.zoneAdd+' × '+zd+', '+fmt(available)+' ÷ '+z+')','zone'+(z-2)+' zoneAdd','两端各留 3.6%，相邻区间间隔 3.8%。位置随机，不改变长度。')
+ row('sweep','光标速度',sweep,'轨/秒',p.low+' + ('+p.high+' − '+p.low+') × 快感 ÷ 100','low high','一轨指单程走完整条滑轨。')
+ row('window','单段命中时间',1000*len/sweep,'毫秒','单段宽度 ÷ 光标速度 × 1000','zone'+(z-2)+' zoneAdd low high','按一次匀速通过计算。')
+ row('miss','失败所需失误',D>=5?4:3,'次','3 + 巧手加成','','基础灵巧 ≥ 5，多容许一次失误。')
+ section=5
+ const al=p.alert,t=al>=70?3:al>=40?2:al>=20?1:0,fit=t===3?p.highFit+(al-70)*p.fitAdd:t===2?1:.75
+ const score=p.file1+2*p.file2+3*p.file3,xp=(p.escapeXP+score)*(100+al)/100
+ src='factory/alert_rules.gd · tier_for / fit'
+ row('tier','当前警戒',tiers[t],'','0 / 20 / 40 / 70','','到达高警戒后，本局警戒下限为 70。')
+ row('next','事件后警戒',min(100,max(t===3?70:0,al+p.change)),'点',al+' + ('+p.change+')，限制在 '+(t===3?70:0)+' 至 100','','本页其他结果仍按当前警戒计算。')
+ row('fit','施加紧度',fit*100,'%',t===3?'('+p.highFit+' + (警戒 − 70) × '+p.fitAdd+') × 100%':t===2?'中警戒 100%':'无、低警戒 75%','highFit fitAdd','警戒达到 90 时单手套进入对应池。')
+ row('ankleFit','收押踝铐紧度',t===3?200:t===2?150:75,'%','中警戒 150%，高警戒 200%，其他 75%','','只针对收押配置。','factory/alert_rules.gd · fit_uniform_piece')
+ row('patrol','基础巡逻间隔',p['patrol'+t],'秒',tiers[t]+' · '+p['patrol'+t]+' 秒','patrol0 patrol1 patrol2 patrol3','未计噪声提前巡逻等事件。')
+ row('trap','陷阱目标数',p['trap'+t],'处',tiers[t]+' · 生成目标','trap0 trap1 trap2 trap3','受可用位置影响。','factory/floor_traps.gd · COUNT')
+ src='factory/patrol.gd · apply_alert'
+ for(const [id,n,h] of [['drone','无人机',24],['box','拘束盒',36]])row(id,n+'生命上限',round(h*(1+p.hpEnemy*t)),'点','四舍五入('+h+' × (1 + '+p.hpEnemy+' × '+t+'))','hpEnemy')
+ row('stock','无人机库存',p.stock+t,'件',p.stock+' + 警戒档位','stock')
+ src='player/escape_progress.gd · Cargo.earned / level_at / capacity'
+ row('score','资料分值',score,'点',p.file1+' + 2 × '+p.file2+' + 3 × '+p.file3)
+ row('award','逃出经验',xp,'经验','('+p.escapeXP+' + '+score+') × (1 + 警戒 ÷ 100)','escapeXP','按本局首次结算，未扣同一局已领取部分。')
+ row('lvl','结算后等级',budget(p.xp+xp)-11,'级','1 + ⌊(已有经验 + 逃出经验) ÷ '+p.xpStep+'⌋','xpStep escapeXP','最高 19 级，每级增加 1 点天赋上限。')
+ row('budget','结算后天赋上限',budget(p.xp+xp),'点','12 + 结算后等级 − 1','xpStep escapeXP','最高 30 点。')
+ let detail,item
+ {
+
+ section=6
+ src='player/body_parts.gd · _pulse_damage / stimulate / fall_stimulus'
+ const collar=[1,p.collarTight,p.collarFit,1,1][p.neckState],falling=!!p.eventType
+ const paid=falling?0:min(p.available,cap,p.requested*collar)
+ const eyes=1+p.eyeGain*p.blind,mark=p.mark?p.markGain:1,afterGain=A?p.afterGain:1,gain=eyes*mark*afterGain
+ const pieces=sites.map((name,i)=>{
+  const state=p['gearState'+i],sen=p['sens'+i],base=p['pulseBase'+i]||0,active=state>0&&(i<2||sen>0)
+  const factor=[0,p.pulseTight,p.pulseFit,p.pulseLoose,p.pulseFail][state]
+  const prior=p['carryCost'+i],cost=prior+paid
+  const count=!active?0:falling?1:paid>0?floor((cost+1e-7)/p.interval):0
+  const left=!active?0:falling?prior:max(0,cost-count*p.interval)
+  const weight=i===1?p.siteSensitivity:1
+  const formula='('+base+' + '+sen+(weight===1?'':' × '+fmt(weight))+')'
+  return {i,name,state,sen,base,formula,active,factor,prior,count,left,unit:active?(base+sen*weight)*factor*p.tension:0,credited:0}
+ })
+ const order=orders[p.sequence].map(i=>pieces[i])
+ let end=p.stopGain===2?0:P,peak=0,added=0
+ function give(raw){
+  if(peak||p.stopGain||raw<=0)return 0
+  const amount=raw*gain
+  added+=amount;end+=amount
+  if(end>=100){peak=end;end=0}
+  return amount
+ }
+ if(falling){
+  give(order.reduce((n,g)=>n+g.unit,0))
+  for(const g of pieces)g.credited=p.stopGain?0:g.unit*gain
+ }else for(const g of order)for(let j=0;j<g.count&&!peak&&!p.stopGain;j++)g.credited+=give(g.unit)
+ const climax=peak/100
+ detail={pieces,falling,paid,collar,eyes,mark,afterGain,gain,end,peak,added}
+ row('paid','实际耗体',paid,'点',falling?'摔倒单独结算，不消耗累计值':'取剩余体力、体力上限、'+mult(p.requested,collar)+' 中的最小值','collarTight collarFit hpBase hpAdd weakHP','项圈只影响耗体。余韵与力量沿用角色属性。','player/player.gd · spend_stamina')
+ row('addition','本次快感增加',added,'点',order.map(g=>fmt(g.credited)).join(' + ')+' = '+fmt(added),pulseKeys,'按装备生效顺序逐件结算，达到 100 后清零，剩余触发仍扣累计值。摔倒时先合计再乘倍率。净心咒或高潮期间不增加。')
+ row('ending','结算后快感',end,'点',p.stopGain===2?'高潮中，快感已清零':P+' + '+fmt(added)+(peak?' = '+fmt(peak)+' → 清零':''),pulseKeys,'每次快感增加后重新等待 5 秒才开始衰减。本页试算单次事件。','player/pleasure.gd · gain')
+ row('globalGain','快感获取倍率',gain,'倍','(1 + '+p.blind+' × '+p.eyeGain+') × '+mark+' × '+afterGain,'eyeGain markGain afterGain','眼罩、淫纹与余韵的倍率相乘。','player/body_parts.gd · pleasure_factor / player/pleasure.gd · gain')
+ for(const g of pieces){
+  row('part'+g.i,g.name+'快感',g.credited,'点',g.formula+' × '+mult(g.factor,eyes,mark,afterGain,p.tension)+' × '+g.count+' 次（触发上限）',pulseKeys,'取'+parts[g.i]+'敏感度。'+(g.i===0?'覆盖后庭，但不加后庭敏感度。':g.i>=2?'敏感度为 0 时不累计。':'只有普通宽度的胸部皮带生效。')+'按挣扎剩余比例取档。'+(falling?'摔倒合并结算。':'每累计 '+p.interval+' 点实际耗体触发一次，结余 '+fmt(g.left)+' 点。'))
+ }
+ src='player/pleasure.gd · gain / player/player.gd · _on_climax'
+ row('peakValue','触发时快感',peak,'点',peak?fmt(peak)+' ÷ 100 = '+fmt(climax)+' 倍':'本次未达到 100','','超出 100 的部分计入持续时间和资源消耗。')
+ row('peakTime','本次高潮时长',p.lockTime*climax,'秒',mult(p.lockTime,climax),'lockTime','基础秒数 × 触发时快感 ÷ 100。')
+ row('afterTime','随后余韵时长',p.afterTime*climax,'秒',mult(p.afterTime,climax),'afterTime','高潮结束后开始。')
+ row('peakLoss','体力与魔力扣除比例',p.climaxLoss*climax*100,'%',mult(p.climaxLoss,climax)+' × 100%','climaxLoss','分别乘以各自的上限，最多扣到 0。')
+ row('gearDecay','自然衰减速度',p.fade/(1+p.slow*p.count),'点/秒',p.fade+' ÷ (1 + '+p.slow+' × '+p.count+')','fade slow','手动填写计入衰减的总件数，排除股间皮带、鞋和肩带。小游戏暂停衰减，净心咒另算。','player/pleasure.gd · advance')
+ section=7
+ src='player/restraint.gd · initial_for / set_fit'
+ const ix=p.itemIndex,b=tracks(p,ix),lv=b.fixed||!p.grade?b.level:p.grade,difficulty=lv||2
+ const locked=p.lockOption?p.lockOption===1:b.locked,fitRatio=p.tightness/100
+ const handFactor=p.oneHand?p.singleRate:1,rate=p['cutRate'+p.blade],initial=b.initial,sliding=b.slide
+ const snap6=v=>round(v*1e6)/1e6,cut=b.metal?0:initial*(6-difficulty)*rate*handFactor,oil=sliding*(6-difficulty)*p.oilRate*handFactor
+ function worn(track,loss,n){
+  const start=track*fitRatio
+  let limit=max(track,start)
+  for(let j=0;j<n&&loss>0&&limit>0;j++)limit=max(0,snap6(limit-loss))
+  return {limit,now:min(start,limit)}
+ }
+ const a=worn(initial,cut,p.cuts),z=worn(sliding,oil,p.oils)
+ const initialKeys=b.key+(b.metal?'':' durScale'),cutKeys=initialKeys+' cutRate'+p.blade+' singleRate',oilKeys=b.key+' oilRate singleRate'
+ const maxWear=!b.canFight?0:locked&&force<p.lockForce?(force<=0?0:max(0,snap6(a.now-initial*(1-force/p.lockForce)))):a.now
+ const title=ix<2&&[2,3,4].includes(lv)?['普通','高级','强化'][lv-2]+b.name.slice(2):b.name
+ item={...b,title,lv,locked,difficulty,cut,oil,a,z,mode:mode(a.now*100/initial),slideMode:sliding?mode(z.now*100/sliding):'无',initialKeys,cutKeys,oilKeys}
+ row('startDur','初始挣扎耐久',initial,'点',b.metal?'金属铐具直接取基础值':mult(b.raw,p.durScale),initialKeys,'按 100% 紧度计算。不能挣扎的装备也会记录这个数值。')
+ row('startSlide','初始滑脱耐久',sliding,'点',sliding?'等于基础耐久 '+b.raw:'没有滑脱耐久',sliding?b.key:'','股间皮带、项圈和皮革踝铐没有滑脱条。')
+ row('nowDur','当前挣扎耐久',a.now,'点','min('+mult(initial,fitRatio)+', '+fmt(a.limit)+')',cutKeys,'施加时取初始值 × 紧度，切割后不能超过新上限。')
+ row('nowSlide','当前滑脱耐久',z.now,'点',sliding?'min('+mult(sliding,fitRatio)+', '+fmt(z.limit)+')':'没有滑脱耐久',sliding?oilKeys:'','只计算这件装备的原始余量。加固带对套体滑脱的限制见「挣扎与滑脱」。')
+ row('durLimit','挣扎耐久上限',a.limit,'点','max(0, '+mult(initial,max(1,fitRatio))+' − '+mult(cut,p.cuts)+')',cutKeys,'初始紧度低于 100% 时，上限仍按 100% 计算。')
+ row('slideLimit','滑脱耐久上限',z.limit,'点','max(0, '+mult(sliding,max(1,fitRatio))+' − '+mult(oil,p.oils)+')',sliding?oilKeys:'','本页独立展示两条耐久的变化，归零后不模拟拆除和联动。')
+ src='player/restraint.gd · apply_tool / player/escape_actions.gd · _finish_tool / factory_loot.gd'
+ row('oneCut','单次切割削减上限',cut,'点',b.metal?'金属铐具不可切割':initial+' × (6 − '+difficulty+') × '+mult(rate,handFactor),b.metal?'':cutKeys,'按初始挣扎耐久计算。手持工具且手部容量为 1 时效果减半。实际削减最多为剩余上限。')
+ row('oneOil','单次涂油削减上限',oil,'点',sliding?sliding+' × (6 − '+difficulty+') × '+mult(p.oilRate,handFactor):'无法涂油',sliding?oilKeys:'','另使接下来 3 次有效主动滑脱伤害翻倍。')
+ row('wearRoom','锁定规则下可挣扎余量',maxWear,'点',!b.canFight?'不允许挣扎':!locked?'未上锁':force<=0?'判定力量为 0': 'max(0, 当前耐久 − '+initial+' × max(0, 1 − '+force+' ÷ '+p.lockForce+'))',cutKeys+' lockForce sharp bolt boost','判定力量 '+force+'。只看锁与装备类别，实际还受部位、覆盖和动作限制。','player/restraint.gd · struggle_damage_limit / allows')
+ for(const [i,entry] of bindings.entries())row('catalog'+i,entry.name+'基础耐久',p[entry.key],'点','原始等级 '+(entry.level||'无')+' · 挣扎 '+fmt(tracks(p,i).initial)+' · 滑脱 '+(tracks(p,i).slide||'无'),entry.key,'基础耐久不随等级改变。','player/restraint.gd · TYPES')
+ }
+ return {out,detail,item,gait,arm,lg,budget:budget(p.xp),tier:tiers[t],s,d,mode:mode(p.wear)}
+}
+
+const $=id=>document.getElementById(id), icons={
+ meter:'M3 6h18v12H3z M7 10v4m5-4v4m5-4v4',user:'M4 21v-2a8 6 0 0 1 16 0v2 M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+ move:'M4 19l5-4 1-5 5-2 2 4 4 1 M10 12l5 4-1 5 M4 10l2-3 5-1 M17 4a1.6 1.6 0 1 1-3.2 0 1.6 1.6 0 1 1 3.2 0',
+ fight:'M12 3l8 3v6q0 5-8 10-8-5-8-10V6z M8 12l3 3 5-6',
+ link:'M10 14a5 5 0 0 0 7 0l4-4a5 5 0 0 0-7-7l-3 3 M14 10a5 5 0 0 0-7 0l-4 4a5 5 0 0 0 7 7l3-3',
+ magic:'M11 3q1 9 9 10-8 1-9 9-1-8-9-9 8-1 9-10Z M19 2v6m-3-3h6',
+ alert:'M3 18h18M6 18v-6a6 6 0 0 1 12 0v6M9 21h6M12 1v2M3 5l2 2m16-2-2 2',
+ sliders:'M3 6h7m4 0h7M3 12h11m4 0h3M3 18h3m4 0h11M10 4h4v4h-4zm4 6h4v4h-4zM6 16h4v4H6z',
+ folder:'M2 6q0-2 2-2h6l3 3h7q2 0 2 2v9q0 2-2 2H4q-2 0-2-2z M2 10h20',
+ info:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 11v6M12 7v.5',
+ reset:'M3 10a9 9 0 1 1 2 8M3 4v6h6',save:'M4 3h13l4 4v14H3V3h1 M7 3v6h9V3M7 21v-8h10v8',
+ pin:'M12 2v5m0 10v5M2 12h5m10 0h5M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M12 11v2',
+ arrow:'M9 5l7 7-7 7',search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6',close:'M6 6l12 12M18 6 6 18',
+ str:'M3 14l4 4m-3-7 9 9M11 4l9 9m-6-10 7 7M8 15l7-7M10 17l7-7',dex:'M14 2 4 14h7l-1 8 10-13h-8z',mag:'M12 2 3 11l9 11 9-11-9-9ZM3 11h18M12 2 9 11l3 11 3-11Z',ple:'M12 21 3 12C-2 4 8 1 12 7c4-6 14-3 9 5Z', dot:'M4 18l5-6 4 3 7-10m-6 0h6v6'}
+const icon=n=>'<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="'+icons[n]+'"/></svg>'
+const topicIcons=['user','move','fight','link','magic','alert','ple','meter']
+const esc=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const key='mahou.factory.balance.local.1'
+const dataKeys=Object.keys(meta), coeffs=dataKeys.filter(k=>meta[k].coeff)
+const valid=(k,v)=>typeof v==='number'&&Number.isFinite(v)&&v>=meta[k].lo&&v<=meta[k].hi&&Math.abs((v-meta[k].lo)/meta[k].step-Math.round((v-meta[k].lo)/meta[k].step))<.00001
+function parse(obj){
+ // Migrate the old default interval but retain custom balance settings.
+ if(obj&&!Object.hasOwn(obj,'tension')){
+  obj={...obj}
+  for(const k of ['pulseBase0','pulseBase1'])if(obj[k]===5)obj[k]=defaults[k]
+ }
+ if(obj&&!Object.hasOwn(obj,'tension')&&obj.interval===6){
+  obj={...obj,interval:defaults.interval}
+  for(let i=0;i<4;i++){
+   const k='carryCost'+i
+   if(valid(k,obj[k]))obj[k]=round(obj[k]*defaults.interval/6*10)/10
+  }
+ }
+ if(obj)for(const k of dataKeys)if(!legacyFields.has(k)&&!Object.hasOwn(obj,k))obj[k]=defaults[k];if(!obj||!dataKeys.every(k=>valid(k,obj[k])))throw Error('数值缺失或超出范围');return Object.fromEntries(dataKeys.map(k=>[k,obj[k]]))}
+let p={...defaults},base={...defaults},profiles=[],page=location.hash==='#gear'?6:location.hash==='#durability'?7:0,openId='',timer,drawer='',filter=''
+try{const v=JSON.parse(localStorage.getItem(key));if(v){p=parse(v.p);base=parse(v.base);profiles=v.profiles.map(x=>({name:String(x.name),p:parse(x.p),base:parse(x.base)}))}}catch{}
+function storeLocal(){try{localStorage.setItem(key,JSON.stringify({p,base,profiles}));$('saved').textContent='已保存在本机';return true}catch{$('saved').textContent='仅本次有效，请导出';return false}}
+function toast(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('toast').hidden=true,2500)}
+const subgroups=[[1,2,4],[1,3,2],[2,1,4],[5,6,1,2],[7,1,2],[8],[],[]]
+const selected=['regen','speed','punch','damage','seconds','award','addition','nowDur'],axis=['str','dex','str','str','mag','alert','requested','tightness']
+const axes=['str','dex','mag','ple','alert','level','lock','blind','neighbors','count','wear','slip','reach','stick','angle','requested','sens0','sens1','sens2','sens3','tightness','cuts','oils']
+const colors={str:['#e07750','#ffede6'],dex:['#159a85','#def6f0'],mag:['#6752da','#eeeaff'],ple:['#d4659c','#fde9f2']}
+const options=(arr,v)=>arr.map(([k,n])=>'<option value="'+k+'" '+(k==v?'selected':'')+'>'+esc(n)+'</option>').join('')
+function stepControl(k,n){
+ const name=meta[k].label
+ return '<span class="stepper"><button type="button" data-step="'+k+'" data-dir="-1" aria-label="减少'+name+'">−</button>'+n+'<button type="button" data-step="'+k+'" data-dir="1" aria-label="增加'+name+'">+</button></span>'
+}
+function field(k,tune=false){
+ const m=meta[k],v=p[k],attr=colors[k],label=(attr?'<i class="attr">'+icon(k)+'</i>':'')+m.label
+ const style=attr?' style="--col:'+attr[0]+';--soft:'+attr[1]+'"':''
+ const n='<input type="number" class="num" aria-label="'+m.label+'" data-key="'+k+'" min="'+m.lo+'" max="'+m.hi+'" step="'+m.step+'" value="'+v+'">'
+ if(tune)return '<div class="field between" data-field="'+k+'"><label>'+label+'</label><div class="flex"><small>原值 '+defaults[k]+'</small>'+stepControl(k,n)+'<button class="textBtn" title="还原此项" data-revert="'+k+'">'+icon('reset')+'</button></div></div>'
+ if(m.choices&&k==='pose')return '<div class="seg" style="margin-top:14px">'+poses.map((a,i)=>'<button data-pose="'+i+'">'+a+'</button>').join('')+'</div>'
+ if(m.hi===1&&!m.choices)return '<label class="switch"><input data-key="'+k+'" type="checkbox" '+(v?'checked':'')+'>'+m.label+'</label>'
+ const slider=attr||['alert','wear','slip','stick','angle','door'].includes(k)
+ return '<div class="field" data-field="'+k+'"'+style+'><div class="between"><label for="ctrl'+k+'" class="flex">'+label+'</label>'+(m.choices?'<select id="ctrl'+k+'" data-key="'+k+'">'+options(m.choices.map((a,i)=>[i,a]),v)+'</select>':'<div class="flex"><small>'+m.unit+'</small>'+stepControl(k,n.replace('type=', 'id="ctrl'+k+'" type='))+'</div>')+'</div>'+(slider?'<input type="range" class="rng" aria-label="'+m.label+'滑块" min="'+m.lo+'" max="'+m.hi+'" step="'+m.step+'" data-key="'+k+'" value="'+v+'">':'')+'</div>'
+}
+function block(i){
+ const gr=groups[i],flags=gr.items.filter(k=>meta[k].hi===1&&!meta[k].choices)
+ const fields=gr.items.filter(k=>!flags.includes(k)).map(k=>field(k)).join('')+(flags.length?'<div class="checks">'+flags.map(k=>field(k)).join('')+'</div>':'')
+ const head='<summary class="flex paramTitle">'+icon(i===1?'move':'sliders')+gr.name+'</summary>'
+ return '<details class="block" '+((i===subgroups[page][0]&&(!matchMedia('(max-width:760px)').matches||page===1||page===5))?'open':'')+'>'+head+fields+'</details>'
+}
+
+function gearControls(){
+ const panel=(name,ks,fold=false)=>{const tag=fold?'details':'div'
+ return '<'+tag+' class="block">'+(fold?'<summary class="paramTitle flex">'+name+'</summary>':'<h2 class="paramTitle">'+name+'</h2>')+ks.split(' ').map(k=>field(k)).join('')+'</'+tag+'>'}
+ if(page===6)return panel('本次动作','eventType requested ple blind mark')+panel('体力与状态','available neckState stopGain after count',true)+panel('已累计体力与顺序','sequence carryCost0 carryCost1 carryCost2 carryCost3',true)+panel('基础属性','str dex mag',true)
+ return panel('施加条件','itemIndex grade tightness lockOption')+panel('工具试算','blade cuts oils oneHand')+panel('挣扎条件','str ple muscle corner screw',true)
+}
+const gearEdit=(keys,label,id='')=>'<button data-fields="'+keys.split(' ').join(',')+'" '+(id?'data-metric="'+id+'"':'')+'>'+icon('sliders')+label+'</button>'
+function gearBuild(){
+ const box=$('equipment')
+ box.hidden=page<6
+ if(page===6){
+  box.innerHTML='<div class="gearHead between"><h2>本次快感</h2>'+gearEdit(pulseKeys,'调整系数','addition')+'</div><div id="equation"></div><div class="gearGrid gearLegend"><span>装备</span><span>状态</span><span>敏感度</span><span>单次 × 次数</span><span>计入</span></div>'+sites.map((n,i)=>{
+   const k='gearState'+i
+   return '<div class="gearGrid" id="piece'+i+'"><div>'+n+'<small id="partLabel'+i+'"></small></div><select aria-label="'+n+'状态" data-key="'+k+'">'+options(meta[k].choices.map((v,j)=>[j,v]),p[k])+'</select><input aria-label="'+parts[i]+'敏感度" data-key="sens'+i+'" type="number" min="0" max="10" step="1"><span id="unit'+i+'"></span><b id="credit'+i+'"></b></div>'
+  }).join('')+'<div class="gearNote" id="gainInfo"></div>'
+ }else if(page===7)box.innerHTML='<div id="durSummary"></div><details class="catalog" open><summary>全部拘束具 · 100% 紧度</summary><div class="catLine gearLegend"><span>名称</span><span>等级</span><span>基础</span><span>挣扎</span><span>滑脱</span></div><div id="catalog"></div></details><div class="gearNote">选中一行试算。铐具等无法直接挣扎的装备也记录挣扎耐久。短横线表示无等级或无滑脱条。两种口球的假阳具款沿用各自的耐久。</div>'
+ else box.innerHTML=''
+}
+function gearRefresh(){
+ if(page<6)return
+ const disable=(k,off)=>{const field=$('ctrl'+k).closest('.field');field.hidden=!!off}
+ if(page===6){
+  const g=live.detail
+  disable('requested',g.falling)
+  const stopping=p.stopGain?meta.stopGain.choices[p.stopGain]+'，本次不增加。':''
+  const unusual=g.pieces.some(v=>v.active&&v.prior>=p.interval)
+  const budget=floor((p.str+p.dex+p.mag)/2),used=g.pieces.reduce((a,v)=>a+v.sen,0)
+  const total=g.pieces.reduce((a,v)=>a+v.count,0)
+  $('equation').innerHTML='<div class="gearTotal">'+(p.stopGain===2?0:p.ple)+' <strong>+ '+fmt(g.added)+'</strong> = '+fmt(g.peak||g.end)+(g.peak?' <em>→ 清零</em>':'')+'</div><div class="gearMath">单次快感 =（基础值 + 敏感度 × 部位系数）× 状态倍率 × 眼罩倍率 × 淫纹倍率 × 牵扯倍率（'+fmt(p.tension)+'）</div><p class="gearSub">'+(g.falling?'摔倒时每件生效装备算 1 次，合计后结算，保留已累计体力。':'实际消耗 <b>'+fmt(g.paid)+'</b> 点体力，每件装备独立累计，每满 <b>'+p.interval+'</b> 点触发一次。')+stopping+(unusual&&!g.falling?'已累计体力达到触发门槛，多出的次数也计入本次耗体。':'')+'</p>'
+  for(const v of g.pieces){
+   const i=v.i
+   $('piece'+i).classList.toggle('wearing',!!v.active)
+   $('partLabel'+i).textContent=parts[i]+' · 基础 '+v.base
+   $('unit'+i).textContent=v.active?fmt(v.unit*g.gain)+' × '+v.count:v.state?'敏感度为 0':'—'
+   $('credit'+i).textContent=v.active?'+'+fmt(v.credited):'—'
+  }
+  const factors=[p.pulseTight,p.pulseFit,p.pulseLoose,p.pulseFail]
+  const lines=orders[p.sequence].map(i=>g.pieces[i]).filter(v=>v.active).map(v=>'<p><b>'+v.name+'</b>　'+v.formula+' × '+mult(v.factor,g.eyes,g.mark,g.afterGain,p.tension)+' = '+fmt(v.unit*g.gain)+(g.falling?'':'　<small>结余 '+fmt(v.left)+' 体力</small>')+'</p>')
+  $('gainInfo').innerHTML=(lines.join('')||'请选择装备。腿根、足底敏感度大于 0 时才生效。')+'<p class="gearSub">乳头和后庭的部位系数为 '+fmt(p.siteSensitivity)+'，其余为 1。计入牵扯后，贴身时每点乳头或后庭敏感度增加 '+fmt(p.siteSensitivity*p.tension*p.pulseFit)+' 点快感。股间皮带只计小穴。</p><p class="gearSub">按挣扎剩余比例从高到低取首个符合的档位<br>'+['＞75%','＞50%','＞25%','≤25%'].map((x,i)=>x+' '+meta.gearState0.choices[i+1]+' ×'+factors[i]).join('　')+'</p><p>四处敏感度合计 '+used+' / '+budget+(used>budget?'（超出可分配点数）':'')+'。眼罩 ×'+fmt(g.eyes)+'，淫纹 ×'+fmt(g.mark)+'，余韵 ×'+fmt(g.afterGain)+'，牵扯 ×'+fmt(p.tension)+'。'+(g.peak?'达到 100 后，本次后续触发不再增加快感。':total&&!g.falling?'按装备生效顺序结算。':'')+'</p>'
+ }else{
+  const b=live.item
+  disable('grade',b.fixed);disable('blade',b.metal);disable('cuts',b.metal);disable('oils',!b.sliding)
+  const track=(title,o,start,state,amount)=>'<div><div class="between"><b>'+title+'</b><span>'+(!start?'无':fmt(o.now)+' / '+fmt(o.limit))+'</span></div><div class="track"><i style="width:'+(start?o.now*100/max(start,start*p.tightness/100):0)+'%"></i></div><small>'+(!start?'没有滑脱耐久':state+' · '+fmt(o.now*100/start)+'%　'+amount)+'</small></div>'
+  $('durSummary').innerHTML='<div class="gearHead between"><h2>'+(b.title)+'</h2>'+gearEdit(b.initialKeys,'调整耐久','startDur')+'</div><p class="gearSub">难度 '+b.difficulty+'　'+(b.locked?'已上锁':'未上锁')+'　'+(b.a.limit===0?'已切断':!b.canFight?'不可直接挣扎':'可挣扎余量 '+fmt(live.out.find(r=>r.id==='wearRoom').v))+'　'+(b.fixed?'口部等级固定':'')+'</p><div class="tracks">'+track('挣扎',b.a,b.initial,b.mode,b.metal?'不可切割':'切割 −'+fmt(b.cut))+track('滑脱',b.z,b.slide,b.slideMode,'涂油 −'+fmt(b.oil))+'</div><div class="gearMath">初始挣扎耐久 = '+(b.metal?b.raw:mult(b.raw,p.durScale)+' = '+fmt(b.initial))+'　'+(b.sliding?'初始滑脱耐久 = '+b.raw:'')+'</div><p class="gearSub">当前 / 上限　·　状态取当前 ÷ 初始。工具削减上限，当前值超过新上限时才会降低。</p>'
+  $('catalog').innerHTML=bindings.map((n,i)=>{
+   const t=tracks(p,i)
+   return '<button class="catLine" data-item="'+i+'" aria-pressed="'+(i===p.itemIndex)+'"><span>'+n.name+'</span><span>'+(n.level||'—')+'</span><span>'+t.raw+'</span><b>'+fmt(t.initial)+'</b><span>'+(t.slide||'—')+'</span></button>'
+  }).join('')
+ }
+}
+
+function build(){
+ $('nav').innerHTML=topics.map((t,i)=>'<button data-page="'+i+'" class="'+(i===page?'on':'')+'">'+icon(topicIcons[i])+t+'</button>').join('')
+ $('title').textContent=topics[page]
+ gearBuild()
+ $('params').innerHTML=page>=6?gearControls():'<div class="block"><div class="between"><h2 class="paramTitle flex">'+icon('user')+'基础属性</h2><button class="textBtn" data-act="attributes">'+icon('reset')+'重置</button></div><div class="sideCore">'+groups[0].items.slice(0,4).map(k=>field(k)).join('')+'</div><div class="budget between" id="budget"></div>'+(page===5?field('xp'):'')+'</div>'+subgroups[page].map(block).join('')
+ $('axis').innerHTML=options(axes.map(k=>[k,meta[k].label]),axis[page])
+ $('metric').innerHTML=options(calculate(p).out.filter(r=>r.section===page&&typeof r.v==='number'&&!r.id.startsWith('pose')&&!['travel','times','full'].includes(r.id)).map(r=>[r.id,r.name]),selected[page])
+ refresh()
+}
+function sync(){
+ document.querySelectorAll('[data-key]').forEach(el=>{
+  const k=el.dataset.key,m=meta[k]
+  if(el.type==='checkbox')el.checked=!!p[k]
+  else if(el!==document.activeElement||el.type!=='number')el.value=p[k]
+  if(el.type==='range') el.style.setProperty('--val',(p[k]-m.lo)*100/(m.hi-m.lo)+'%')
+ })
+ document.querySelectorAll('[data-step]').forEach(el=>{const k=el.dataset.step;el.disabled=+el.dataset.dir>0?p[k]>=meta[k].hi:p[k]<=meta[k].lo})
+ document.querySelectorAll('[data-field]').forEach(el=>el.classList.toggle('changed',p[el.dataset.field]!==defaults[el.dataset.field]))
+ document.querySelectorAll('[data-pose]').forEach(el=>{el.classList.toggle('on',+el.dataset.pose===p.pose);el.setAttribute('aria-pressed',+el.dataset.pose===p.pose)})
+}
+function delta(a,b){
+ if(typeof a!=='number'||typeof b!=='number')return '<span class="delta">'+(a===b?'—':'变化')+'</span>'
+ const v=+fmt(a-b)
+ return '<span class="delta '+(v>0?'plus':v<0?'minus':'')+'">'+(v>0?'+':'')+v+'</span>'
+}
+function display(r,big=false){return '<b class="'+(big?'big':typeof r.v==='string'?'txt':'')+'">'+fmt(r.v)+'</b>'+(typeof r.v==='number'&&r.u?' <span class="unit">'+r.u+'</span>':'')}
+let live,ref
+const deps={
+ str:'cap regen full unS s time punch kick jump wind travel pose01 pose10 pose02 pose20 pose12 pose32 pose30 force strengthScale bonus zone scale damage last channelPull floor extension pullWidth finalWidth pullHold seconds boltTime',
+ dex:'d unD speed meters travel base pace drain pose01 pose10 pose02 pose20 pose12 pose32 pose30 fall limit times keys pullWidth finalWidth slideWidth drive return effDex slipGate slipOK stroke channelSlip hold width window miss',
+ mag:'mp tick slots unM seconds chance magicRate boltTime',
+ ple:'hookSway penalty s d risk time jump wind pose01 pose10 pose02 pose20 pose12 pose32 pose30 fall times limit keys force strengthScale bonus damage zone last channelPull channelSlip extension floor pullWidth finalWidth slideWidth drive return effDex slipGate slipOK stroke hold seconds chance boltTime sweep width window'
+}
+const tipText={
+ str:()=> '力量达到 5 点可独力起身，10 点时挣扎伤害 × '+p.power+'。',
+ dex:()=> '每点判定灵巧增加 '+fmt(p.perDex*100)+' 个百分点的滑脱门槛，撬锁单段增加 '+fmt(p.zoneAdd*100)+' 个百分点，受区间总长限制。5 点巧手，10 点稳步。',
+ mag:()=> '每点法力增加 '+p.mpAdd+' 点魔力上限、1 个法术位，每 5 秒多恢复 '+p.mpTick+' 点魔力。5 点空间背包与瞬发，10 点精通咏唱。',
+ ple:()=> '快感超过 50 后降低当前力量、灵巧和施法成功率。提高快感还会加快撬锁光标。'
+}
+const quick=[
+ 'cap regen mp tick time speed punch slipGate',
+ 'speed meters travel drain jump wind jumpCost turn',
+ 'punch kick punchCD kickCD fall limit times keys',
+ 'force damage last slipGate slipOK stroke progressScale channelSlip channelPull hold floor',
+ 'seconds mana chance control width window miss targets',
+ 'tier fit patrol drone box award lvl budget',
+ 'paid addition ending globalGain peakTime afterTime peakLoss gearDecay',
+ 'startDur startSlide nowDur nowSlide oneCut oneOil durLimit slideLimit wearRoom'
+]
+const focusRows={
+ str:'cap regen punch kick jump wind damage time',
+ dex:'speed limit fall miss width slipGate hold pose20',
+ mag:'mp tick slots seconds chance boltTime',
+ ple:'penalty s d risk chance sweep window limit'
+}
+let more=false,changedOnly=false
+function brief(id){
+ const descriptions={
+ cap:'每点力量增加 '+p.hpAdd+' 点上限',regen:'力量每加 1 点，回复 +'+p.restAdd+' 点/秒',
+ mp:'每点法力增加 '+p.mpAdd+' 点上限',tick:'每点法力每 5 秒多恢复 '+p.mpTick+' 点',
+ time:'数值越小，动作越快',speed:poses[p.pose]+' · '+live.gait+(p.sprint?' · 冲刺':'')+(p.cast?' · 咏唱中':''),
+ punch:'每 '+p.perHit+' 点力量增加 1 点伤害',slipGate:'每点判定灵巧增加 '+fmt(p.perDex*100)+' 个百分点',
+ travel:'连续移动 '+p.distance+' 米',drain:'按当前移动状态计算',jump:'全量输入时的距离',wind:'只在第一跳前准备',
+ seconds:spells[p.spell],mana:spells[p.spell],window:'光标穿过一个区间的时间',miss:'达到此次数时失败',
+ damage:'命中一次普通区',last:'命中最后一区',fall:'无支撑时起身或落地',limit:'达到上限时触发平衡判定',
+ award:'按本局首次结算',tier:'警戒值 '+p.alert,lvl:'已累积 '+p.xp+' 经验'
+ }
+ return descriptions[id]||''
+}
+function table(){
+ const q=$('find').value.trim().toLowerCase()
+ const diff=r=>ref.out.find(b=>b.id===r.id)
+ const matches=live.out.filter(r=>q?[r.name,r.note,r.source,r.f,topics[r.section],r.id==='speed'?'走路 步行速度 行走速度 移动速度 跑步速度':'',...r.keys.map(k=>meta[k].label)].join(' ').toLowerCase().includes(q):changedOnly?r.v!==diff(r).v:filter?deps[filter].split(' ').includes(r.id):r.section===page)
+ const ids=(filter?focusRows[filter]:quick[page]).split(' ')
+ const featured=ids.map(id=>live.out.find(r=>r.id===id))
+ const all=[...featured,...matches.filter(r=>!ids.includes(r.id))]
+ const list=q||changedOnly?matches:more?all:featured
+ $('filter').hidden=!!q
+ $('filter').innerHTML=(page===0?['','str','dex','mag','ple']:['']).map(k=>'<button class="'+(!changedOnly&&filter===k?'on':'')+'" data-filter="'+k+'">'+(k?meta[k].label:'常用')+'</button>').join('')+'<button class="'+(changedOnly?'on':'')+'" data-act="changes">只看变化</button>'
+ $('summary').hidden=!filter&&!changedOnly&&!q
+ $('summary').textContent=q?'在全部模块中找到 '+list.length+' 项':changedOnly?'所有模块中有 '+list.length+' 项与基准不同':filter?tipText[filter]():''
+ $('rows').innerHTML=list.map(r=>{
+  const b=diff(r),expanded=openId===r.id,help=q||changedOnly?topics[r.section]:brief(r.id)
+  const change=r.v===b.v?'<span class="same">—</span>':delta(r.v,b.v)
+  const adjustment=r.keys.length?'<button class="adjust" title="调整'+r.name+'的系数" aria-label="调整'+r.name+'的系数" data-fields="'+r.keys.join(',')+'" data-metric="'+r.id+'">'+icon('sliders')+'<span>调整</span></button>':''
+  return '<div class="result'+(expanded?' expanded':'')+'"><button class="tableRow" data-row="'+r.id+'" aria-expanded="'+expanded+'"><span class="resultName">'+icon('arrow')+'<span>'+r.name+(help?'<small>'+esc(help)+'</small>':'')+'</span></span><span class="beforeVal">'+display(b)+'</span><span class="nowVal">'+display(r)+'</span>'+change+'</button>'+adjustment+'</div>'+(expanded?'<div class="detail"><p class="mobileCompare">基准 '+display(b)+'　当前 '+display(r)+'</p><p class="formula">'+esc(r.f)+'</p><p>'+esc(r.note)+'</p><div class="between"><code>'+esc(r.source)+'</code>'+((q||filter||changedOnly)&&page!==r.section?'<button data-page="'+r.section+'">进入'+topics[r.section]+'</button>':'')+'</div></div>':'')
+ }).join('')||'<div class="empty">'+(q?'没有找到匹配项':'当前与基准一致，试试调整力量或灵巧。')+'</div>'
+ $('more').hidden=!!q||changedOnly||all.length<=featured.length
+ $('more').textContent=more?'收起明细':'查看全部 '+all.length+' 项'
+}
+function refresh(){
+ live=calculate(p);ref=calculate(base)
+ sync()
+ const used=p.str+p.mag+p.dex
+ gearRefresh()
+ if(page<6){
+ $('budget').innerHTML='<span>天赋点'+(used>live.budget?' · 超出 '+(used-live.budget)+' 点':'')+'</span><b>'+used+' / '+live.budget+'</b>'
+ $('budget').classList.toggle('warn',used>live.budget)
+ }
+ $('badge').textContent=['Lv. '+(live.budget-11),poses[p.pose]+' · '+live.gait,'手臂 '+live.arm+' 档 · 腿部 '+live.lg+' 档',live.mode,spells[p.spell],live.tier,live.detail.falling?'摔倒':'耗体触发',bindings.length+' 类'][page]
+ const diff=coeffs.filter(k=>p[k]!==defaults[k]).length
+ $('tune').innerHTML=icon('sliders')+'<span>调整系数'+(diff?' · '+diff:'')+'</span>'
+ table();graph();updatePreview()
+}
+let coords
+function graph(){
+ if($('chart').hidden)return
+ const k=axis[page],m=meta[k],id=selected[page],g=$('graph')
+ const r=live.out.find(a=>a.id===id),b=ref.out.find(a=>a.id===id),index=live.out.indexOf(r)
+ const width=g.clientWidth
+ if(!width)return
+ const h=width<470?160:183,left=48,right=width-17,top=15,bottom=h-26
+ const span=m.hi-m.lo,n=min(100,round(span/m.step)),step=span/n
+ const both=[p,base].map(obj=>Array.from({length:n+1},(_,i)=>calculate({...obj,[k]:+(m.lo+step*i).toFixed(5)}).out[index].v))
+ const all=both.flat(),low=min(...all),high=max(...all),pad=(high-low)*.08||max(1,high*.1),lo=max(0,low-pad),hi=high+pad
+ const x=v=>left+(right-left)*(v-m.lo)/span,y=v=>bottom-(bottom-top)*(v-lo)/(hi-lo)
+ coords={left,right,k,x,y,m,step,both}
+ const xy=(v,i)=>x(m.lo+step*i)+','+y(v)
+ const path=a=>'M'+a.map(xy).join(' L')
+ let svg='<svg viewBox="0 0 '+width+' '+h+'" preserveAspectRatio="none"><defs><linearGradient id="fill" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#8c7cff" stop-opacity=".30"/><stop offset="1" stop-color="#8c7cff" stop-opacity=".015"/></linearGradient></defs>'
+ const txt=(a,c,t,color='#82889e',anchor='middle')=>'<text x="'+a+'" y="'+c+'" fill="'+color+'" text-anchor="'+anchor+'" font-family="Consolas,monospace" font-size="11">'+t+'</text>'
+ for(let i=0;i<=4;i++){
+  const val=lo+(hi-lo)*i/4
+  svg+='<path stroke="#e8eaf3" stroke-dasharray="4 4" d="M'+left+' '+y(val)+'H'+right+'"/>'+txt(left-9,y(val)+4,Number(val.toPrecision(4)),'#888ea2','end')
+ }
+ const jump=ceil(n/(width>475?10:5))
+ for(let i=0;i<=n;i+=jump)svg+=txt(x(m.lo+step*i),h-4,fmt(m.lo+step*i))
+ if(n%jump)svg+=txt(right,h-4,m.hi)
+ const px=x(p[k]),py=y(r.v)
+ svg+='<path fill="url(#fill)" d="'+path(both[0])+' L'+right+','+bottom+' H'+left+'Z"/><path d="'+path(both[0])+'" stroke="#6856dc" stroke-width="2.6" fill="none" stroke-linejoin="round"/>'
+ if(both[0].some((a,i)=>a!==both[1][i]))svg+='<path d="'+path(both[1])+'" stroke="#9ba4ba" stroke-width="1.8" fill="none" stroke-dasharray="5 5"/>'
+ svg+='<path stroke="#9282ee" stroke-dasharray="4 4" d="M'+px+' '+py+'V'+bottom+'"/>'
+ if(n<=20)both[0].forEach((v,i)=>svg+='<circle cx="'+x(m.lo+step*i)+'" cy="'+y(v)+'" r="3" fill="white" stroke="#7463e1" stroke-width="1.7"/>')
+ svg+='<circle cx="'+x(base[k])+'" cy="'+y(b.v)+'" r="5" stroke="#969db8" stroke-width="2" fill="#fff"/><circle cx="'+px+'" cy="'+py+'" r="11" fill="#6b57dd26"/><circle cx="'+px+'" cy="'+py+'" r="5.5" fill="#6450d3" stroke="white" stroke-width="2"/>'
+ g.innerHTML=svg+'<path id="cross" stroke="#a0a4c0" stroke-dasharray="3 3"/></svg><div hidden class="tip" id="hint"></div>'
+ $('value').innerHTML='<span>'+display(r,true)+'</span>'+delta(r.v,b.v)+'<small>基准 '+fmt(b.v)+'</small>'
+ const adv=p[k]<m.hi?m.step:-m.step,other=calculate({...p,[k]:p[k]+adv}).out[index].v
+ const gain=+fmt(other-r.v)
+ let text=m.label+' '+fmt(p[k])+' → '+fmt(p[k]+adv)+'，'+r.name+(gain?' '+(gain>0?'+':'')+gain+' '+r.u:'不变')
+ if(both[0].every(v=>v===r.v))text=m.label+'在当前条件下不改变'+r.name+'，可切换横轴查看其他属性'
+ else if(!gain){
+  const next=both[0].findIndex((v,i)=>m.lo+i*step>p[k]&&v!==r.v)
+  if(next>0)text+='。'+m.label+'达到 '+fmt(m.lo+next*step)+' 时变为 '+fmt(both[0][next])+' '+r.u
+ }
+ $('insight').innerHTML=icon('dot')+'<span>'+text+'</span>'
+}
+function hover(e,commit){
+ if(!coords)return;const {left,right,k,m,step,both,x}=coords,g=$('graph'),bounds=g.getBoundingClientRect()
+ const i=round(max(0,min(1,(e.clientX-bounds.left-left)/(right-left)))*(both[0].length-1)),v=+(m.lo+i*step).toFixed(5)
+ if(commit){p[k]=v;refresh();storeLocal();return}
+ $('cross').setAttribute('d','M'+x(v)+' 12V150')
+ const h=$('hint');h.hidden=false;h.innerText=m.label+' '+v+'　当前 '+fmt(both[0][i])+'　基准 '+fmt(both[1][i])
+ h.style.left=max(0,min(bounds.width-h.offsetWidth,x(v)+12))+'px'
+}
+$('graph').onpointermove=e=>hover(e,false)
+$('graph').onclick=e=>hover(e,true)
+$('graph').onpointerleave=()=>{$('hint').hidden=true;$('cross').removeAttribute('d')}
+$('find').oninput=()=>{openId='';table()}
+$('metric').onchange=e=>{selected[page]=e.target.value;graph()}
+$('axis').onchange=e=>{axis[page]=e.target.value;graph()}
+function modal(title,content,description='',search=false){
+ const el=$('dialog')
+ el.innerHTML='<div class="dialogH"><div class="between"><h2>'+title+'</h2><button class="textBtn" data-act="close" aria-label="关闭">'+icon('close')+'</button></div>'+(description?'<p>'+description+'</p>':'')+(search?'<input class="entry" type="search" id="q" placeholder="搜索系数">':'')+'</div>'+content
+ if(!el.open)el.showModal()
+ el.scrollTop=0
+}
+$('dialog').addEventListener('click',e=>{
+ if(e.target!==$('dialog'))return
+ const b=$('dialog').getBoundingClientRect()
+ if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)$('dialog').close()
+})
+function updatePreview(){
+ const box=$('resultPreview');if(!box)return
+ const r=live.out.find(r=>r.id===box.dataset.id),b=ref.out.find(a=>a.id===r.id)
+ box.innerHTML='<div class="between"><span>'+r.name+'</span><div class="flex"><span>'+display(r)+'</span>'+delta(r.v,b.v)+'</div></div><div class="formula">'+esc(r.f)+'</div>'
+}
+function tune(keys,id){
+ const sections=groups.filter(g=>g.coeff).map(g=>{
+  const list=g.items.filter(k=>!keys||keys.includes(k))
+  return list.length?'<div class="block coeff"><h3>'+g.name+'</h3>'+list.map(k=>field(k,true)).join('')+'</div>':''
+ }).join('')
+ modal(id?'调整系数':'全部系数',sections+'<div class="block between"><button data-act="coeffReset">'+(keys?'还原这几项':'还原全部系数')+'</button><button class="primary" data-act="close">完成</button></div>','修改后立即重算。原值来自游戏源码，仅影响本页方案。',!keys)
+ if(id)$('dialog').querySelector('.dialogH').insertAdjacentHTML('beforeend','<div id="resultPreview" data-id="'+id+'"></div>')
+ sync();updatePreview()
+ if(!keys)$('q').oninput=e=>document.querySelectorAll('.coeff').forEach(sec=>{
+  const list=[...sec.querySelectorAll('.field')]
+  list.forEach(f=>f.hidden=!(sec.querySelector('h3').innerText+f.querySelector('label').textContent).includes(e.target.value.trim()))
+  sec.hidden=list.every(f=>f.hidden)
+ })
+}
+function profileList(){
+ const rows=profiles.map((x,i)=>'<div class="listItem between"><span><b>'+esc(x.name)+'</b><br><small>力量 '+x.p.str+'　灵巧 '+x.p.dex+'　法力 '+x.p.mag+'　警戒 '+x.p.alert+'</small></span><div class="flex"><button data-load="'+i+'">载入</button><button data-compare="'+i+'">用作基准</button><button data-delete="'+i+'">删除</button></div></div>').join('')
+ modal('方案管理','<div class="block"><div class="flex" style="flex-wrap:wrap;margin-bottom:20px"><button class="primary" data-act="save">保存当前</button><button data-act="export">导出 JSON</button><button data-act="import">导入 JSON</button></div><div class="listItem between"><span>当前基准<br><small>力量 '+base.str+'　灵巧 '+base.dex+'　法力 '+base.mag+'　警戒 '+base.alert+'</small></span><button data-act="baseReset">还原基准</button></div>'+ (rows||'<p class="empty">暂未保存方案</p>')+'<p class="intro" id="error"></p></div>','导出包含当前参数、系数、基准和系数变更清单。导入会载入当前方案与基准，已保存方案不变。')
+}
+function save(){
+ modal('保存方案','<form id="saveForm" class="block"><input class="entry wide" id="name" required maxlength="48" aria-label="方案名称" placeholder="输入方案名称" value="方案 '+(profiles.length+1)+'"><p class="intro">力量 '+p.str+'　灵巧 '+p.dex+'　法力 '+p.mag+'　'+live.tier+' · '+p.alert+'</p><button type="submit" class="primary wide">保存</button></form>')
+ $('name').select()
+ $('saveForm').onsubmit=e=>{e.preventDefault();const name=$('name').value.trim();if(!name)return;profiles.unshift({name,p:{...p},base:{...base}});$('dialog').close();toast(storeLocal()?'方案已保存':'仅本次有效，请导出 JSON')}
+}
+function exportData(){
+ const changes=coeffs.filter(k=>defaults[k]!==p[k]).map(k=>({key:k,name:meta[k].label,original:defaults[k],current:p[k]}))
+ const link=document.createElement('a');link.download='地下工厂-数值方案.json'
+ link.href=URL.createObjectURL(new Blob([JSON.stringify({project:'逃出地下工厂',changes,p,base},null,2)],{type:'application/json'}));link.click();setTimeout(()=>URL.revokeObjectURL(link.href),3000)
+}
+$('import').onchange=async e=>{
+ const file=e.target.files[0];if(!file)return
+ try{if(file.size>500000)throw Error()
+ const data=JSON.parse(await file.text()),a=parse(data.p),b=parse(data.base)
+ p=a;base=b;finish('方案已导入')
+ }catch{if($('error'))$('error').textContent='导入失败，请检查文件格式和参数范围。原方案已保留。'}finally{e.target.value=''}
+}
+function finish(message){$('dialog').close();refresh();storeLocal();if(message)toast(message)}
+function chartLabel(){
+ const show=!$('chart').hidden
+ $('toggleChart').innerHTML=icon('dot')+(show?'收起曲线':'查看曲线')
+ $('toggleChart').setAttribute('aria-expanded',show)
+}
+chartLabel()
+const actions={
+ chart:()=>{$('chart').hidden=!$('chart').hidden;chartLabel();graph();if(!$('chart').hidden)$('chart').scrollIntoView({block:'nearest'})},
+ more:()=>{more=!more;openId='';table();if(!more)$('filter').scrollIntoView({block:'nearest'})},
+ changes:()=>{changedOnly=!changedOnly;more=false;filter='';openId='';table()},
+ close:()=>$('dialog').close(),save,profiles:profileList,tune:()=>tune(),export:exportData,import:()=>$('import').click(),
+ baseline:()=>{base={...p};finish('已将当前数值设为基准')},baseReset:()=>{base={...defaults};finish('基准已还原')},
+ attributes:()=>{for(const k of ['str','dex','mag','ple'])p[k]=defaults[k];finish('基础属性已重置')},
+ reset:()=>modal('重置当前参数','<div class="block between"><button data-act="close">取消</button><button class="primary" data-act="applyReset">重置参数与系数</button></div>','保留对比基准和已保存方案。'),
+ applyReset:()=>{p={...defaults};finish('参数与系数已重置')},
+ coeffReset:()=>{for(const el of $('dialog').querySelectorAll('[data-field]')){const k=el.dataset.field;p[k]=defaults[k]}finish('已还原系数')},
+ help:()=>modal('使用说明','<div class="block help"><h3>调整角色状态</h3><p>初始示例将 12 点天赋平均分配，普通站立，无受限状态。装备快感与拘束耐久分别试算单次事件和单件装备，选择装备不会自动改变其他模块的穿戴情况。可超出当前等级预算试算。累计经验在警戒与结算中调整。部位限制按当前实际状态手动选择。</p><h3>比较曲线</h3><p>选一个指标与横轴，点「查看曲线」，点击图表即可取值。实线代表当前方案，虚线代表基准。重合时只画实线。横轴参数会同时扫过两组方案，其余参数各自保持。数值差按两组各自选中的点计算，正负仅表示增减。曲线连接采样点，实际判定以明细为准。</p><h3>调整系数</h3><p>点指标看公式，点右侧「调整」改系数。点「只看变化」可对照所有模块。试算采用当前项目公式，速度按 40 单位折合 1 米。每次更新游戏规则后需同步网页公式。</p><h3>保存与分享</h3><p>页面本地自动记住最近输入。可保存多个方案，或导出 JSON。修改仅在本页生效，不写入游戏与存档。</p></div>')
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return
+ const t=b.dataset
+ if(t.item!=null){p.itemIndex=+t.item;refresh();storeLocal();$('equipment').scrollIntoView({block:'start'})}
+ else if(t.step){
+  const k=t.step,m=meta[k]
+  p[k]=+max(m.lo,min(m.hi,p[k]+m.step*Number(t.dir))).toFixed(6)
+  refresh();storeLocal()
+ }
+ else if(t.filter!=null){
+  changedOnly=false;more=false
+  filter=t.filter;openId=''
+  if(page===0&&filter){axis[0]=filter;selected[0]={str:'regen',dex:'limit',mag:'tick',ple:'penalty'}[filter]}
+  else if(page===0){axis[0]='str';selected[0]='regen'}
+  $('axis').value=axis[page];$('metric').value=selected[page];refresh()
+ }
+ else if(t.act)actions[t.act]()
+ else if(t.page!=null){page=+t.page;changedOnly=false;more=false;filter='';$('chart').hidden=true;chartLabel();openId='';$('find').value='';build();window.scrollTo(0,0);$('nav').querySelector('.on').scrollIntoView({block:'nearest',inline:'nearest'})}
+ else if(t.row){openId=t.row===openId?'':t.row;table();document.querySelector('[data-row="'+t.row+'"]').focus({preventScroll:true})}
+ else if(t.fields)tune(t.fields.split(','),t.metric)
+ else if(t.pose!=null){p.pose=+t.pose;refresh();storeLocal()}
+ else if(t.revert){p[t.revert]=defaults[t.revert];refresh();storeLocal()}
+ else if(t.load!=null){const o=profiles[t.load];p={...o.p};base={...o.base};finish('方案已载入')}
+ else if(t.compare!=null){base={...profiles[t.compare].p};finish('已更新基准')}
+ else if(t.delete!=null){if(b.innerText==='确认删除'){profiles.splice(+t.delete,1);storeLocal();profileList()}else b.innerText='确认删除'}
+})
+function edit(e,done){
+ const el=e.target,k=el.dataset.key;if(!k)return
+ const m=meta[k];let v=el.type==='checkbox'?Number(el.checked):Number(el.value)
+ if(el.value===''||!isFinite(v)){if(done)el.value=p[k];return}
+ if(!valid(k,v)){if(!done)return;v=+max(m.lo,min(m.hi,m.lo+round((v-m.lo)/m.step)*m.step)).toFixed(5);el.value=v}
+ if(p[k]===v)return
+ p[k]=v;refresh();storeLocal()
+}
+document.addEventListener('input',e=>edit(e,false))
+document.addEventListener('change',e=>edit(e,true))
+document.addEventListener('focusout',e=>{if(e.target.type==='number')edit(e,true)})
+for(const [id,n,t] of [['plans','folder','方案管理'],['help','info','使用说明'],['reset','reset','重置'],['pin','pin','设为基准'],['save','save','保存方案']])$(id).innerHTML=icon(n)+'<span>'+t+'</span>'
+$('searchBox').insertAdjacentHTML('afterbegin',icon('search'))
+build()
+new ResizeObserver(()=>graph()).observe($('graph'))
+
+</script></body></html>

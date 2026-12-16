@@ -66,6 +66,7 @@ var _doors_by_room: Dictionary[String, Array] = {}
 @onready var actor: Actor = $"../Player"
 @onready var _floor_plan: FloorPlan = $"../Floor"
 @onready var _sound_zones := SoundZones.new(_floor_plan.patches)
+var units: Array[Node] = []
 @onready var patrols := $"../Patrols"
 @onready var cell: SlideDoor = $"../Doors/CellOne"
 @onready var storage := $"../Doors/Storage"
@@ -97,9 +98,9 @@ func _ready() -> void:
 	z_index = 3
 	# The factory installs cabinet doors after its children enter the scene.
 	get_parent().ready.connect(_watch_panels, CONNECT_ONE_SHOT)
-	patrols.child_order_changed.connect(_sync_path_exclusions)
-	_sync_path_exclusions()
-	for unit: Patrol in patrols.get_children():
+	patrols.child_order_changed.connect(_sync_patrols)
+	_sync_patrols()
+	for unit: Patrol in units:
 		_register_unit(unit)
 	actor.decoy_cast.connect(_place_decoy)
 	actor.visibility_spell_changed.connect(_visibility_changed)
@@ -117,7 +118,7 @@ func _on_noise_made(cue: Actor.NoiseCue, origin: Vector2) -> void:
 	var areas := _sound_zones.reach(room, loud, $"../Sight".view())
 	if loud and room == "旧工具间" and _factory_shift and not _visitor and not _hunt_active:
 		_inspection_left = maxf(0.0, _inspection_left - LOUD_INSPECTION_ADVANCE)
-	for unit: Patrol in patrols.get_children():
+	for unit: Patrol in units:
 		if unit == _dispatch or (unit == _visitor and _visit != Visit.SEARCHING):
 			continue
 		for area in areas:
@@ -129,11 +130,12 @@ func _on_noise_made(cue: Actor.NoiseCue, origin: Vector2) -> void:
 	wave.play(cue, origin, areas, loud)
 
 func _exit_tree() -> void:
-	if patrols and patrols.child_order_changed.is_connected(_sync_path_exclusions):
-		patrols.child_order_changed.disconnect(_sync_path_exclusions)
+	if patrols and patrols.child_order_changed.is_connected(_sync_patrols):
+		patrols.child_order_changed.disconnect(_sync_patrols)
 
-func _sync_path_exclusions() -> void:
-	var units := patrols.get_children()
+func _sync_patrols() -> void:
+	# Replace the snapshot so active loops keep their original traversal order.
+	units = patrols.get_children()
 	var exclude: Array[RID] = [actor.get_rid()]
 	for unit: Patrol in units:
 		exclude.append(unit.get_rid())
@@ -164,7 +166,7 @@ func _panel_moved(sweep: Rect2, layers: int) -> void:
 	for key in _grids:
 		_grids[key].door_moved(sweep, layers)
 
-func start_shift(point: Vector2, debug_factory := false, restoring := false) -> void:
+func start_shift(point: Vector2, initial_alert: int, debug_factory := false, restoring := false) -> void:
 	_factory_shift = true
 	_scheduled_patrols = not debug_factory
 	_radio = Transmission.new()
@@ -174,14 +176,16 @@ func start_shift(point: Vector2, debug_factory := false, restoring := false) -> 
 	# Alarm reinforcements still need factory routes and a return point in debug.
 	if restoring:
 		return
+	var material := "绳索" if actor.body.primary_family == Actor.Body.Binding.Family.ROPE else "皮革"
+	actor.action_reported.emit("本局主要拘束具 · " + material, &"info")
 	if debug_factory:
-		alert.change(Alert.initial)
+		alert.change(initial_alert)
 		return
 	$"../Patrols/HallDrone".assign_circuit(_posts[0].points, 0)
 	$"../Patrols/StorageBox".assign_circuit(_posts[1].points, 0)
 	for i in range(2, Routes.BASE.size()):
 		_spawn(_posts[i].kind, i)
-	alert.change(Alert.initial)
+	alert.change(initial_alert)
 	_update_roster()
 	# Starting gear is one snapshot, not a sequence of hits and floating labels.
 	actor.body.set_block_signals(true)
@@ -195,7 +199,7 @@ func _remember_loadout() -> void:
 	_last_loadout = actor.body.inspection_snapshot()
 
 func apply_custody() -> void:
-	alert.apply_uniform(actor.body)
+	alert.apply_uniform(actor.body,rng)
 	_record_custody()
 
 func _record_custody() -> void:
@@ -230,7 +234,7 @@ func change_alert(delta: int) -> void:
 	alert_changed.emit()
 
 func _update_roster() -> void:
-	for unit: Patrol in patrols.get_children():
+	for unit: Patrol in units:
 		unit.apply_alert(alert.tier)
 	if not _scheduled_patrols: return
 	while _reserve.size() < alert.tier:
@@ -241,6 +245,8 @@ func _withdraw_reserves() -> void:
 	while _reserve.size() > alert.tier:
 		var unit: Patrol = _reserve.back()
 		if unit == _carrier or unit == _visitor or unit == _dispatch or unit.mode == Patrol.Mode.CHASE: break
+		# A carrier stays on its circuit until the player can recover its cargo.
+		if not unit.cargo.is_empty(): break
 		_reserve.pop_back()
 		unit.queue_free()
 
@@ -291,7 +297,7 @@ func _entry_point(kind: Patrol.Kind, post: int, view: Rect2) -> Vector2i:
 			var at := points[j]
 			if view.has_point(at): continue
 			var score := actor.global_position.distance_squared_to(at)
-			for unit: Patrol in patrols.get_children():
+			for unit: Patrol in units:
 				if unit.health > 0 and unit.global_position.distance_to(at) < 42.0:
 					score += 10000000.0
 					break
@@ -307,9 +313,33 @@ func assignment_label(unit: Patrol = null) -> String:
 	if unit and unit == _dispatch: return "前往收押"
 	return VisitLabels[_visit]
 
+func assign_pickup(ground: Node2D) -> void:
+	var nearest: Patrol
+	var distance := INF
+	var priority: bool = ground.item.is_room_key()
+	for unit: Patrol in units:
+		if unit.mode == Patrol.Mode.COLLECT and unit.pickup_target == ground:
+			return
+		if unit.health <= 0 or unit.down_left > 0 or unit.is_queued_for_deletion() or unit == _carrier or on_assignment(unit):
+			continue
+		if priority:
+			if unit.mode == Patrol.Mode.COLLECT:
+				var target = unit.pickup_target
+				if is_instance_valid(target) and target.item and target.item.is_room_key(): continue
+			elif unit.mode not in [Patrol.Mode.PATROL, Patrol.Mode.RETURN, Patrol.Mode.INVESTIGATE]:
+				continue
+		elif unit.mode != Patrol.Mode.PATROL or not unit._sees(ground.global_position):
+			continue
+		var d := unit.global_position.distance_squared_to(ground.global_position)
+		if d < distance:
+			distance = d
+			nearest = unit
+	if nearest:
+		nearest.collect_drop(ground)
+
 func _nearest_box(point: Vector2, for_inspection := false) -> Patrol:
 	var nearest: Patrol
-	for unit: Patrol in patrols.get_children():
+	for unit: Patrol in units:
 		if unit.kind != Patrol.Kind.BOX or unit.health <= 0 or unit.down_left > 0 or unit.is_queued_for_deletion(): continue
 		if for_inspection and unit.mode == Patrol.Mode.CHASE: continue
 		if not nearest or unit.global_position.distance_squared_to(point) < nearest.global_position.distance_squared_to(point):
@@ -375,7 +405,7 @@ func _inspection_result(check_decoy := false) -> void:
 		actor.action_reported.emit("巡逻检查了替身，" + ("、".join(reasons) if failed else "一切正常"), &"enemy")
 		if _visitor: _radio.say(_visitor, "检查异常，已上报。" if failed else "核对完毕。", 1.8, failed)
 		return
-	var seized: int = get_parent().confiscate_items() if _factory_shift else 0
+	var seized: int = get_parent().confiscate_items(_visitor) if _factory_shift else 0
 	if seized:
 		reasons.append("发现道具")
 	if not reasons.is_empty():
@@ -385,13 +415,21 @@ func _inspection_result(check_decoy := false) -> void:
 		change_alert(3)
 		actor.body.reinforce_all()
 		alert.add_random(actor.body, rng, false, true)
-		if _visitor: _visitor.show_contact(true)
-		actor.action_reported.emit("、".join(reasons) + "，已加固上锁", &"enemy")
-		if _visitor: _radio.say(_visitor, "物品已没收。重新上锁。" if seized else "检查异常。重新上锁。", 2.2, true)
+		_remember_loadout()
+		var added_lock := false
+		for point in _last_locks:
+			if _last_locks[point] and not locks.get(point, false):
+				added_lock = true
+				break
+		actor.action_reported.emit("、".join(reasons) + ("，已加固上锁" if added_lock else "，已加固拘束具"), &"enemy")
+		if _visitor:
+			_visitor.show_contact(true)
+			var notice := "物品已没收。" if seized else "检查异常。"
+			_radio.say(_visitor, notice + ("重新上锁。" if added_lock else "加固完成。"), 2.2, true)
 	else:
 		change_alert(-5)
 		_say(_visitor, "检查完毕，一切正常。")
-	_remember_loadout()
+		_remember_loadout()
 
 func _finish_inspection() -> void:
 	_visitor.mode = Patrol.Mode.RETURN
@@ -504,7 +542,7 @@ func _place_decoy() -> void:
 
 func _visibility_changed(active: bool) -> void:
 	actor.modulate.a = 0.35 if active else 1.0
-	for unit: Patrol in patrols.get_children():
+	for unit: Patrol in units:
 		if active:
 			unit.add_collision_exception_with(actor)
 			actor.add_collision_exception_with(unit)
@@ -541,13 +579,16 @@ func damage_player(damage: float) -> float:
 		actor.enemy_stamina_lost.emit(loss)
 	return loss
 
+func _chasing_actor(unit: Patrol) -> bool:
+	return unit.mode == Patrol.Mode.CHASE and not unit.pursuing_decoy and unit.health > 0 and actor.invisible_left <= 0.0
+
 func _on_stamina_depleted() -> void:
 	if _recovering or not _pending_defeat.is_empty():
 		return
 	_resumed_while_exhausted = false
 	# Capture the combatants before recovery makes the patrols disengage.
-	for unit: Patrol in patrols.get_children():
-		if not unit.pursuing_decoy and actor.invisible_left <= 0.0 and unit.mode == Patrol.Mode.CHASE and unit.health > 0 and unit.down_left <= 0.0:
+	for unit: Patrol in units:
+		if _chasing_actor(unit) and unit.down_left <= 0.0:
 			_pending_defeat.append(unit)
 	_former_combatants.assign(_pending_defeat)
 
@@ -563,7 +604,7 @@ func _on_voluntary_action() -> void:
 
 func _physics_process(delta: float) -> void:
 	# Spread the initial collision scan over frames. An early detour finishes it on demand.
-	if not _building.is_empty() and patrols.get_child_count() > 0:
+	if not _building.is_empty() and not units.is_empty():
 		if _building[0].build_rows(24):
 			_building.pop_front()
 	if decoy:
@@ -575,11 +616,15 @@ func _physics_process(delta: float) -> void:
 			decoy.update_projection(decoy_left, actor.global_position)
 	if not _pending_defeat.is_empty():
 		_recovering = true
-		for enemy: Patrol in patrols.get_children():
+		for enemy: Patrol in units:
 			enemy.disengage()
 		actor.interrupt_for_defeat()
 		_pending_defeat.clear()
 		call_box()
+	if actor.build.skill(&"focus") or actor.in_combat_drive():
+		var chasing := units.any(_chasing_actor)
+		actor.sync_focus(chasing)
+		if not chasing and actor.in_combat_drive(): actor.end_combat_drive()
 	if _carrier:
 		_advance_escort(delta)
 	elif _dispatch or _summon_left > 0.0:
@@ -599,7 +644,7 @@ func set_branch(area: Rect2, main: Node2D, side: Node2D, closet: Node2D, doors: 
 	_branch_area = area
 	_branch_entry = main
 	_branch_exit = side
-	_outer_door = {closet: side, side: main}
+	_outer_door = {closet: side, side: main} if main else {}
 	_doors_by_room.clear()
 	for door: Node2D in doors:
 		var room: String = door.get_meta(&"room")
@@ -608,10 +653,10 @@ func set_branch(area: Rect2, main: Node2D, side: Node2D, closet: Node2D, doors: 
 		_doors_by_room[room].append(door)
 
 func _room_door(point: Vector2) -> Node2D:
-	if _branch_entry:
+	if not _doors_by_room.is_empty():
 		if _branch_area.has_point(point): return _branch_exit
 		var room := _floor_plan.location_at(point)
-		if room == _branch_entry.get_meta(&"room"): return _branch_entry
+		if _branch_entry and room == _branch_entry.get_meta(&"room"): return _branch_entry
 		var nearest:Node2D
 		var distance:=INF
 		if not _doors_by_room.has(room): return null
@@ -628,7 +673,7 @@ func _room_door(point: Vector2) -> Node2D:
 	return null
 
 func _occupied_doorway(door: Node2D) -> bool:
-	for unit: Patrol in patrols.get_children():
+	for unit: Patrol in units:
 		if unit.health <= 0:
 			continue
 		var pos := door.to_local(unit.global_position)
@@ -752,7 +797,7 @@ func _start_escort(unit: Patrol) -> void:
 	_visitor = null
 	_visit_phase(Visit.ARRIVING)
 	_handover_left = 0.0
-	for enemy: Patrol in patrols.get_children():
+	for enemy: Patrol in units:
 		enemy.disengage()
 	attach_carrier(unit)
 	unit.mode = Patrol.Mode.ESCORT
@@ -766,7 +811,7 @@ func attach_carrier(unit: Patrol) -> void:
 	_carrier = unit
 	unit.add_collision_exception_with(actor)
 	actor.add_collision_exception_with(unit)
-	for other: Patrol in patrols.get_children():
+	for other: Patrol in units:
 		if other != unit:
 			unit.add_collision_exception_with(other)
 
@@ -846,7 +891,8 @@ func _advance_escort(delta: float) -> void:
 			change_alert(10)
 			var notice := "警戒 +%d" % (alert.value - previous) if alert.value > previous else "警戒已满"
 			actor.action_reported.emit("已被捕获 · " + notice, &"enemy")
-			_fitting_slots = alert.uniform_slots(actor.body)
+			actor.recharge_motors()
+			_fitting_slots = alert.uniform_slots(actor.body,rng)
 			_handover_left = FIT_INTERVAL
 
 		Transfer.LEAVE_CELL:
@@ -857,7 +903,7 @@ func _advance_escort(delta: float) -> void:
 
 func _advance_fitting() -> void:
 	if not _fitting_slots.is_empty():
-		alert.fit_uniform_piece(actor.body, _fitting_slots.pop_front())
+		alert.fit_uniform_piece(actor.body, _fitting_slots.pop_front(), rng)
 		_carrier.show_contact(true)
 		_handover_left = FIT_INTERVAL
 		return
@@ -933,7 +979,7 @@ func _finish_escort() -> void:
 	if actor.invisible_left <= 0.0:
 		_carrier.remove_collision_exception_with(actor)
 		actor.remove_collision_exception_with(_carrier)
-	for other: Patrol in patrols.get_children():
+	for other: Patrol in units:
 		if other != _carrier:
 			_carrier.remove_collision_exception_with(other)
 	_carrier.disengage()

@@ -343,7 +343,7 @@ func _show_modal(slot: StringName = &"") -> void:
 		get_tree().paused = true
 	inspector.hide()
 	target_slot = slot if live else inspector.selected
-	portrait.present(inspector.body, target_slot)
+	portrait.present(inspector.body, target_slot, binding if live else null)
 	shade.show()
 	preload("res://factory/interface_finish.gd").reveal(instrument_panel)
 	suspended = false
@@ -409,6 +409,8 @@ func _refresh_target(layout_changed := false) -> void:
 	condition.method = METHODS[int(slip_board.visible)]
 	condition.display(binding, live and inspector.body.binding_at(target_slot) != binding)
 	caption.text = ("" if live else "练习 · ") + str(inspector.full_names_by_point[target_slot]) + "  ·  " + level
+	if round_state and round_state.full_round_only:
+		caption.text += "  ·  完成整轮才造成伤害"
 	_refresh_target_picker()
 	if slip_board.trial:
 		_refresh_slip_result(slip_board.trial)
@@ -548,7 +550,7 @@ func _practice_zone() -> void:
 
 func _practice_slip_stroke(grade: Slip.Grade) -> void:
 	var slip := slip_board.trial
-	var damage := Slip.damage_for(grade, binding.slip_stroke_effort(slip.dexterity))
+	var damage := Slip.damage_for(grade, binding, slip.dexterity)
 	if damage != 0.0:
 		binding.receive_escape_damage(damage, Binding.Method.SLIP, true)
 		_refresh_target()
@@ -616,12 +618,12 @@ func _finish_round(abandoned := false) -> void:
 	_show_summary()
 	if live and inspector.body.binding_at(target_slot) == binding:
 		var words := result.text if earned > 0.0 else "没能挣松"
-		inspector.actor.action_reported.emit("%s · %s" % [binding.display_name, words], &"info")
+		inspector.actor.action_reported.emit("%s · %s" % [binding.target_name(target_slot, inspector.names_by_point[target_slot]), words], &"info")
 
 func _show_summary() -> void:
 	close_button.text = "关闭"
 	var earned := round_state.result_damage
-	_show_result("耐久减少 %s" % String.num(earned, 1).trim_suffix(".0"))
+	_show_result("耐久减少 %s" % String.num(earned, 2).trim_suffix(".0"))
 	result.add_theme_color_override("font_color", Board.MINT if earned > 0 else Board.DIM)
 	board.queue_redraw()
 
@@ -632,7 +634,7 @@ func _close() -> void:
 		var change := _slip_start - binding.slip_durability
 		if not is_zero_approx(change):
 			var outcome := "松动了" if change > 0 else "收紧了"
-			inspector.actor.action_reported.emit("%s%s" % [binding.display_name, outcome], &"info")
+			inspector.actor.action_reported.emit("%s%s" % [binding.target_name(target_slot, inspector.names_by_point[target_slot]), outcome], &"info")
 	if live and was_slip and inspector.actor.escape.slip_round == slip_board.trial:
 		inspector.actor.escape.cancel()
 	elif live and round_state and inspector.actor.escape.balance == round_state:
@@ -723,7 +725,7 @@ func _clear_inputs() -> void:
 
 func _open_help() -> void:
 	_clear_inputs()
-	help_sheet.present(_active_board() == slip_board, device.using_touch)
+	help_sheet.present(_active_board() == slip_board, device.using_touch, round_state and round_state.full_round_only)
 
 func _trigger_down(side: int, pressure: float) -> bool:
 	return pressure > (0.28 if axes[side] else 0.55)

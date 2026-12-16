@@ -55,9 +55,10 @@ static func restore(stage, book, data: Dictionary) -> void:
 	for node in stage.pickups:
 		if node.item:
 			loose[node.item] = node
-	for name in ["known","sensed"]:
-		for token in data[name]:
-			q.get(name)[_resolve(token,nodes,book)] = true
+	for token in data.known:
+		q.observe(_resolve(token,nodes,book))
+	for token in data.sensed:
+		q.sensed[_resolve(token,nodes,book)] = true
 	for row in data.order:
 		var key = _resolve(row[0],nodes,book)
 		var box = stage.containers[row[4]] if row[4] >= 0 else null

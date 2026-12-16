@@ -1,6 +1,8 @@
 @tool
 extends "res://factory/door.gd"
 
+signal card_accepted
+
 const Reader := preload("res://factory/card_reader.gd")
 enum Phase { SECURED, OPENING, WAITING, CLOSING }
 @export var access_code: StringName = &"exit_access"
@@ -128,6 +130,8 @@ func _read_card(delta: float, actor: Actor, reader: Reader, side: int) -> void:
 	if not is_equal_approx(_progress, 1.0):
 		return
 	_begin_opening(side)
+	reader.confirm_scan()
+	card_accepted.emit()
 	actor.action_resolved.emit(true)
 	actor.action_reported.emit("读卡通过，门正在开启", &"card")
 	_scanning = null

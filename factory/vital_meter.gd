@@ -60,10 +60,14 @@ func _draw() -> void:
 	_draw_emblem(tint)
 	var label_width := rail.size.x
 	if warning or selected:
-		label_width -= font.get_string_size(reading, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 6
-		draw_string(font, Vector2(GAUGE_LEFT, 16), reading, HORIZONTAL_ALIGNMENT_RIGHT, rail.size.x, 14, Style.Print)
-	if label_width >= font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x:
-		draw_string(font, Vector2(GAUGE_LEFT, 16), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, tint)
+		var value := reading
+		if font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x > rail.size.x:
+			value = reading.replace(" / ", "/")
+		var points := 16 if font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x <= rail.size.x else 14
+		label_width -= font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x + 6
+		draw_string(font, Vector2(GAUGE_LEFT, 17), value, HORIZONTAL_ALIGNMENT_RIGHT, rail.size.x, points, Style.Print)
+	if label_width >= font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x:
+		draw_string(font, Vector2(GAUGE_LEFT, 17), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, tint)
 	if has_focus():
 		draw_rect(Rect2(Vector2(-3,-3),size+Vector2(6,4)),Style.Print,false,1)
 	draw_rect(rail, Color("#354359"))

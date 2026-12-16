@@ -8,6 +8,7 @@ const FOG := Color("#171d26")
 const REGION_SIZE := 192.0
 var memory := ExploredMap.new()
 var exposed: Array[PackedVector2Array] = []
+var exposed_bounds: Array[Rect2] = []
 var _shadows: Array[PackedVector2Array] = []
 var _solids: Array[PackedVector2Array] = []
 var _cover_layers := PackedByteArray()
@@ -15,7 +16,7 @@ var _bed_index := -1
 var _solid_bounds: Array[Rect2] = []
 var _region_bounds: Array[Rect2] = []
 var _all_indices: Array
-var _solid_regions: Dictionary[Vector2i, Array] = {}
+var _solid_regions: Dictionary[Vector3i, Array] = {}
 var show_known_walls := false
 var _known_walls: Dictionary = {}
 var _visible_known_walls: Array[int] = []
@@ -26,6 +27,7 @@ var _view_dirty := true
 var _view := Rect2()
 var _eye := Vector2.INF
 var revision := 0
+var cover_revision := 0
 @onready var actor: Node2D = $"../Player"
 @onready var floor_plan = $"../Floor"
 @onready var doors = $"../Doors"
@@ -69,8 +71,10 @@ func index_cover(containers: Array, scenery: Array, bed: Node2D) -> void:
 	_add_solid(bed.global_transform * bed.surface, bed.CORNER_HEIGHT)
 	_all_indices = range(_solids.size())
 	_solid_regions.clear()
+	cover_revision += 1
 
 func _door_moved(index: int, door: Node2D) -> void:
+	cover_revision += 1
 	var leaf: PackedVector2Array = door.sight_leaf()
 	_solids[index] = leaf
 	_solid_bounds[index] = Shapes.bounds(leaf)
@@ -106,17 +110,21 @@ func _add_solid(polygon: PackedVector2Array, layers := 0) -> void:
 # A cell and its eight neighbors cover local queries. Keep wall order for clipping.
 # Index the full door sweep once. Queries still test the exact current leaf.
 func _indices_for(bounds: Rect2) -> Array:
-	var cell := Vector2i((bounds.get_center() / REGION_SIZE).floor())
-	var area := Rect2(Vector2(cell) * REGION_SIZE, Vector2.ONE * REGION_SIZE).grow(REGION_SIZE)
+	# Short interaction rays need far fewer candidates than a full viewport.
+	var span := maxf(bounds.size.x, bounds.size.y)
+	var step := REGION_SIZE * 0.25 if span <= REGION_SIZE * 0.5 else REGION_SIZE
+	var cell := (bounds.get_center() / step).floor()
+	var key := Vector3i(int(cell.x), int(cell.y), int(step))
+	var area := Rect2(cell * step, Vector2.ONE * step).grow(step)
 	if not area.encloses(bounds):
 		return _all_indices
-	if _solid_regions.has(cell):
-		return _solid_regions[cell]
+	if _solid_regions.has(key):
+		return _solid_regions[key]
 	var indices: Array[int] = []
 	for i in _region_bounds.size():
 		if area.intersects(_region_bounds[i], true):
 			indices.append(i)
-	_solid_regions[cell] = indices
+	_solid_regions[key] = indices
 	return indices
 
 # Zero layers are walls and doors. Unheighted queries keep the player's original sight.
@@ -124,10 +132,10 @@ func _blocks_view(index: int, eye_height: int) -> bool:
 	return _cover_layers[index] == 0 or (_cover_layers[index] & eye_height) != 0
 
 func _visible_parts(eye: Vector2, outline: PackedVector2Array, record_shadows: bool, eye_height := 0) -> Array[PackedVector2Array]:
-	var pieces: Array[PackedVector2Array] = [outline]
-	var bounds := Shapes.bounds(outline).expand(eye)
+	var parts := Shapes.new([outline])
+	var bounds := parts.boxes[0].expand(eye)
 	for index: int in _indices_for(bounds):
-		if pieces.is_empty() and not record_shadows:
+		if parts.pieces.is_empty() and not record_shadows:
 			break
 		if not _solid_bounds[index].intersects(bounds, true) or not _blocks_view(index, eye_height):
 			continue
@@ -135,7 +143,7 @@ func _visible_parts(eye: Vector2, outline: PackedVector2Array, record_shadows: b
 		if index == _bed_index and Geometry2D.is_point_in_polygon(eye, solid):
 			continue
 		if not record_shadows and index != _bed_index:
-			pieces = Shapes.subtract(pieces, solid)
+			parts.subtract(solid, _solid_bounds[index])
 		for i in solid.size():
 			var a := solid[i-1]
 			var b := solid[i]
@@ -149,8 +157,13 @@ func _visible_parts(eye: Vector2, outline: PackedVector2Array, record_shadows: b
 			if not shadow.is_empty():
 				if record_shadows:
 					_shadows.append(shadow)
-				pieces = Shapes.subtract(pieces, shadow)
-	return pieces
+				parts.subtract(shadow, Shapes.bounds(shadow))
+	if record_shadows:
+		exposed_bounds = parts.boxes
+		# Rect2.has_point excludes the right and bottom edges.
+		for i in exposed_bounds.size():
+			exposed_bounds[i] = exposed_bounds[i].grow(0.001)
+	return parts.pieces
 
 func sees(point: Vector2) -> bool:
 	sync()
@@ -158,8 +171,8 @@ func sees(point: Vector2) -> bool:
 
 # Call after sync when sampling several points in the same view.
 func contains_exposed_point(point: Vector2) -> bool:
-	for piece in exposed:
-		if Geometry2D.is_point_in_polygon(point, piece):
+	for i in exposed.size():
+		if exposed_bounds[i].has_point(point) and Geometry2D.is_point_in_polygon(point, exposed[i]):
 			return true
 	return false
 
@@ -214,12 +227,12 @@ func _draw() -> void:
 		if _visible_known_walls.is_empty():
 			Shapes.paint(self, shadow, FOG)
 			continue
-		var pieces: Array[PackedVector2Array] = [shadow]
-		var bounds := Shapes.bounds(shadow)
+		var parts := Shapes.new([shadow])
+		var bounds := parts.boxes[0]
 		for i in _visible_known_walls:
 			if bounds.intersects(_solid_bounds[i]):
-				pieces = Shapes.subtract(pieces,_solids[i])
-				if pieces.is_empty():
+				parts.subtract(_solids[i], _solid_bounds[i])
+				if parts.pieces.is_empty():
 					break
-		for piece in pieces:
+		for piece in parts.pieces:
 			Shapes.paint(self,piece,FOG)

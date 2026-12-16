@@ -41,7 +41,9 @@ static func posts(floor_plan: Node2D) -> Array:
 	var routes := []
 	for spec in BASE + EXTRA:
 		var points := PackedVector2Array()
-		for point: Vector2 in spec[1]:
+		var circuits: Array = floor_plan.active_plan.get("circuits",[])
+		var circuit: Array = spec[1] if circuits.is_empty() else circuits[routes.size()]
+		for point: Vector2 in circuit:
 			points.append(floor_plan.world(point.x, point.y))
 		routes.append({"kind": spec[0], "points": points})
 	return routes

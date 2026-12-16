@@ -20,7 +20,7 @@ func _draw() -> void:
 	var stamina := player.stamina / player.stamina_limit if player else practice_fraction
 	_column(0, "体力", "%d%%" % ceili(stamina * 100.0), stamina, Style.Mint if stamina > 0.25 else Color("#fa9279"))
 	if player:
-		var pleasure := player.pleasure.value / player.pleasure.MAXIMUM
+		var pleasure := player.pleasure.value / player.pleasure.maximum
 		_column(1, "快感", "%d%%" % floori(pleasure * 100.0), pleasure, Color("#f3aac8"))
 		var attribute := balance.strength if balance else slip.dexterity
 		var limit := 10.0 + Actor.CORNER_STRENGTH + Actor.SCREW_STRENGTH if balance else 10.0

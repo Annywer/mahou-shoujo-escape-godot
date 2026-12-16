@@ -15,12 +15,12 @@ func _init(source: Pleasure) -> void:
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	color.a = clampf(meter.value / meter.MAXIMUM, 0.0, 1.0)
+	color.a = clampf(meter.value / meter.maximum, 0.0, 1.0)
 	meter.value_changed.connect(_sync)
 	_sync(0.0)
 
 func _sync(_amount: float) -> void:
-	target = clampf(meter.value / meter.MAXIMUM, 0.0, 1.0)
+	target = clampf(meter.value / meter.maximum, 0.0, 1.0)
 	visible = target > 0.0 or color.a > 0.0
 	set_process(not is_equal_approx(color.a, target))
 

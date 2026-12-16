@@ -18,7 +18,7 @@ func _ready() -> void:
 	if not preload("res://factory/build_mode.gd").allows_tools() or not get_parent().debug_factory:
 		queue_free()
 		return
-	position = MapFloor.world(132.5, 365.5)
+	position = get_parent().get_node("Floor").local_world("旧工具间",132.5,365.5)
 	var hull := CircleShape2D.new()
 	hull.radius = hull_radius
 	var hitbox := CollisionShape2D.new()

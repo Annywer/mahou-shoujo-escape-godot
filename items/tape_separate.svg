@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="192" viewBox="0 0 256 192">
+  <defs>
+    <linearGradient id="silver">
+      <stop stop-color="#556679"/>
+      <stop offset=".15" stop-color="#8197aa"/>
+      <stop offset=".4" stop-color="#e6eef3"/>
+      <stop offset=".62" stop-color="#a7b6c5"/>
+      <stop offset="1" stop-color="#506175"/>
+    </linearGradient>
+    <g id="wrap" stroke="#314054" stroke-width="3" stroke-linejoin="round">
+      <path fill="url(#silver)" d="M9 15 Q45 0 99 14 L101 118 Q68 141 8 122 Z"/>
+      <ellipse fill="#aebccb" cx="54" cy="15" rx="45" ry="10"/>
+      <ellipse fill="#354356" cx="54" cy="15" rx="34" ry="5"/>
+      <path fill="url(#silver)" d="M6 41 Q52 57 103 27 L104 66 Q54 95 6 80 Z"/>
+      <path fill="url(#silver)" d="M5 65 Q47 93 103 82 L103 111 Q60 128 7 98 Z"/>
+      <path fill="none" stroke="#eef7ff" stroke-width="2" opacity=".67" d="M10 46 Q48 59 98 34 M10 72 Q54 96 99 87 M14 105 Q41 119 74 120"/>
+    </g>
+  </defs>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#wrap" transform="translate(9 36) rotate(-7 54 65)"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#wrap" transform="translate(138 23) rotate(7 54 65)"/>
+</svg>

@@ -1,0 +1,248 @@
+extends "res://tools/verify_pickups.gd"
+var stage
+var box
+var actor
+var panel
+var hud
+func open_box():
+	seed(31415)
+	stage=load(preload("res://factory/save_slots.gd").DEBUG_MAP).instantiate()
+	actor=stage.get_node("Player")
+	actor.build.points=Vector3i(4,3,5)
+	root.add_child(stage)
+	current_scene=stage
+	await physics_frame
+	panel=stage.contents_panel
+	hud=stage.get_node("Overlay/Location")
+	for entry in stage.containers:
+		if entry.table:
+			box=entry
+			break
+	var door=box.door
+	actor.inventory.select(actor.Inventory.Slot.LEFT_HAND)
+	actor.marker.global_rotation=0
+	actor.global_position=door.interaction_point()+Vector2.DOWN*8
+	actor.force_update_transform()
+	stage.camera.reset_smoothing()
+	await physics_frame
+	await refresh()
+	stage.camera.reset_smoothing()
+	box.loot.assign([stage.Loot.tool(1),stage.Loot.tool(4),stage.Loot.tool(3)])
+	box.loot[0].uses_spent=2
+	check(stage.try_interact(door,&"interact"),"grab door")
+	for tick in 22:
+		actor.perform_motion(door.axis())
+		if door.opened:break
+	door.release_grip()
+	await physics_frame
+	await refresh()
+	check(panel.source==box and stage.interaction_target()==box, "box open and reachable")
+
+func wheel_up(control:Control)->void:
+	var event:=InputEventMouseButton.new()
+	event.position=root.get_final_transform()*control.get_global_rect().get_center()
+	event.button_index=MOUSE_BUTTON_WHEEL_UP
+	event.pressed=true
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+func mixed_targets()->void:
+	var a=place(stage,stage.Loot.tool(1))
+	var b=place(stage,stage.Loot.tool(4))
+	await refresh()
+	var choices=stage.pickup_choices.duplicate()
+	check(choices.size()==2 and hud.pickup_list.visible,"ground pile beside open container")
+	if choices.size()==2:
+		stage.select_pickup(choices.back())
+		await refresh()
+		wheel_up(hud.pickup_list)
+		await refresh()
+		check(stage.interaction_target()==choices.front(),"ground wheel stays on ground")
+		for i in 2:
+			press(KEY_Z)
+			press(KEY_Z,false)
+		await refresh()
+		check(stage.interaction_target()==box and panel.selected==box.loot.front() and not hud.pickup_list.visible,"Z continues from ground to first box row")
+		wheel_up(panel.buttons[box.loot.front()])
+		await refresh()
+		check(panel.selected==box.loot.back(),"box wheel wraps within container")
+		press(KEY_Z)
+		press(KEY_Z,false)
+		await refresh()
+		check(stage.interaction_target()==choices.front() and hud.pickup_list.visible,"Z wraps from box to ground")
+		wheel_up(panel.buttons[box.loot.front()])
+		await refresh()
+		check(stage.interaction_target()==box and panel.selected==box.loot.back(),"wheel over inactive box takes focus")
+		press(KEY_E)
+		check(stage.hold_target==box and stage._hold_item==box.loot.back(),"E uses focused box beside ground pile")
+		press(KEY_E,false)
+		await refresh()
+		press(KEY_Z)
+		press(KEY_Z,false)
+	a.queue_free()
+	b.queue_free()
+	await refresh()
+
+func long_list()->void:
+	var original=box.loot.duplicate()
+	for i in 10:box.loot.append(stage.Loot.tool(i%5))
+	box.restocked.emit()
+	await refresh()
+	var at:Vector2=panel.buttons[box.loot[2]].get_global_rect().get_center()
+	check(panel.size.y<300 and panel.scroll.get_v_scroll_bar().visible,"long container stays compact")
+	finger(0,at,true)
+	drag(0,at-Vector2(0,18))
+	drag(0,at-Vector2(0,12))
+	finger(0,at-Vector2(0,12),false)
+	await refresh()
+	check(panel.scroll.scroll_vertical>0 and box.loot.size()==13,"short swipe ending inside row never takes")
+	finger(0,at,true)
+	drag(0,at+Vector2(24,0))
+	drag(0,at)
+	finger(0,at,false)
+	await refresh()
+	check(box.loot.size()==13,"returning after horizontal drag never takes")
+	finger(0,at,true)
+	finger(0,at,false,true)
+	await refresh()
+	check(box.loot.size()==13,"cancelled row touch never takes")
+	wheel_up(panel.buttons[box.loot[2]])
+	await refresh()
+	var last=box.loot.back()
+	check(panel.selected==last and panel.scroll.get_global_rect().encloses(panel.buttons[last].get_global_rect()),"wheel reveals last row")
+	press(KEY_Z)
+	press(KEY_Z,false)
+	await refresh()
+	check(panel.scroll.scroll_vertical==0 and panel.selected==original[0],"Z reveals first row after wrap")
+	var hand=actor.Inventory.Slot.LEFT_HAND
+	finger(0,at,true)
+	for i in range(1,6):
+		drag(0,at-Vector2(0,i*20))
+		await process_frame
+	finger(0,at-Vector2(0,100),false)
+	await refresh()
+	check(panel.scroll.scroll_vertical>=90 and actor.inventory.item_at(hand)==null,"swipe browses without taking")
+	var visible=box.loot[4]
+	tap(panel.buttons[visible])
+	await refresh()
+	check(actor.inventory.remove_at(hand)==visible,"tap takes visible item after scrolling")
+	var next=box.loot[2]
+	press(KEY_Z)
+	press(KEY_Z,false)
+	press(KEY_E)
+	stage._advance_hold(2.0)
+	press(KEY_E,false)
+	await refresh()
+	check(actor.inventory.remove_at(hand)==original[1] and panel.selected==next,"taking a middle row retains position")
+	wheel_up(panel.buttons[next])
+	box.loot.assign(original)
+	box.restocked.emit()
+	await refresh()
+	check(panel.scroll.scroll_vertical==0 and not panel.scroll.get_v_scroll_bar().visible,"short list clears scroll")
+
+func run()->void:
+	await open_box()
+	var first=box.loot[0]
+	var second=box.loot[1]
+	var last=box.loot[2]
+	var hand=actor.Inventory.Slot.LEFT_HAND
+	check(stage.interaction_target(box.door.handle_toward(actor.global_position),true)==box.door,"explicit handle click keeps priority")
+	check(panel.selected==first and panel.shortcut.visible,"default search target")
+	check(not hud.door_prompt.get_global_rect().intersects(panel.get_global_rect()),"search prompt clears list")
+	check(not hud.door_prompt.get_global_rect().intersects(hud.info_panel.get_global_rect()),"search prompt clears fixture details")
+	press(KEY_Z)
+	press(KEY_Z,false)
+	await refresh()
+	check(panel.selected==second and hud.door_prompt._icon==second.icon,"prompt matches chosen tool")
+	var bag=actor.inventory
+	var file=stage.Loot.document(0)
+	var spare=stage.Loot.document(1)
+	var foot=actor.Inventory.Slot.FEET
+	var filled=[]
+	box.loot.append(spare)
+	box.restocked.emit()
+	for slot in actor.Inventory.Slot.size():
+		if slot==foot:continue
+		if not bag.has_room(slot):continue
+		var held=file if slot==hand else stage.Loot.tool(1)
+		if bag.receive(held,slot,actor.held_height(slot),actor.held_height(slot)):filled.append(slot)
+	await refresh()
+	check(bag.has_room(foot) and panel.selected==spare and stage._listed_slot(box,second)<0,"a free foot cannot reach a tabletop tool")
+	check(panel.merge_labels[spare].text=="1 → 2" and not panel.shortcut.visible,"only reachable row previews stack size")
+	check(panel.buttons[second].self_modulate.a<1 and panel.buttons[spare].self_modulate.a==1,"unreachable tools dim independently")
+	if bag.receive(stage.Loot.tool(2),foot,actor.held_height(foot),actor.held_height(foot)):filled.append(foot)
+	await refresh()
+	check(not bag.has_empty_slot() and panel.selected==spare and stage.interaction_target()==box,"full bag finds a stackable document after tools")
+	var old_mana=actor.mana
+	actor.mana=actor.POCKET_COST
+	check(actor.move_pocket(hand,actor.Inventory.Slot.size()),"move stack to pocket")
+	check(bag.receive(stage.Loot.tool(3),hand,actor.held_height(hand),actor.held_height(hand)),"refill hand")
+	await refresh()
+	check(panel.full_hint.visible and not panel.merge_labels[spare].visible and not panel.selected,"no pocket access when mana is low")
+	check(hud.value_feedback.field_obstacle.encloses(panel.get_rect()),"mana feedback avoids open container")
+	actor.mana=actor.POCKET_COST
+	await refresh()
+	check(panel.selected==spare and not panel.full_hint.visible and panel.merge_labels[spare].text=="魔力 −%d"%actor.POCKET_COST,"pocket cost replaces count when mana recovers")
+	press(KEY_E)
+	actor.mana=0
+	stage._advance_hold(2.0)
+	press(KEY_E,false)
+	await refresh()
+	check(box.loot.has(spare) and file.quantity==1 and not stage.hold_target,"losing pocket access cancels without taking")
+	actor.mana=actor.POCKET_COST
+	await refresh()
+	tap(panel.buttons[spare])
+	check(actor.mana==0 and file.quantity==2 and file.stack_members.has(spare) and not box.loot.has(spare),"pocket merge pays exactly once")
+	actor.mana=old_mana
+	check(hud.acquisition.pickups.back().slot==hud.get_node("InventoryBar").buttons[actor.Inventory.Slot.size()],"pickup feedback targets the pocket")
+	bag.pockets[0]=null
+	for slot in filled:bag.remove_at(slot)
+	await refresh()
+	await mixed_targets()
+	await long_list()
+	press(KEY_Z)
+	press(KEY_Z,false)
+	await refresh()
+	check(panel.selected==second,"cycle follows list order")
+	wheel_up(panel.buttons[first])
+	await refresh()
+	check(panel.selected==first,"wheel over container")
+	press(KEY_E)
+	check(stage._hold_item==first and not stage.cycle_pickup(),"cannot switch mid-search")
+	stage._advance_hold(.3)
+	await refresh()
+	check(panel.progress>0 and panel.progress<1,"progress on selected row")
+	press(KEY_E,false)
+	await refresh()
+	check(panel.progress<0 and panel.selected==first and box.loot.size()==3,"release clears progress only")
+	press(KEY_E)
+	stage.finish_box_pickup(box,first,true)
+	stage._advance_hold(2.0)
+	press(KEY_E,false)
+	await refresh()
+	check(not stage.hold_target and actor.inventory.item_at(hand)==null and box.loot==[second,last],"removed target cancels without taking next item")
+	wheel_up(hud.door_prompt)
+	await refresh()
+	check(panel.selected==last,"prompt wheel wraps")
+	press(KEY_E)
+	stage._advance_hold(2.0)
+	press(KEY_E,false)
+	await refresh()
+	check(actor.inventory.item_at(hand)==last and box.loot==[second],"search takes selected item")
+	check(not panel.shortcut.visible,"no shortcut for a single row")
+	var bar=hud.get_node("InventoryBar")
+	var layer=preload("res://factory/inventory_drag.gd").new(actor,hand,bar.panel_bounds,bar.buttons)
+	hud.add_child(layer)
+	var preview=layer.make_preview()
+	check(not layer._on_ground(panel.get_global_rect().get_center()),"drag over container never discards")
+	preview.free()
+	layer.free()
+	actor.inventory.remove_at(hand)
+	await refresh()
+	tap(panel.buttons[second])
+	await refresh()
+	check(actor.inventory.item_at(hand)==second and box.searched and not panel.visible,"tap takes final item and closes list")
+	unload_current_scene()
+	await create_timer(.5).timeout
+	print("BOX ",checks," checks ",errors," errors")
+	quit(int(errors>0))

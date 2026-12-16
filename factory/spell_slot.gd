@@ -10,6 +10,10 @@ var _waiting := false
 var _charging := false
 var _elapsed := 0.0
 var _targeted := false
+var aiming := false:
+	set(value):
+		aiming = value
+		queue_redraw()
 var _remaining := 0.0
 var _full := 1.0
 var _charges := false
@@ -106,7 +110,9 @@ func _draw() -> void:
 		else:
 			draw_rect(fill, Color("#ffc784") if _remaining <= minf(10.0, _full * 0.2) else Color("#9eeaff"))
 			draw_rect(Rect2(fill.end.x - 1, track.position.y, 1, 4), Color.WHITE)
-	if _targeted:
+	if aiming:
+		draw_rect(Rect2(Vector2.ZERO, size).grow(-1), Color("#d7bcff"), false, 2.0)
+	elif _targeted:
 		draw_rect(Rect2(Vector2.ZERO, size).grow(-2), Color("#c5c8ff"), false, 2.0)
 
 func _notification(what: int) -> void:

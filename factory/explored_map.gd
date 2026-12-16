@@ -83,16 +83,19 @@ func _rect_anchor(top_left: Vector2, bottom_right: Vector2) -> Vector2:
 
 func _scan(poly: PackedVector2Array, record: bool) -> Vector2:
 	var px := _world_to_pixel * poly
-	var min_y := px[0].y
-	var max_y := min_y
+	var low := px[0]
+	var high := low
 	for p in px:
-		min_y = minf(min_y, p.y)
-		max_y = maxf(max_y, p.y)
-	var y0 := clampi(ceili(min_y - 0.5), 0, _rows.size())
-	var y1 := clampi(ceili(max_y - 0.5), 0, _rows.size())
+		low = low.min(p)
+		high = high.max(p)
+	var y0 := clampi(ceili(low.y - 0.5), 0, _rows.size())
+	var y1 := clampi(ceili(high.y - 0.5), 0, _rows.size())
 	if y1 <= y0:
 		return Vector2.INF
 	var width := image.get_width()
+	# Skip rasterization only if every row already covers the entire bounding box.
+	if record and _covered(maxi(0, floori(low.x)), mini(width, ceili(high.x)), y0, y1):
+		return Vector2.INF
 	var left := PackedInt32Array()
 	var right := PackedInt32Array()
 	left.resize(y1 - y0)
@@ -134,21 +137,27 @@ func _scan(poly: PackedVector2Array, record: bool) -> Vector2:
 				return hit
 	return Vector2.INF
 
+func _covered(lo: int, hi: int, y0: int, y1: int) -> bool:
+	for y in range(y0, y1):
+		var row := _rows[y]
+		var i := row.bsearch(lo, false)
+		if i % 2 == 0 or row[i] < hi:
+			return false
+	return true
+
 func _known_span(y: int, lo: int, hi: int) -> Vector2:
 	var row := _rows[y]
-	for i in range(0, row.size(), 2):
-		if row[i] >= hi:
-			break
-		var overlap := maxi(lo, row[i])
-		if overlap < row[i + 1]:
-			return bounds.position + Vector2(overlap + 0.5, y + 0.5) / _world_to_pixel.get_scale()
-	return Vector2.INF
+	# Odd insertion points lie inside a half-open run. Otherwise try the next start.
+	var i := row.bsearch(lo, false)
+	if i == row.size() or (i % 2 == 0 and row[i] >= hi):
+		return Vector2.INF
+	var overlap := lo if i % 2 else row[i]
+	return bounds.position + Vector2(overlap + 0.5, y + 0.5) / _world_to_pixel.get_scale()
 
 func _add(y: int, lo: int, hi: int) -> void:
 	var row := _rows[y]
-	var i := 0
-	while i < row.size() and row[i + 1] < lo:
-		i += 2
+	# An interval touching the previous run must merge with it.
+	var i := row.bsearch(lo) & ~1
 	if i < row.size() and row[i] <= lo and hi <= row[i + 1]:
 		return
 	image.fill_rect(Rect2i(lo, y, hi - lo, 1), Color.WHITE)

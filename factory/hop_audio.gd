@@ -61,7 +61,7 @@ func _init(player: Actor) -> void:
 
 func _cuffed() -> bool:
 	var ankle := actor.body.binding_at(&"ankle")
-	return ankle != null and ankle.kind == Actor.Body.Binding.Kind.LEATHER_ANKLE_CUFFS
+	return ankle != null and ankle.kind in Actor.Body.Binding.CUFFS_BY_SLOT[&"ankle"]
 
 func _on_action(_message: String, cue: StringName) -> void:
 	if cue == &"walk":

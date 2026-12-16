@@ -21,8 +21,19 @@ const Quiet := Color("#b9c2dc")
 const Plate := Color("#272d47")
 const Print := Color("#e2e7fa")
 const PrintedGreen := Color("#83d4bc")
-const Height := preload("res://items/item.gd").Height
+const Item := preload("res://items/item.gd")
+const Height := Item.Height
 const HeightColors := {Height.LOW: Color("#78d2ff"), Height.MEDIUM: Color("#c1a6ff"), Height.HIGH: Color("#ffa6c5")}
+
+static func merge_hint(stack: Item, incoming: Item, cost: int) -> String:
+	return "魔力 −%d" % cost if cost else "%d → %d" % [stack.quantity, stack.quantity + incoming.quantity]
+
+static func wear_marks(canvas: Control, area: Rect2, item: Item, gap := 4.0) -> void:
+	var count := maxi(1, item.maximum_uses)
+	var pitch := (area.size.x + gap) / count
+	for i in count:
+		var mark := Rect2(area.position + Vector2(i * pitch, 0), Vector2(pitch - gap, area.size.y))
+		canvas.draw_rect(mark, Mint if i < item.remaining_uses else Edge)
 
 static func removal_action(button: Button) -> void:
 	for state in ["normal", "hover", "pressed"]:
@@ -114,7 +125,7 @@ static func configure(theme: Theme) -> void:
 		theme.set_stylebox("pressed",type,box(Color("#464367"),Highlight,10,5))
 		theme.set_stylebox("disabled",type,box(Color("#202439"),Color("#41465d"),10,5))
 		theme.set_color("font_color",type,Paper)
-		theme.set_color("font_disabled_color",type,Color("#9ca5bd"))
+		theme.set_color("font_disabled_color",type,Color("#b6bfd5"))
 	theme.set_type_variation(&"PrimaryAction", &"Button")
 	for state in ["normal", "hover", "pressed"]:
 		var fill := Accent if state == "normal" else (Color("#665b9c") if state == "hover" else Color("#4a447d"))
@@ -139,32 +150,36 @@ static func configure(theme: Theme) -> void:
 		theme.set_type_variation(part_type, &"Button")
 		var sensitive_type := &"SensitiveWornBodySlot" if worn else &"SensitiveBodySlot"
 		theme.set_type_variation(sensitive_type, part_type)
+		if worn: theme.set_type_variation(&"ReachableSensitiveSlot", sensitive_type)
 		var base := Color("#214047") if worn else Color("#192638")
 		var over := Color("#305654") if worn else Color("#273f55")
-		var picked := Gold
+		var picked := Color("#31454c") if worn else Color("#303849")
 		for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed"]:
 			var selected := state == &"pressed" or state == &"hover_pressed"
 			var fill := picked if selected else (over if state == &"hover" else base)
-			var skin := box(fill, Color("#ffebbf") if selected else (Color("#43706f") if worn else Rim), 4, 3, 5)
+			var skin := box(fill, Gold if selected else (Color("#43706f") if worn else Rim), 4, 3, 5)
 			skin.set_border_width_all(1 if selected or worn else 0)
 			skin.border_width_bottom = 2 if selected else 1
 			if worn:
-				skin.content_margin_left = 6
+				skin.content_margin_left = 10
 			theme.set_stylebox(state, part_type, skin)
 			var sensitive_skin := skin.duplicate() as StyleBoxFlat
 			sensitive_skin.content_margin_right = 38
 			theme.set_stylebox(state, sensitive_type, sensitive_skin)
-		theme.set_color("font_color", part_type, Print if worn else Color("#c5cce2"))
+			if worn:
+				var paired := sensitive_skin.duplicate() as StyleBoxFlat
+				paired.content_margin_right = 50
+				theme.set_stylebox(state, &"ReachableSensitiveSlot", paired)
+		theme.set_color("font_color", part_type, Print if worn else Color("#d4def2"))
 		theme.set_color("font_hover_color", part_type, Print if worn else Paper)
 		theme.set_color("font_focus_color", part_type, Print if worn else Paper)
-		theme.set_color("font_pressed_color", part_type, Midnight)
-		theme.set_color("font_hover_pressed_color", part_type, Midnight)
-		theme.set_font_size("font_size", part_type, 16)
+		theme.set_color("font_pressed_color", part_type, Gold)
+		theme.set_color("font_hover_pressed_color", part_type, Gold)
+		theme.set_font_size("font_size", part_type, 17)
 		theme.set_constant("h_separation", part_type, 2)
 		theme.set_constant("icon_max_width",part_type,14)
-	var slot_mark := Color("#a7fbe6")
 	for state in ["icon_normal_color","icon_hover_color","icon_pressed_color","icon_hover_pressed_color","icon_focus_color"]:
-		theme.set_color(state, &"WornBodySlot", Midnight if "pressed" in state else slot_mark)
+		theme.set_color(state, &"WornBodySlot", Color.WHITE)
 	for type in ["TabBar","TabContainer"]:
 		var selected_tab := box(Accent, Highlight, 10, 5, 2)
 		selected_tab.set_border_width_all(0)

@@ -1,0 +1,19 @@
+[gd_resource type="SpriteFrames" format=3]
+
+[ext_resource type="Texture2D" path="res://factory/art/portrait_mark.png" id="1"]
+[ext_resource type="Texture2D" path="res://factory/art/portrait_mark_unbound.png" id="2"]
+
+[sub_resource type="AtlasTexture" id="Bound"]
+atlas = ExtResource("1")
+region = Rect2(0, 0, 240, 192)
+margin = Rect2(216, 936, 422, 2218)
+filter_clip = true
+
+[sub_resource type="AtlasTexture" id="Unbound"]
+atlas = ExtResource("2")
+region = Rect2(0, 0, 240, 192)
+margin = Rect2(216, 936, 422, 2218)
+filter_clip = true
+
+[resource]
+animations = [{"name": &"mark", "loop": false, "speed": 1.0, "frames": [{"duration": 1.0, "texture": SubResource("Bound")}, {"duration": 1.0, "texture": SubResource("Unbound")}]}]

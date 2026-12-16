@@ -3,6 +3,7 @@ extends Control
 const Body := preload("res://player/body_parts.gd")
 const Actor := preload("res://player/player.gd")
 const Binding := Body.Binding
+const UpperRope := preload("res://factory/upper_rope.gd")
 const CommandFace := preload("res://factory/command_face.gd")
 const SpellReadout := preload("res://factory/spell_readout.gd")
 const RestraintMeter := preload("res://factory/restraint_meter.gd")
@@ -16,14 +17,29 @@ const Line := Style.Edge
 
 const Style := preload("res://factory/interface_finish.gd")
 const Models := {
+	Binding.Kind.TAPE_SEPARATE:preload("res://items/tape_separate.svg"),
+	Binding.Kind.TAPE_TOGETHER:preload("res://items/tape_together.svg"),
+	Binding.Kind.VIBRATION_EGG:preload("res://items/vibration_egg.svg"),
+	Binding.Kind.GARTER:preload("res://items/garter.svg"),
+	Binding.Kind.TENSION_RING:preload("res://items/tension_ring.svg"),
+	Binding.Kind.VIBRATION_RING:preload("res://items/vibration_ring.svg"),
+	Binding.Kind.LATEX_SUIT:preload("res://factory/art/hero_latex_suit.png"),
 	Binding.Kind.BELT:preload("res://items/models/belt.glb"),
 	Binding.Kind.FINE_BELT:preload("res://items/models/fine_belt.glb"),
+	Binding.Kind.ROPE:preload("res://items/models/rope.glb"),
+	Binding.Kind.CROTCH_ROPE:preload("res://items/models/rope.glb"),
+	Binding.Kind.UPPER_ROPE:preload("res://items/models/rope.glb"),
+	Binding.Kind.FINE_ROPE:preload("res://items/models/fine_rope.glb"),
 	Binding.Kind.HANDCUFFS:preload("res://items/models/handcuffs.glb"),
+	Binding.Kind.FINGER_CUFFS:preload("res://items/models/finger_cuffs.glb"),
 	Binding.Kind.HIGH_HEELS:preload("res://items/models/high_heels.glb"),
 	Binding.Kind.TOE_CUFFS:preload("res://items/models/toe_cuffs.glb"),
 	Binding.Kind.LEATHER_ANKLE_CUFFS:preload("res://items/models/leather_ankle_cuffs.glb"),
+	Binding.Kind.SHORT_ANKLE_SHACKLES:preload("res://items/models/short_ankle_shackles.glb"),
+	Binding.Kind.ANKLE_SHACKLES:preload("res://items/models/ankle_shackles.glb"),
 	Binding.Kind.BLINDFOLD:preload("res://items/models/blindfold.glb"),
 	Binding.Kind.BALL_GAG:preload("res://items/models/ball_gag.glb"),
+	Binding.Kind.BIT_GAG:preload("res://items/models/bit_gag.glb"),
 	Binding.Kind.HARNESS_GAG:preload("res://items/models/harness_gag.glb"),
 	Binding.Kind.COLLAR:preload("res://items/models/collar.glb"),
 	Binding.Kind.CROTCH_BELT:preload("res://items/models/crotch_belt.glb")
@@ -39,6 +55,7 @@ var occupied_regions := 0
 var removable_regions := 0
 var part_region: Dictionary[StringName,int] = {}
 signal selection_changed
+signal rope_preview_changed
 var part_index := VBoxContainer.new()
 var region_tabs := HBoxContainer.new()
 var region_home := PanelContainer.new()
@@ -57,6 +74,19 @@ var full_names_by_point: Dictionary[StringName, String] = {}
 var names_by_point: Dictionary[StringName, String] = {}
 var selected := &"ankle"
 var trial: CheckButton
+var rope_controls: HBoxContainer
+var rope_front: OptionButton
+var rope_style: OptionButton
+var rope_grade: OptionButton
+var rope_equip: Button
+var rope_remove: Button
+var rope_details: HBoxContainer
+var rope_worn: Label
+var rope_tape: CheckButton
+var rope_chest: CheckButton
+var rope_crotch: CheckButton
+var rope_home: Control
+var rope_preview: UpperRope
 var trying: bool:
 	get: return trial != null and trial.button_pressed
 var selected_name := Label.new()
@@ -69,7 +99,10 @@ var energy := Label.new()
 var stats := Label.new()
 var strength_readout := preload("res://factory/strength_readout.gd").new(16)
 var sensitivity := Label.new()
-var nipple_rings := CheckButton.new()
+var nipple_rings: CheckButton
+var motor_mode: OptionButton
+var add_egg_buttons: Dictionary[StringName, Button] = {}
+var motor_label := Label.new()
 var effort_buttons := HBoxContainer.new()
 var struggle := Button.new()
 var slip := Button.new()
@@ -78,13 +111,14 @@ var tool_row := HBoxContainer.new()
 var lock_row := HBoxContainer.new()
 var tool_buttons: Dictionary[int, Button] = {}
 var removable_points: Dictionary[StringName, bool] = {}
+var reachable_points: Dictionary[StringName, bool] = {}
+var last_reach_dexterity := -1
 const TOOL_NAMES := {Binding.Method.CUT: "切割", Binding.Method.OIL: "涂油", Binding.Method.KEY: "钥匙", Binding.Method.PICK: "撬锁"}
 var finish_bar := ProgressBar.new()
 var cancel := Button.new()
 var equip: Button
 var sample_type: OptionButton
 var add_lock: Button
-var blade := Button.new()
 var unlock_spell := Button.new()
 
 func _ready() -> void:
@@ -110,7 +144,10 @@ func _ready() -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	sheet.add_theme_stylebox_override("panel", Style.window())
 	sheet.custom_minimum_size.x = 944
-	center.add_child(sheet)
+	var spread := HBoxContainer.new()
+	spread.add_theme_constant_override("separation", 16)
+	center.add_child(spread)
+	spread.add_child(sheet)
 	var page := VBoxContainer.new()
 	page.add_theme_constant_override("separation", 16)
 	sheet.add_child(page)
@@ -121,6 +158,7 @@ func _ready() -> void:
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	heading.add_child(title)
 	if preload("res://factory/build_mode.gd").allows_tools():
+		_build_rope_preview(heading, spread)
 		trial = CheckButton.new()
 		trial.text = "试装"
 		var check_idle := Style.box(Style.Plate,Color.TRANSPARENT,7,4,0)
@@ -132,8 +170,13 @@ func _ready() -> void:
 		for state in ["font_color","font_hover_color","font_focus_color","font_pressed_color","font_hover_pressed_color"]:
 			trial.add_theme_color_override(state,Style.Print)
 		heading.add_child(trial)
-		trial.toggled.connect(func(_enabled: bool) -> void:
+		trial.toggled.connect(func(enabled: bool) -> void:
 			_cancel_action()
+			_sync_tape_slots()
+			if enabled:
+				_fill_sample_options(selected)
+			rope_controls.visible = enabled
+			_refresh_rope_preview()
 			_refresh_selected()
 		)
 	heading.add_child(close_button)
@@ -167,7 +210,7 @@ func _ready() -> void:
 		tab.toggle_mode = true
 		tab.custom_minimum_size.y = 40
 		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tab.add_theme_font_size_override("font_size",16)
+		tab.add_theme_font_size_override("font_size",17)
 		tab.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		tab.add_theme_color_override("font_color",Muted)
 		tab.add_theme_color_override("font_hover_pressed_color",Style.Print)
@@ -224,6 +267,11 @@ func _ready() -> void:
 	part_facts.add_child(sensitivity)
 	tracks.vertical = true
 	info.add_child(tracks)
+	tracks.add_child(motor_label)
+	motor_label.add_theme_font_size_override("font_size",14)
+	motor_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	motor_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	motor_label.add_theme_color_override("font_color",Color("#ffb1d1"))
 	tracks.add_theme_constant_override("separation", 6)
 	for meter in [struggle_meter, slip_meter]:
 		meter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -235,22 +283,19 @@ func _ready() -> void:
 	Style.removal_action(untie)
 	info.add_child(lock_row)
 	info.add_child(tool_row)
-	for source: int in [Actor.Inventory.Slot.LEFT_HAND, Actor.Inventory.Slot.RIGHT_HAND, Actor.EscapeActions.WALL_SOURCE]:
+	for source: int in Actor.EscapeActions.TOOL_SOURCES:
 		var button := Button.new()
 		tool_buttons[source] = button
 		_add_action(tool_row, button, "", _use_tool.bind(source))
 		_compact_action(button)
 	_add_action(lock_row, unlock_spell, "", func(): actor.cast_spell(actor.unlock_spell(), selected))
-	_add_action(tool_row, blade, "", _use_blade)
-	for button: Button in [blade, unlock_spell]:
-		_compact_action(button)
-		button.add_theme_stylebox_override("normal", Style.box(Color("#363358"), Color("#867cc0"), 4, 3, 4))
-		button.add_theme_color_override("font_color", Color("#e2ddff"))
+	_compact_action(unlock_spell)
+	unlock_spell.add_theme_stylebox_override("normal", Style.box(Color("#363358"), Color("#867cc0"), 4, 3, 4))
+	unlock_spell.add_theme_color_override("font_color", Color("#e2ddff"))
 	info.add_child(finish_bar)
-	actor.blade_changed.connect(_refresh_selected)
 	actor.mana_changed.connect(_refresh_spells.unbind(1))
 	actor.spell_cast.connect(_cast_update)
-	for button: Button in [unlock_spell, slip, untie, struggle, blade]:
+	for button: Button in [unlock_spell, slip, untie, struggle]:
 		button.gui_input.connect(_disabled_action.bind(button))
 	_add_action(info, cancel, "取消", func() -> void:
 		_cancel_action()
@@ -263,9 +308,13 @@ func _ready() -> void:
 		info.add_child(sample_type)
 		sample_type.item_selected.connect(func(_index): _refresh_selected())
 		_add_action(info, equip, "", func() -> void:
-			if sample_type.selected >= 0 and not body.is_worn(selected):
+			if selected in Binding.EGG_SITES:
+				_add_egg(selected)
+			elif sample_type.selected >= 0 and not body.is_worn(selected):
 				var option: Dictionary = sample_type.get_item_metadata(sample_type.selected)
 				body.set_sample_worn(selected, true, option.kind, option.dildo_gag, option.advanced)
+				if selected in Binding.CHEST_SLOTS and option.kind not in Binding.RINGS and selected != body.chest_belt_slot():
+					_select(body.chest_belt_slot())
 			else:
 				body.set_sample_worn(selected, not body.is_worn(selected))
 		)
@@ -305,6 +354,101 @@ func _ready() -> void:
 	_fill_sample_options(selected)
 	_refresh_equipment()
 
+func _build_rope_preview(heading: HBoxContainer, spread: HBoxContainer) -> void:
+	rope_home = Control.new()
+	rope_home.custom_minimum_size = Vector2(376, 720)
+	rope_home.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	rope_home.hide()
+	spread.add_child(rope_home)
+	rope_controls = HBoxContainer.new()
+	rope_controls.hide()
+	heading.add_child(rope_controls)
+	rope_front = OptionButton.new()
+	rope_front.add_item("上身绳缚预览 · 关")
+	for label in UpperRope.FRONT_NAMES:
+		rope_front.add_item(label)
+	rope_style = OptionButton.new()
+	for label in UpperRope.BACK_NAMES:
+		rope_style.add_item(label)
+	rope_grade = OptionButton.new()
+	for i in Binding.BELT_GRADES.size():
+		rope_grade.add_item("%d 级 · %s" % [i + 2, Binding.BELT_GRADES[i]])
+	for button in [rope_front, rope_style, rope_grade]:
+		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		rope_controls.add_child(button)
+		button.item_selected.connect(_refresh_rope_preview.unbind(1))
+	rope_equip = Button.new()
+	rope_equip.theme_type_variation = &"PrimaryAction"
+	rope_equip.text = "穿戴整套"
+	rope_equip.tooltip_text = "替换对应部位的装备。胸绳、股绳和胶带开关只影响预览。"
+	rope_equip.pressed.connect(_wear_rope)
+	rope_remove = Button.new()
+	rope_remove.text = "取下整套"
+	rope_remove.tooltip_text = "取下上身绳缚和胸绳，保留手铐和其他独立装备。"
+	rope_remove.pressed.connect(_remove_rope)
+	for button in [rope_equip, rope_remove]:
+		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		rope_controls.add_child(button)
+	rope_details = HBoxContainer.new()
+	rope_details.alignment = BoxContainer.ALIGNMENT_CENTER
+	rope_worn = Style.label("", 16, Style.Paper)
+	rope_worn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	for row in [rope_details, rope_worn]:
+		rope_home.add_child(row)
+		row.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+		row.custom_minimum_size.y = 40
+	rope_chest = CheckButton.new()
+	rope_chest.text = "胸绳"
+	rope_chest.tooltip_text = "在正面显示对应绑法的胸绳"
+	rope_crotch = CheckButton.new()
+	rope_crotch.text = "股绳"
+	rope_crotch.tooltip_text = "在正面显示股绳"
+	rope_tape = CheckButton.new()
+	rope_tape.text = "双手分别缠胶带"
+	rope_tape.tooltip_text = "在背面显示双手的胶带"
+	for button in [rope_chest, rope_crotch, rope_tape]:
+		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		rope_details.add_child(button)
+		button.toggled.connect(_refresh_rope_preview.unbind(1))
+
+func _wear_rope() -> void:
+	if not trying or not rope_preview or body.is_worn(&"suit"): return
+	if body.equip_upper_rope(rope_preview.front, rope_preview.back, rope_preview.grade, 1.0, true):
+		rope_front.select(0)
+		_refresh_rope_preview()
+		_select(&"mid_upper_arm")
+
+func _remove_rope() -> void:
+	if trying and body.remove_upper_rope():
+		rope_front.select(0)
+		_refresh_rope_preview()
+
+func _refresh_rope_preview() -> void:
+	rope_preview = UpperRope.new(rope_front.selected - 1, rope_style.selected, rope_grade.selected + 2,
+		rope_tape.button_pressed, rope_chest.button_pressed, rope_crotch.button_pressed) if rope_front.selected > 0 else null
+	_sync_rope_controls()
+	rope_preview_changed.emit()
+
+func _sync_rope_controls() -> void:
+	var suited := body.is_worn(&"suit")
+	# A covered preview can still be turned off, but cannot be started or changed.
+	rope_front.disabled = suited and not rope_preview
+	rope_front.tooltip_text = "先取下乳胶全身拘束衣" if suited else ""
+	for index in range(1, rope_front.item_count):
+		rope_front.set_item_disabled(index, suited)
+	rope_style.disabled = suited or not rope_preview
+	rope_grade.disabled = suited or not rope_preview
+	rope_equip.visible = rope_preview != null
+	rope_equip.disabled = suited or not body.can_equip_upper_rope(rope_style.selected, true)
+	rope_remove.visible = body.upper_rope != null and not rope_preview
+	rope_remove.disabled = suited or body.is_worn(&"armbinder")
+	rope_details.visible = rope_preview != null
+	rope_worn.visible = rope_remove.visible
+	if rope_worn.visible:
+		var worn := body.upper_rope
+		rope_worn.text = "已穿戴　%s＋%s　%d 级 · %s" % [UpperRope.FRONT_LABELS[worn.front],
+				UpperRope.BACK_LABELS[worn.back], worn.grade, Binding.BELT_GRADES[worn.grade - 2]]
+
 func _fit_details(scroll: ScrollContainer, info: VBoxContainer) -> void:
 	scroll.custom_minimum_size.y = minf(info.get_combined_minimum_size().y, 490.0)
 
@@ -332,7 +476,76 @@ func _draw_region_mark(index: int) -> void:
 		var tint := Style.Gold if removable_regions & (1 << index) else Style.Quiet
 		Style.spark(tab, (Vector2(tab.size.x/2,6)).round(), 5.5, tint)
 
+func _hand_target() -> StringName:
+	var exposed := body.exposed_tape_slot()
+	if exposed != &"": return exposed
+	for point: StringName in Binding.PALM_AND_FINGERS:
+		if body.is_worn(point): return point
+	return &"palm"
+
+func _sync_tape_slots() -> void:
+	# One add button fits both hands. The two removal buttons follow actual pieces.
+	var present := false
+	for slot: StringName in Binding.TAPE_SLOTS:
+		var button := points[slot]
+		button.visible = body.is_worn(slot) or (trying and body.can_equip_tape(body.default_kind(slot)) and slot != Binding.TAPE_HANDS[1])
+		present = present or button.visible
+		button.text = names_by_point[slot] if body.is_worn(slot) else ("全部包裹" if slot == Binding.TAPE_OUTER else "分别包裹")
+	points[Binding.TAPE_OUTER].get_parent().get_parent().visible = present
+	var region := part_region[Binding.TAPE_OUTER]
+	var remembered: StringName = selection_by_region.get(region, &"")
+	if remembered in Binding.TAPE_SLOTS and not points[remembered].visible:
+		selection_by_region[region] = _hand_target()
+	if selected in Binding.TAPE_SLOTS and not points[selected].visible:
+		points[selected].set_pressed_no_signal(false)
+		selected = _hand_target()
+		points[selected].set_pressed_no_signal(true)
+		_fill_sample_options(selected)
+		selection_changed.emit()
+
 func _refresh_equipment() -> void:
+	if trial: _sync_rope_controls()
+	_sync_tape_slots()
+	var suited := body.is_worn(Binding.SUIT_FRONT)
+	points[Binding.SUIT_BACK].visible = suited
+	var front_label := Binding.zipper_label(Binding.SUIT_FRONT) if suited else "全身"
+	points[Binding.SUIT_FRONT].text = front_label
+	names_by_point[Binding.SUIT_FRONT] = front_label
+	if not suited and selection_by_region.get(part_region[Binding.SUIT_FRONT]) == Binding.SUIT_BACK:
+		selection_by_region[part_region[Binding.SUIT_FRONT]] = Binding.SUIT_FRONT
+	if not suited and selected == Binding.SUIT_BACK: _select(Binding.SUIT_FRONT)
+	var slots := body.egg_slots()
+	for index in Binding.EGG_SLOTS.size():
+		var slot: StringName = Binding.EGG_SLOTS[index]
+		var item := body.binding_at(slot)
+		points[slot].visible = item != null
+		if item:
+			var label := "%d · %s" % [index+1, Binding.EGG_SITES[item.egg_site]]
+			points[slot].text = label
+			names_by_point[slot] = label
+			full_names_by_point[slot] = "跳蛋 " + label
+	points[&"egg_1"].get_parent().get_parent().visible = not slots.is_empty()
+	for button in add_egg_buttons.values():
+		button.disabled = suited or slots.size() == Binding.EGG_SLOTS.size()
+	var wrist := Body.Upper.WRIST_SLOT
+	points[wrist].visible = body.is_worn(wrist)
+	if not points[wrist].visible and selection_by_region.get(part_region[wrist]) == wrist:
+		selection_by_region[part_region[wrist]] = &"wrist"
+	var next := selected
+	# Rings can move an active chest fastening. Follow the same target without cancelling its timer.
+	if field_read and actor.escape.target and actor.escape.slot in Binding.CHEST_SLOTS:
+		next = actor.escape.slot
+	elif (selected in Binding.EGG_SLOTS or selected == wrist) and not body.is_worn(selected):
+		next = &"wrist" if selected == wrist else (slots.front() if not slots.is_empty() else &"anus_inner")
+	if next != selected:
+		points[selected].set_pressed_no_signal(false)
+		selected = next
+		points[next].set_pressed_no_signal(true)
+		selection_by_region[part_region[next]] = next
+		_fill_sample_options(next)
+		selection_changed.emit()
+	elif trying and (selected in [&"wrist", &"palm", &"fingers"] or selected in Binding.TAPE_SLOTS or selected in Binding.CHEST_SLOTS):
+		_fill_sample_options(selected)
 	var reinforced := body.binding_at(&"armbinder")
 	points[&"armbinder_upper_band"].get_parent().get_parent().visible = reinforced != null and reinforced.kind == Binding.Kind.REINFORCED_ARMBINDER
 	_refresh_heights()
@@ -340,6 +553,7 @@ func _refresh_equipment() -> void:
 
 func _refresh_heights() -> void:
 	last_support = actor.support_height()
+	last_reach_dexterity = actor.dexterity
 	var occupied := 0
 	var removable := 0
 	for slot in points:
@@ -359,25 +573,44 @@ func _refresh_heights() -> void:
 func _refresh_slot(slot: StringName) -> void:
 	var item := body.binding_at(slot)
 	var button := points[slot]
-	if body.sensitivity(slot) > 0:
-		button.theme_type_variation = &"SensitiveWornBodySlot" if item else &"SensitiveBodySlot"
+	var stack: Array = body.egg_slots(slot) if slot in Binding.EGG_SITES else []
+	if not stack.is_empty(): item = body.binding_at(stack.front())
+	var taped := body.covered_by_tape(slot)
+	var reachable := actor.escape.has_reach_hint(slot)
+	if sensitivity_labels.has(slot) and body.sensitivity(slot) > 0:
+		var heart := sensitivity_labels[slot]
+		heart.offset_left = -30 if reachable else -35
+		heart.offset_top = -11 if reachable else -13
+		heart.offset_bottom = 11 if reachable else 13
+		button.theme_type_variation = &"ReachableSensitiveSlot" if reachable else (&"SensitiveWornBodySlot" if item else &"SensitiveBodySlot")
 	else:
-		button.theme_type_variation = &"WornBodySlot" if item else &"BodySlot"
-	button.icon = (Style.LockIcon if item.has_lock else Style.WornIcon) if item else null
-	button.tooltip_text = (item.display_name + (" · 已锁" if item.has_lock else "")) if item else ""
-	if body.covered_by_armbinder(slot):
+		button.theme_type_variation = &"WornBodySlot" if item or taped else &"BodySlot"
+	button.icon = (Style.LockIcon if item and item.locked_at(slot) else Style.WornIcon) if item or taped else null
+	button.tooltip_text = (item.display_name + (" · 已锁" if item.locked_at(slot) else "")) if item else ""
+	if not stack.is_empty(): button.tooltip_text = "跳蛋 ×%d" % stack.size()
+	if body.egg_blocked(slot): button.tooltip_text += " · 先解开" + body.binding_at(&"vagina_outer").display_name
+	if body.covered_by_suit(slot):
+		button.tooltip_text += " · 拘束衣覆盖" if item else "拘束衣覆盖"
+	elif body.covered_by_armbinder(slot):
 		button.tooltip_text += " · 单手套覆盖" if item else "单手套覆盖"
+	elif taped:
+		button.tooltip_text += " · 胶带覆盖" if item else "胶带覆盖"
 	var heights := actor.part_heights(slot)
 	if heights:
 		if not button.tooltip_text.is_empty():
 			button.tooltip_text += "\n"
 		button.tooltip_text += "高度　" + Actor.Item.format_heights(heights)
+		if Body.Contact.blocks_ground(body.contact_profile(slot), actor.posture, body.upper_back_method):
+			button.tooltip_text += " · 无法触及地面"
+	if reachable:
+		button.tooltip_text += "\n" + hand_hint(slot)
+	if reachable_points.get(slot, false) != reachable:
+		reachable_points[slot] = reachable
+		button.queue_redraw()
 	var removable := actor.escape.can_untie(slot)
-	if removable:
-		button.tooltip_text += "\n" + ("可取下" if item.family == Binding.Family.COLLAR else "可解开")
 	if removable_points.get(slot, false) != removable:
 		removable_points[slot] = removable
-		for state in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
+		for state in ["font_color", "font_hover_color"]:
 			if removable: button.add_theme_color_override(state, Style.Gold)
 			else: button.remove_theme_color_override(state)
 		button.queue_redraw()
@@ -386,11 +619,32 @@ func _refresh_slot(slot: StringName) -> void:
 		point_heights[slot] = heights
 		button.queue_redraw()
 
-# The height marks share the slot edge with the selection underline, leaving icons and numbers clear.
+func hand_hint(slot: StringName) -> String:
+	if actor.escape.toe_assists(slot): return "脚趾辅助 · 基础力量、灵巧 ×2"
+	if actor.escape.toes_reach(slot) and not actor.escape.hand_reaches(slot): return "脚趾可使用道具"
+	if actor.escape.hand_assists(slot): return "手能碰到 · 基础力量、灵巧 ×2"
+	if actor.escape.can_untie(slot):
+		var item := body.binding_at(slot)
+		return "手能碰到 · 可直接取下" if item.family == Binding.Family.COLLAR or item.kind == Binding.Kind.VIBRATION_EGG else "手能碰到 · 可直接解开"
+	return "手能碰到"
+
+func _hand_rect(slot: StringName) -> Rect2:
+	var button := points[slot]
+	var heart := sensitivity_labels.get(slot) as Label
+	if heart and heart.visible:
+		# The same reserved strip holds both icons, including two-digit values.
+		return Rect2(heart.position.x - 18, floorf((button.size.y - 16) * 0.5), 16, 16)
+	if button.size.x < 110:
+		return Rect2(button.size.x - 17, 0, 16, 16)
+	return Rect2(button.size.x - 27, floorf((button.size.y - 22) * 0.5), 22, 22)
+
 func _draw_heights(slot: StringName) -> void:
 	var button := points[slot]
 	if removable_points.get(slot, false):
 		button.draw_rect(Rect2(6, 1, button.size.x - 8, 2), Style.Gold)
+	if reachable_points.get(slot, false):
+		var tint := Style.Gold if removable_points.get(slot, false) else Style.Mint
+		button.draw_texture_rect(CommandFace.symbol_texture(&"hands"), _hand_rect(slot), false, tint)
 	var heights: int = point_heights.get(slot, 0)
 	var band := floorf((button.size.y - 8.0) / 3.0)
 	for i in 3:
@@ -400,9 +654,7 @@ func _draw_heights(slot: StringName) -> void:
 			var y := 4.0 + (2 - i) * band
 			if heights == level and not button.button_pressed:
 				button.draw_rect(Rect2(0, 0, button.size.x, button.size.y - 1), Color(color, 0.045))
-			if button.button_pressed:
-				button.draw_rect(Rect2(0,y-1,5,band+1),Style.Midnight)
-			button.draw_rect(Rect2(1, y, 3, band - 1), color)
+			button.draw_rect(Rect2(3, y, 3, band - 1), color)
 
 func _durability_changed() -> void:
 	if not is_visible_in_tree():
@@ -446,7 +698,10 @@ func _cancel_action() -> void:
 		actor.cancel_cast()
 
 func _cast_update(spell: Actor.Spell, result: int, _method: int) -> void:
-	if spell != actor.unlock_spell() and spell != Actor.Talents.BLADE:
+	if spell == Actor.Talents.BLADE and result == Actor.Spell.Result.SUCCESS and actor.direct_blade():
+		_refresh_selected()
+		return
+	if spell != actor.unlock_spell():
 		return
 	if result == Actor.Spell.Result.STARTED and backdrop.visible and actor.casting_equipment_spell():
 		_dismiss_sheet()
@@ -458,16 +713,26 @@ func _fill_sample_options(slot: StringName) -> void:
 	for option in body.sample_options(slot):
 		sample_type.add_item(option.name)
 		sample_type.set_item_metadata(sample_type.item_count - 1, option)
-		if option.advanced and body.belt_preset.black and option.kind == Binding.kind_for(slot):
+		if option.advanced and body.belt_preset.black and option.kind == body.default_kind(slot):
 			sample_type.select(sample_type.item_count - 1)
 
 func _select(slot: StringName) -> void:
+	if slot in Binding.TAPE_SLOTS and not points[slot].visible:
+		slot = _hand_target()
+	if slot in Binding.EGG_SITES:
+		var stack := body.egg_slots(slot)
+		if not stack.is_empty():
+			points[slot].set_pressed_no_signal(false)
+			slot = stack.front()
 	if (field_read or actor.casting_equipment_spell()) and slot != selected:
 		points[slot].set_pressed_no_signal(false)
 		return
-	if body.covered_by_armbinder(slot) and not body.is_worn(slot):
+	if not body.covered_by_suit(slot) and body.covered_by_armbinder(slot) and not body.is_worn(slot):
 		points[slot].set_pressed_no_signal(false)
 		slot = &"armbinder"
+	elif not body.is_worn(slot) and body.covered_by_tape(slot) and not body.covered_by_suit(slot):
+		points[slot].set_pressed_no_signal(false)
+		slot = _hand_target()
 	if slot != selected:
 		_cancel_action()
 		points[selected].set_pressed_no_signal(false)
@@ -479,74 +744,156 @@ func _select(slot: StringName) -> void:
 	selection_changed.emit()
 
 func _refresh_selected() -> void:
+	_motor_readout()
 	var item := body.binding_at(selected)
-	preview_lock.visible = item != null and item.has_lock
-	var kind := item.kind if item else Binding.kind_for(selected)
+	if nipple_rings:
+		nipple_rings.disabled = body.covered_by_suit(&"nipples")
+		nipple_rings.set_pressed_no_signal(body.motor != null)
+		motor_mode.visible = item != null and item.motor != null and not body.covered_by_suit(selected)
+		if motor_mode.visible:
+			var target := "乳环" if selected == &"nipples" else "跳蛋 %d" % (Binding.EGG_SLOTS.find(selected)+1)
+			for i in Binding.Motor.NAMES.size():
+				motor_mode.set_item_text(i, target + " · " + Binding.Motor.NAMES[i])
+	preview_lock.visible = item != null and item.locked_at(selected)
+	var kind := item.kind if item else body.default_kind(Binding.SUIT_FRONT if selected == Binding.SUIT_BACK else selected)
 	var name_text: String = item.display_name if item else Binding.TYPES[kind].name
 	var dildo_gag := item != null and item.dildo_gag
 	var level: int = item.level if item else Binding.TYPES[kind].level
-	if trying and not item and sample_type.item_count > 1:
+	var show_sample := trying and sample_type.item_count > 0
+	if show_sample and not item:
 		var option: Dictionary = sample_type.get_item_metadata(sample_type.selected)
 		kind = option.kind
 		name_text = option.name
 		dildo_gag = option.dildo_gag
 		level = Binding.ADVANCED_BELT_LEVEL if option.advanced else Binding.TYPES[kind].level
 		if Binding.supports_advanced_belt(kind) and body.belt_preset.navy:
-			name_text = Binding.belt_name(kind, option.advanced, true)
+			name_text = Binding.belt_name(kind, option.advanced, true, selected)
 			level = 4
 	var template: Dictionary = Binding.TYPES[kind]
-	studio.visible = item != null or (trying and selected != &"vagina_inner")
+	studio.visible = item != null or show_sample
 	if studio.is_visible_in_tree():
 		var show_sleeve := kind in [Binding.Kind.ARMBINDER, Binding.Kind.REINFORCED_ARMBINDER, Binding.Kind.SHOULDER_STRAP, Binding.Kind.REINFORCEMENT_BELT]
 		if backdrop.visible:
-			studio.custom_minimum_size.y = 270 if show_sleeve else 151
+			studio.custom_minimum_size.y = 270 if show_sleeve or kind == Binding.Kind.LATEX_SUIT else 151
 		if show_sleeve:
 			var fitted := body.is_worn(&"armbinder")
 			studio.show_armbinder(body.is_worn(&"shoulder_left") if fitted else true,
 				body.is_worn(&"armbinder_upper_band") if fitted else kind == Binding.Kind.REINFORCED_ARMBINDER,
 				body.is_worn(&"armbinder_wrist_band") if fitted else kind == Binding.Kind.REINFORCED_ARMBINDER)
 		else:
-			studio.show_equipment(Models[kind],kind,level,dildo_gag)
+			studio.show_equipment(preload("res://factory/art/hero_latex_suit_back.png") if selected == Binding.SUIT_BACK else Models[kind],kind,level,dildo_gag)
 	selected_name.text = names_by_point[selected]
 	detail.text = "未穿戴"
 	notes.text = ""
-	if item or trying:
+	var slip_factor := body.upper_slip_factor(item)
+	var wrist_blocked := body.cuffed_wrist(item)
+	const CUFF_HINT := "先解开手铐，才能挣脱腕绳"
+	const HOOK_HINT := "\n能滑脱时，可正对或背对挂钩借力。"
+	const HOOK_ACTIVE := "\n已勾住，滑脱伤害 ×2。离开挂钩后失效。"
+	const SHOULDER_HINT := "先卸下一侧肩绳，才能滑脱"
+	const HALF_HINT := "还剩一侧肩绳，滑脱伤害减半"
+	if item or show_sample:
 		selected_name.text = name_text
-		detail.text = names_by_point[selected]
+		detail.text = "双手" if not item and kind == Binding.Kind.TAPE_SEPARATE else names_by_point[selected]
 		if level > 0:
 			detail.text += "　%d 级" % level
-		if item and item.has_lock:
+		elif kind in Binding.SHACKLES:
+			detail.text += "　无等级"
+		if item and item.locked_at(selected):
 			detail.text += "　已锁"
-		if kind in [Binding.Kind.ARMBINDER, Binding.Kind.REINFORCED_ARMBINDER]:
-			notes.text += "\n从大臂中部包到指尖。滑脱前先卸下肩带。肩带或单手套即将失效时可跳过这一步。"
+		if item and item.upper_rope:
+			if wrist_blocked: notes.text += CUFF_HINT + "。"
+			if slip_factor == 0.0: notes.text += SHOULDER_HINT + "。"
+			elif slip_factor < 1.0: notes.text += HALF_HINT + "。"
+			if selected in Body.SHOULDERS:
+				notes.text += "两侧肩绳可分别挣脱或滑脱。"
+				notes.text += HOOK_ACTIVE if item.hook_assisted else HOOK_HINT
+			if selected in Body.Upper.CHEST_ANCHORS:
+				var chest := body.binding_at(body.chest_belt_slot())
+				if chest and chest.is_chest_rope: notes.text += "这段绳脱落时，胸绳也会脱落。"
+			if actor.prayer_bound:
+				notes.text += "\n后手观音缚 · " + Body.Upper.prayer_effect_text()
+		elif Binding.is_chest_rope_at(selected, kind):
+			notes.text = "无法挣脱或滑脱。可以切割，手够得到时也能解开。大臂上侧或手肘上方的绳段脱落时，胸绳随之脱落。"
+		elif kind == Binding.Kind.TAPE_SEPARATE:
+			notes.text = "每只手的手掌和手指共用一条耐久。"
+			var single := item != null and not Binding.TAPE_HANDS.all(body.is_worn)
+			if single: notes.text += "只剩%s。" % names_by_point[selected]
+			if not item or body.hand_capacity == 1:
+				notes.text += "双手共用一个道具栏，两侧都挣脱后恢复两个。"
+		elif kind == Binding.Kind.TAPE_TOGETHER:
+			notes.text = "双手的手掌和手指共用一条耐久。双手无法持物。先挣脱这层胶带。"
+		elif kind in [Binding.Kind.ARMBINDER, Binding.Kind.REINFORCED_ARMBINDER]:
+			notes.text += "\n从大臂上侧包到指尖。滑脱前先卸下肩带。肩带或单手套即将失效时可跳过这一步。"
+			notes.text += "\n拉链已拉开，卸下大臂加固带即可取下。" if item and item.zipper_open else "\n背对挂钩，蹲下勾中位，坐下勾低位。"
 			if kind == Binding.Kind.REINFORCED_ARMBINDER:
 				notes.text += "\n受加固带限制，滑脱耐久最低为 %s%%" % String.num(100 * item.slip_floor_ratio(), 1).trim_suffix(".0") if item else "\n大臂和手腕各有一条加固带。"
 		elif kind == Binding.Kind.REINFORCEMENT_BELT:
-			notes.text += "\n滑脱时灵巧按 0 计算。此处挣扎伤害减半。"
+			notes.text += "\n大臂加固带无法滑脱。此处挣扎伤害减半。" if selected == &"armbinder_upper_band" else "\n腕带滑脱时灵巧按 0 计算。此处挣扎伤害减半。"
 		elif kind == Binding.Kind.SHOULDER_STRAP:
-			notes.text += "\n滑脱或切断一侧肩带，另一侧也会脱落。单手套仍需单独取下。"
+			notes.text += "\n滑脱或切断一侧肩带，另一侧也会脱落。"
+			notes.text += HOOK_ACTIVE if item and item.hook_assisted else HOOK_HINT
+		elif kind in Binding.SHACKLES:
+			if kind == Binding.Kind.HANDCUFFS and body.is_worn(Body.Upper.WRIST_SLOT):
+				notes.text += "戴着手铐时，无法直接挣脱腕绳。"
+			elif kind == Binding.Kind.SHORT_ANKLE_SHACKLES:
+				notes.text += "仅施加「腿部束缚2级」。"
+			elif kind == Binding.Kind.ANKLE_SHACKLES:
+				notes.text += "脚踝紧并。"
+			notes.text += "用钥匙、撬具或开锁术开锁后自动脱落。"
 		elif kind == Binding.Kind.HIGH_HEELS:
 			notes.text += "\n无法用脚拿道具。跳跃距离减半，换姿势的时间和每跳积累的摔倒值翻倍。"
+		elif kind == Binding.Kind.VIBRATION_EGG:
+			notes.text = "先解开%s。" % body.binding_at(&"vagina_outer").display_name if body.egg_blocked(selected) else "双手自由时可以取下。取下不增加快感。"
+		elif kind == Binding.Kind.GARTER:
+			notes.text = "大腿根有两格收纳。用手存取，取下时物品掉在脚边。"
+		elif kind == Binding.Kind.TENSION_RING:
+			notes.text += "佩戴时获得「麻痒难耐」。双手自由时可解开，取下时基础快感 +%d。" % Binding.RING_RELEASE_GAIN[kind]
+		elif kind == Binding.Kind.VIBRATION_RING:
+			notes.text += "双手自由时可解开。取下时基础快感 +%d，受倍率影响。每轮 90 秒，随机模式每轮重新选档。" % int(Binding.Motor.RELEASE_GAIN)
+		elif kind == Binding.Kind.BIT_GAG:
+			notes.text += "\n施法成功率 -%d%%（口部和手部）" % Binding.BIT_GAG_PENALTY_PERCENT
 		elif kind == Binding.Kind.HARNESS_GAG:
 			notes.text += "\n戴上后，主动滑脱眼罩的效果减半。"
 		elif item and body.harness_secures_blindfold(item):
 			notes.text += "\n马具口球固定了眼罩，主动滑脱效果减半。"
 		elif item and item.family == Binding.Family.COLLAR:
 			notes.text += "\n%s · 行动消耗的体力 +%d%%" % [Binding.STATE_NAMES[item.state()], roundi((body.stamina_cost_factor - 1.0) * 100)]
+		if selected in Binding.FOOT_HOOKS and item and item.has_slip_track:
+			notes.text += HOOK_ACTIVE if item.hook_assisted else "\n能滑脱时，仰躺把脚朝向中、低位挂钩借力。"
 		if dildo_gag:
 			notes.text += "\n挣扎或滑脱达到「松脱」后可用嘴施法，基础成功率 25%。"
-	if body.covered_by_armbinder(selected):
-		notes.text += "\n单手套遮住了这里，无法使用道具或借力。"
-	detail.modulate = Highlight if item and item.has_lock else Color.WHITE
-	if selected == &"vagina_inner" and not item:
+	if body.covered_by_suit(selected):
+		notes.text = "先脱下拘束衣。"
+	elif selected in Binding.SUIT_ZIPS and (item or show_sample):
+		notes.text = "前后颈的拉链可分别上锁。任选未上锁的一侧朝向挂钩，勾住拉片后起身。"
+		if not item and not body.can_wear_suit(): notes.text = "后背只能用直臂缚。"
+	elif body.covered_by_tape(selected):
+		notes.text = "先挣脱外层胶带。"
+	elif body.covered_by_armbinder(selected):
+		if selected in Binding.TAPE_SLOTS:
+			notes.text += "\n单手套封住了手部道具栏，无法借力。"
+		else:
+			notes.text += "\n单手套遮住了这里，无法使用道具或借力。"
+	detail.modulate = Highlight if item and item.locked_at(selected) else Color.WHITE
+	if selected in Binding.EGG_SITES and not item:
+		notes.text = ""
 		selected_name.text = names_by_point[selected]
 		detail.text = "未穿戴"
-	elif template.has("gear") and (item or trying):
-		notes.text += "\n装备 · " + Binding.SensitiveEquipment.TRIGGER_NAMES[template.gear.trigger]
+	elif item or trying:
+		var gear: Binding.SensitiveEquipment = body.active_gear.get(item) if item else template.get("gear")
+		if trying and selected in Binding.CHEST_SLOTS and not item and not body.can_equip_chest_rope() and not body.covered_by_suit(selected):
+			notes.text += "\n加装胸绳需要正面绳缚的大臂上侧和手肘上方两段。"
+		if gear and gear.has_tension:
+			notes.text += "\n牵扯 · 每消耗 %s 点体力触发一次，基础快感 +%s" % [gear.stamina_interval, gear.base_pleasure]
+		elif gear:
+			notes.text += "\n装备 · " + Binding.SensitiveEquipment.TRIGGER_NAMES[gear.trigger]
+	if actor.escape.has_reach_hint(selected):
+		notes.text += "\n" + hand_hint(selected)
 	notes.text = notes.text.strip_edges()
 	notes.visible = not notes.text.is_empty()
 	tracks.visible = item != null
-	struggle_meter.visible = item != null and item.family != Binding.Family.CUFF
+	struggle_meter.visible = item != null and not item.is_accessory and item.family != Binding.Family.CUFF
 	if item:
 		if struggle_meter.visible:
 			struggle_meter.display(item)
@@ -555,7 +902,8 @@ func _refresh_selected() -> void:
 	slip_meter.visible = item != null and item.has_slip_track
 	var strength := actor.strength_at(selected)
 	displayed_strength = strength
-	strength_readout.display(actor.current_strength, actor.strength, strength - actor.current_strength)
+	var personal := actor.personal_strength_at(selected)
+	strength_readout.display(personal, actor.strength, strength - personal)
 	displayed_dexterity = actor.dexterity_at(selected)
 	var dex := item.action_dexterity(displayed_dexterity) if item else displayed_dexterity
 	stats.text = "　灵巧 %d　法力 %d" % [dex, actor.magic_proficiency]
@@ -566,26 +914,32 @@ func _refresh_selected() -> void:
 	var reading := casting or (actor.escape.target != null and actor.escape.balance == null and actor.escape.slip_round == null)
 	if trial:
 		sample_type.visible = trying and sample_type.item_count > 1 and not item
-		add_lock.visible = trying and not body.covered_by_armbinder(selected) and item != null and item.lockable and not item.has_lock
-		equip.visible = trying and (sample_type.item_count > 0 or item != null)
-		equip.disabled = body.covered_by_armbinder(selected) or (selected == &"toes" and body.wearing_heels)
+		add_lock.visible = trying and not body.covered_for_tools(selected) and item != null and item.lockable and not item.locked_at(selected)
+		var adding_egg := selected in Binding.EGG_SITES
+		equip.visible = trying and selected != Binding.SUIT_BACK and (sample_type.item_count > 0 or item != null or adding_egg)
+		equip.disabled = body.covered_for_tools(selected) or (selected == Binding.SUIT_FRONT and not item and not body.can_wear_suit()) or (selected == &"toes" and body.wearing_heels)
 		equip.text = "取下" if item else "戴上"
-	var show_actions := item != null and not trying and not reading
+		if not item and selected in Binding.TAPE_HANDS: equip.text = "双手分别包裹"
+		if adding_egg:
+			equip.disabled = add_egg_buttons[selected].disabled
+			equip.text = "已满" if equip.disabled else "添加跳蛋"
+	var accessible := item != null and not body.covered_by_suit(selected) and not body.covered_by_tape(selected)
+	var show_actions := accessible and not trying and not reading
 	var hand_removal := actor.escape.can_untie(selected)
 	untie.visible = hand_removal
 	untie.disabled = not actor.escape.can_start(selected, Binding.Method.UNTIE)
 	untie.tooltip_text = ""
-	untie.text = "取下" if item and item.family == Binding.Family.COLLAR else "解开"
-	struggle.visible = item != null and item.allows(Binding.Method.STRUGGLE)
-	struggle.text = "挣扎 ×%d" % Actor.Body.HAND_ASSIST_MULTIPLIER if hand_removal else "挣扎"
-	struggle.tooltip_text = ""
-	if struggle.visible and item.has_lock:
+	untie.text = "取下" if item and (item.family == Binding.Family.COLLAR or item.kind == Binding.Kind.VIBRATION_EGG) else "解开"
+	struggle.visible = accessible and item.allows(Binding.Method.STRUGGLE)
+	struggle.text = "挣扎"
+	struggle.tooltip_text = CUFF_HINT if wrist_blocked else ""
+	if struggle.visible and item.locked_at(selected):
 		var limit := item.struggle_damage_limit(actor.struggle_strength_at(selected))
 		if is_finite(limit):
 			struggle.tooltip_text = "还能靠挣扎降低 %s 点耐久" % RestraintMeter.format_amount(limit) if limit > 0.0 else "力量不足，无法继续挣扎"
 			if limit <= 0.0:
 				struggle.text = "挣扎 · 力量不足"
-	slip.visible = item != null and item.has_slip_track
+	slip.visible = accessible and item.has_slip_track
 	effort_buttons.visible = show_actions and (struggle.visible or slip.visible or untie.visible)
 	_refresh_tools(item if show_actions else null)
 	finish_bar.visible = reading
@@ -596,11 +950,15 @@ func _refresh_selected() -> void:
 		finish_bar.value = actor.cast_progress if casting else actor.escape.progress
 	var threshold := roundi(100 * Binding.slip_threshold(dex))
 	slip.tooltip_text = "挣扎或滑脱耐久不超过 %d%% 时可滑脱" % threshold
-	if item and item.is_sleeve and not body.sleeve_allows_slip_attempt(item):
+	if slip_factor == 0.0:
+		slip.tooltip_text = SHOULDER_HINT
+	elif slip_factor < 1.0:
+		slip.tooltip_text = HALF_HINT + "\n" + slip.tooltip_text
+	elif item and item.is_sleeve and not body.sleeve_allows_slip_attempt(item):
 		slip.tooltip_text = "先卸下肩带。肩带或单手套即将失效时可跳过这一步"
 	elif item and item.slip_floor_ratio() > 0.0 and item.slip_room() <= 0.000001:
 		slip.tooltip_text = "先松开加固带，再脱下单手套"
-	if item and item.kind == Binding.Kind.HIGH_HEELS and item.has_lock:
+	if item and item.kind == Binding.Kind.HIGH_HEELS and item.locked_at(selected):
 		slip.tooltip_text = "开锁后可滑脱"
 	_refresh_energy()
 
@@ -627,29 +985,28 @@ func _refresh_tools(item: Binding) -> void:
 		row.move_child(button, locks if is_lock else tools)
 		if is_lock: locks += 1
 		else: tools += 1
-		var place := "墙缝" if source == Actor.EscapeActions.WALL_SOURCE else actor.inventory.slot_label(source)
+		var direct := source == Actor.EscapeActions.BLADE_SOURCE
+		var place := "魔力刃" if direct else ("墙缝" if source == Actor.EscapeActions.WALL_SOURCE else actor.inventory.slot_label(source))
 		var repeated := false
 		for other in available:
 			if source != other and available[other].use_method == tool.use_method:
 				repeated = true
 				break
 		button.icon = tool.icon
-		button.text = (place if repeated else "") + TOOL_NAMES[tool.use_method]
+		button.text = "魔力刃 ×%d" % tool.remaining_uses if direct else (place if repeated else "") + TOOL_NAMES[tool.use_method]
 		button.tooltip_text = "%s · %s　%s" % [place, tool.display_name, tool.wear_label()]
 		button.accessibility_description = button.tooltip_text
 		button.set_meta(&"tool", tool)
-	unlock_spell.visible = item != null and item.has_lock
-	blade.visible = item != null and item.allows(Binding.Method.CUT) and (actor.blade_uses > 0 or Actor.Talents.BLADE in actor.build.loadout)
+	unlock_spell.visible = item != null and item.locked_at(selected)
 	lock_row.visible = locks > 0 or unlock_spell.visible
-	tool_row.visible = tools > 0 or blade.visible
+	tool_row.visible = tools > 0
 	lock_row.move_child(unlock_spell, locks)
-	tool_row.move_child(blade, tools)
 	for source in available:
 		var button := tool_buttons[source]
 		var row_count := locks if button.get_parent() == lock_row else tools
-		if row_count == 3 or button.text.length() > 2:
+		if row_count >= 3 or button.text.length() > 2:
 			button.icon = null
-		button.add_theme_font_size_override("font_size", 12 if row_count == 3 else 14)
+		button.add_theme_font_size_override("font_size", 12 if row_count >= 3 else 14)
 	_refresh_spells()
 
 func _use_tool(source: int) -> void:
@@ -659,17 +1016,11 @@ func _use_tool(source: int) -> void:
 	else:
 		_refresh_selected()
 
-func _use_blade() -> void:
-	if actor.blade_uses > 0:
-		actor.cut_with_blade(selected)
-	else:
-		actor.cast_spell(Actor.Talents.BLADE, selected)
-
 func _disabled_action(event: InputEvent, button: Button) -> void:
 	if not button.disabled or not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT or not event.pressed:
 		return
-	if not actor.busy_for_spell() and (button == unlock_spell or (button == blade and actor.blade_uses == 0)):
-		$"../MagicHUD".report_unavailable(actor.unlock_spell() if button == unlock_spell else Actor.Talents.BLADE)
+	if not actor.busy_for_spell() and button == unlock_spell:
+		$"../MagicHUD".report_unavailable(actor.unlock_spell())
 		return
 	var reason := "当前动作尚未结束"
 	if not actor.busy_for_spell():
@@ -692,45 +1043,48 @@ func begin_field_read() -> void:
 func _refresh_spell(button: Button, spell: Actor.Spell) -> void:
 	button.icon = CommandFace.spell_texture(spell)
 	var alone := button.get_index() == 0
-	var caption := "魔力切割" if button == blade else spell.resource_name
+	var caption := spell.resource_name
 	if button.get_index() >= 2 and spell == Actor.Talents.REMOTE: caption = "开锁术"
 	var crowded := button.get_index() == 3
 	button.add_theme_font_size_override("font_size", 12 if crowded else 14)
 	if crowded:
 		button.icon = null
-		if button == blade: caption = spell.resource_name
-	if button == blade and actor.blade_uses > 0:
-		button.text = "%s %d/%d" % [caption, actor.blade_uses, Actor.BLADE_USES]
-		button.tooltip_text = "魔力刃 · 消耗 1 次切割，不耗魔力"
-		button.disabled = actor.busy_for_spell()
-	else:
-		var readout: SpellReadout = $"../MagicHUD".spell_readout(spell)
-		var blocked := readout.method == Actor.Spell.Method.NONE
-		var reason := ""
-		if blocked: reason = "施法部位受限"
-		elif actor.mana < spell.mana_cost: reason = "魔力不足"
-		button.text = "%s %d MP" % [caption, spell.mana_cost]
-		if alone:
-			button.text = "%s　%s" % [caption, readout.summary_text if not reason else reason]
-		button.tooltip_text = "%s　%s\n%s" % [spell.resource_name, readout.summary_text, readout.parts_hint(spell)]
-		if button == blade: button.tooltip_text += "\n施法成功后立即切割，剩余 %d 次" % (Actor.BLADE_USES - 1)
-		if reason: button.tooltip_text += "\n" + reason
-		button.disabled = actor.busy_for_spell() or not reason.is_empty()
+	var readout: SpellReadout = $"../MagicHUD".spell_readout(spell)
+	var blocked := readout.method == Actor.Spell.Method.NONE
+	var reason := actor.recast_block(spell)
+	if blocked: reason = "施法部位受限"
+	elif actor.mana < spell.mana_cost: reason = "魔力不足"
+	button.text = "%s %d MP" % [caption, spell.mana_cost]
+	if alone:
+		button.text = "%s　%s" % [caption, readout.summary_text if not reason else reason]
+	if actor.cooldown_left(spell) > 0:
+		button.text = "%s　%s" % [caption, SpellReadout.time_text(actor.cooldown_left(spell))]
+	button.tooltip_text = "%s　%s\n%s" % [spell.resource_name, readout.summary_text, readout.parts_hint(spell)]
+	if reason: button.tooltip_text += "\n" + reason
+	button.disabled = actor.busy_for_spell() or not reason.is_empty()
 	button.accessibility_description = button.tooltip_text
 
 func _refresh_spells() -> void:
 	if unlock_spell.visible: _refresh_spell(unlock_spell, actor.unlock_spell())
-	if blade.visible: _refresh_spell(blade, Actor.Talents.BLADE)
+
+var _last_unlock_clock := -1
 
 func _physics_process(delta: float) -> void:
+	if unlock_spell.is_visible_in_tree():
+		var clock := ceili(actor.cooldown_left(actor.unlock_spell()) * 10.0)
+		if clock != _last_unlock_clock:
+			_last_unlock_clock = clock
+			_refresh_spells()
+	if motor_label.visible: _motor_readout()
 	if not is_visible_in_tree():
 		return
-	if last_support != actor.support_height():
+	if last_support != actor.support_height() or last_reach_dexterity != actor.dexterity:
 		_refresh_heights()
 	if actor.strength_at(selected) != displayed_strength or actor.dexterity_at(selected) != displayed_dexterity:
 		_refresh_selected()
 	elif backdrop.visible:
-		strength_readout.display(actor.current_strength, actor.strength, displayed_strength - actor.current_strength)
+		var personal := actor.personal_strength_at(selected)
+		strength_readout.display(personal, actor.strength, displayed_strength - personal)
 	if field_read:
 		if get_tree().paused:
 			return
@@ -778,6 +1132,7 @@ func _build_region(index: int, page: VBoxContainer) -> void:
 		for part in group.parts:
 			if part.size() == 2:
 				singles.append(part)
+				if part[0] == Binding.SUIT_FRONT: singles.append([Binding.SUIT_BACK, Binding.zipper_label(Binding.SUIT_BACK)])
 				continue
 			if not singles.is_empty():
 				_part_row(page,group.name,singles,index)
@@ -786,24 +1141,61 @@ func _build_region(index: int, page: VBoxContainer) -> void:
 		if not singles.is_empty():
 			_part_row(page,group.name,singles,index)
 
-	if part_region.get(&"nipples", -1) == index:
-		nipple_rings.text = "佩戴乳环"
+	if trial and part_region.get(&"nipples", -1) == index:
+		nipple_rings = CheckButton.new()
+		nipple_rings.text = "调试 · 震动乳环"
 		nipple_rings.custom_minimum_size.y = 36
-		nipple_rings.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		nipple_rings.set_pressed_no_signal(body.nipple_rings)
-		nipple_rings.toggled.connect(func(worn: bool): body.nipple_rings = worn)
-		body.nipple_rings_changed.connect(nipple_rings.set_pressed_no_signal)
+		nipple_rings.toggled.connect(func(worn: bool):
+			body.nipple_rings = worn
+			_select(&"nipples")
+		)
 		page.add_child(nipple_rings)
+		motor_mode = OptionButton.new()
+		for label in Binding.Motor.NAMES: motor_mode.add_item(label)
+		motor_mode.item_selected.connect(func(index: int):
+			var item := body.binding_at(selected)
+			if item and item.motor:
+				item.motor.switch_mode(index)
+				_motor_readout()
+		)
+		page.add_child(motor_mode)
+		var buttons := HBoxContainer.new()
+		page.add_child(buttons)
+		for site: StringName in Binding.EGG_SITES:
+			var add := Button.new()
+			add.text = "+ 跳蛋 · " + Binding.EGG_SITES[site]
+			add.tooltip_text = "添加跳蛋，两处共用 3 个名额"
+			add.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			add.custom_minimum_size.y = 36
+			add.pressed.connect(_add_egg.bind(site))
+			add_egg_buttons[site] = add
+			buttons.add_child(add)
+
+func _add_egg(site: StringName) -> void:
+	if not trial or field_read or actor.casting_equipment_spell(): return
+	var slot := body.equip_egg(site)
+	if slot != &"": _select(slot)
+
+func _motor_readout() -> void:
+	var item := body.binding_at(selected)
+	motor_label.visible = item != null and item.motor != null
+	if motor_label.visible:
+		if motor_mode:
+			motor_mode.disabled = item.motor.switched_off or item.motor.continuous
+			var mode: int = item.motor.drive_tier if item.motor.continuous else item.motor.mode
+			if motor_mode.selected != mode: motor_mode.select(mode)
+		motor_label.text = item.motor.readout()
+		motor_label.tooltip_text = "电量 %d / %d" % [ceili(item.motor.charge), int(item.motor.capacity)]
 
 func _part_row(page: VBoxContainer, title: String, parts: Array, index: int) -> void:
-	var available := parts.filter(func(part: Array) -> bool: return body.standard_slot(part[0]))
+	var available := parts.filter(func(part: Array) -> bool: return part[0] == Binding.SUIT_BACK or body.standard_slot(part[0]))
 	if available.is_empty():
 		return
 	var group := VBoxContainer.new()
 	group.add_theme_constant_override("separation",3)
 	page.add_child(group)
 	if not title.is_empty():
-		var heading := Style.label(title,14,Color("#a9c0cf"))
+		var heading := Style.label(title,16,Color("#c6d6e8"))
 		heading.custom_minimum_size.x = 35
 		var heading_row := HBoxContainer.new()
 		heading_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -815,7 +1207,8 @@ func _part_row(page: VBoxContainer, title: String, parts: Array, index: int) -> 
 		heading_row.add_child(rule)
 	var row := GridContainer.new()
 	var sensitive := available.any(func(part: Array) -> bool: return body.has_sensitivity(part[0]))
-	row.columns = mini(2 if sensitive else 3, available.size())
+	row.columns = mini(2 if sensitive or available[0][0] in Binding.EGG_SLOTS else 3, available.size())
+	if available[0][0] == &"wrist": row.columns = available.size()
 	row.add_theme_constant_override("h_separation", 4)
 	row.add_theme_constant_override("v_separation", 4)
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -837,7 +1230,7 @@ func _part_row(page: VBoxContainer, title: String, parts: Array, index: int) -> 
 		part_region[slot] = index
 		points[slot] = button
 		names_by_point[slot] = "双臂" if slot == &"armbinder" else part[1]
-		if body.has_sensitivity(slot):
+		if body.has_sensitivity(slot) and slot not in Binding.EGG_SLOTS:
 			var value_label := Label.new()
 			value_label.theme_type_variation = &"SensitivityValue"
 			value_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -893,7 +1286,10 @@ func _input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 func reset_trial() -> void:
-	if trial: trial.set_pressed_no_signal(false)
+	if trial:
+		trial.set_pressed_no_signal(false)
+		_sync_tape_slots()
+		rope_controls.hide()
 
 func _open() -> void:
 	if get_tree().paused or backdrop.visible or actor.locked or actor.restraint_controls:

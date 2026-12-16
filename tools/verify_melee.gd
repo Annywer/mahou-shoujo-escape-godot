@@ -29,6 +29,8 @@ func _action(action: StringName, pressed: bool) -> void:
 
 func _target(stage, at: Vector2) -> Patrol:
 	var unit := Patrol.new()
+	# This target must survive all contact boundary probes.
+	unit.max_health = 200
 	unit.flight_height = Patrol.Item.Height.MEDIUM
 	unit.position = at
 	stage.get_node("Patrols").add_child(unit)
@@ -85,6 +87,7 @@ func _check_ducts(s, vent) -> void:
 	await process_frame
 	s = current_scene
 	check(not has_meta(&"load_error") and s._tool_duct[0].opened and s._tool_duct[1].opened and s.ducts[0].opened and s.ducts[1].opened,"both pairs persist on load")
+	check(not s.ducts.any(func(v):return v.is_processing()),"loaded grilles skip impacts")
 	s.reset_after_custody()
 	check(s.ducts.all(func(v):return v.hits==0),"custody restores all grilles")
 
@@ -163,6 +166,7 @@ func run() -> void:
 	check(left.health==after and up.health<before,"kick includes side boundary and skips closer rear target")
 	p.marker.rotation = 0.0
 	up.take_hit(up.health,false)
+	check(up._flash_left == Patrol.SHUTDOWN_FLASH and up.health == 0, "shutdown sparks on final hit")
 	left.position = origin + Vector2.RIGHT*(tech.PUNCH_REACH+left.hull_radius+0.1)
 	tech.punch_held = true
 	tech.advance(2.0,true)
@@ -199,6 +203,9 @@ func run() -> void:
 		tech.kick_requested = true
 		tech.advance(2.0,true)
 	check(vent.opened,"untargeted kicks still open vent")
+	check(vent.is_processing() and vent._impact_left == vent.IMPACT, "grille impact starts on last kick")
+	vent._process(vent.IMPACT)
+	check(not vent.is_processing() and not vent.kick(vent.position,-vent.normal), "spent grille stays quiet")
 	await _check_ducts(s,vent)
 	change_scene_to_file(ProjectSettings.get_setting("application/run/play_scene"))
 	await scene_changed

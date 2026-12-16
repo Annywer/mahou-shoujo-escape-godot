@@ -13,7 +13,7 @@ func _initialize() -> void:
 func _next_world_rolls(stage) -> Array:
 	var keys := []
 	for i in 6:
-		keys.append(stage._random_door_key("").key_for)
+		keys.append(stage.Loot.enemy_key(stage.drop_rng).key_for)
 	stage.traps.reset_layout()
 	return [keys, stage.traps.plates]
 
@@ -46,10 +46,10 @@ func _check_debug_access(stage) -> void:
 		var mouth = actor.Inventory.Slot.MOUTH
 		var card = actor.inventory.remove_at(mouth)
 		for tick in 200: gate.advance(1.0/60, actor)
-		check(is_zero_approx(gate.slide) and not gate.front.granted, "east reader rejects empty inventory")
+		check(is_zero_approx(gate.slide) and not gate.front.granted, "exit reader rejects empty inventory")
 		check(actor.inventory.receive(card, mouth, actor.held_height(mouth)), "return exit card")
 		for tick in 200: gate.advance(1.0/60, actor)
-		check(gate.front.granted and gate.opened, "debug card opens east exit")
+		check(gate.front.granted and gate.opened, "debug card opens exit")
 	actor.global_transform = start
 	actor.marker.rotation = heading
 
@@ -64,6 +64,12 @@ func _collect_mixed_documents(stage) -> void:
 			if item.document_id:
 				sources[item.tier] = [box, item]
 	for tier in [3, 1, 2]:
+		# A valid run may lack any given tier. Inject only missing samples into this test.
+		if not sources.has(tier):
+			var box = stage.containers.front()
+			var file = stage.Loot.document((tier-1)*2)
+			box.loot.append(file)
+			sources[tier] = [box,file]
 		var source: Array = sources[tier]
 		if not bag.receive(source[1],left,height,height):
 			check(false, "collect different document tiers in one hand")
@@ -108,7 +114,7 @@ func _check_loaded_grip(stage) -> void:
 	var start: Vector2 = actor.global_position
 	var heading: float = actor.marker.global_rotation
 	var key = stage.Loot.restraint_key()
-	var card = stage.Loot.access_card("东侧大门",stage.exit_gate.access_code)
+	var card = stage.Loot.access_card("基地大门",stage.exit_gate.access_code)
 	check(bag.receive(key,left,actor.held_height(left),actor.held_height(left)), "fill left hand")
 	check(bag.receive(card,right,actor.held_height(right),actor.held_height(right)), "fill right hand")
 	bag.select(right)
@@ -146,7 +152,8 @@ func _check_reverse_drawer(stage) -> void:
 	var box = stage.Fixture.new()
 	box.prepare("toolbox",true)
 	box.scale = Vector2.ONE * stage.FIXTURE_SCALE
-	box.position = stage.MapFloor.world(281.5,389)
+	# The corridor junction can spawn a patrol on the drawer's travel path.
+	box.position = stage.get_node("Floor").local_world("旧工具间",122,359)
 	stage.add_child(box)
 	box.install_door()
 	stage.openables.append(box.door)
@@ -164,12 +171,42 @@ func _check_reverse_drawer(stage) -> void:
 	check(box.door.opened, "reverse pulls drawer outward")
 	box.door.release_grip()
 
+func _check_rope_tools(whitebox: bool, menu) -> void:
+	check(menu.sample_grades.size() == (3 if whitebox else 0), "grade buttons follow edition")
+	check((menu.rope_page != null) == whitebox, "upper rope controls follow edition")
+	# Use a legal production set so a rejected edit cannot pass just because no set exists.
+	var body = load("res://player/body_parts.gd").new()
+	root.add_child(body)
+	body.primary_family = body.Binding.Family.ROPE
+	var point := &"shoulder_left"
+	check(body.equip_upper_rope(0, 0, 3), "upper rope fixture")
+	var options = body.sample_kinds(&"vagina_outer", true)
+	check(body.Binding.Kind.CROTCH_ROPE in options and (body.Binding.Kind.CROTCH_BELT in options) == whitebox,
+			"rope runs offer the rope in both editions and cross-material samples only in whitebox")
+	check((body.Binding.Kind.ROPE in body.sample_kinds(&"wrist", true)) == whitebox, "full sample list follows edition")
+	check(body.set_sample_upper_piece(point, false) == whitebox and body.is_worn(point) != whitebox,
+			"single removal follows edition")
+	if not whitebox: check(body.take_off(point), "normal removal still works")
+	check(body.set_sample_upper_piece(point, true) == whitebox and body.is_worn(point) == whitebox,
+			"single refill follows edition")
+	if whitebox: check(body.take_off(point), "create another missing piece")
+	check(body.refit_upper_rope(1.0, true) == whitebox and body.is_worn(point) == whitebox,
+			"set refill follows edition")
+	check(body.remove_upper_rope() == whitebox and (body.upper_rope == null) == whitebox, "remove set follows edition")
+	check(body.equip_upper_rope(1, 2, 4, 1.0, true) == whitebox, "sample fitting follows edition")
+	body.free()
+
 func verify() -> void:
 	var edition := OS.get_cmdline_user_args()[0]
 	var whitebox := edition == "whitebox"
 	var mode = load("res://factory/build_mode.gd")
 	var slots = load("res://factory/save_slots.gd")
 	check(OS.has_feature(edition) and mode.allows_tools() == whitebox, "feature flags")
+	var hook_trial = load("res://factory/hook_trial.gd")
+	check(hook_trial.hook_in_front(false) and not hook_trial.hook_in_front(true), "only rear view hides hook")
+	hook_trial.reveal_hook = true
+	check(hook_trial.hook_in_front(true) == whitebox, "hook reveal follows edition")
+	hook_trial.reveal_hook = false
 	var expected := "机械生产基地" if whitebox else "逃出地下工厂"
 	check(OS.get_user_data_dir().ends_with(" · " + expected), "save directory")
 	check(ResourceLoader.exists(slots.DEBUG_MAP) == whitebox, "debug scene inclusion")
@@ -194,16 +231,30 @@ func verify() -> void:
 	var sheet = hud.get_node("BodyInspector")
 	check(not stage.debug_factory and not stage.player.debug_all_spells, "normal gameplay")
 	_check_initial_doors(stage)
+	var vault = stage.mission.vault
+	check(vault != null and vault.kind == "safe" and vault.door.has_lock and vault.loot.any(func(item):return item.key_for == stage.exit_gate.access_code), "exit card in locked monitoring safe")
+	check(ResourceLoader.exists("res://pixel_top/furniture/monitor-console.svg") and ResourceLoader.exists("res://pixel_top/models/monitor-console.tscn"), "monitor console exports")
 	_check_drop_rebound(stage)
 	check(not stage.mission.cargo.held_card and not stage.mission.cargo.stored_card, "no debug card in normal game")
-	# Sweep the real player footprint from the ring through the narrow north-west turn.
-	var junction: Vector2 = stage.MapFloor.world(380,290)
-	var turn: Vector2 = stage.MapFloor.world(380,183)
-	var passage: Vector2 = stage.MapFloor.world(304,183)
-	check(not stage.player.test_move(Transform2D(0, junction),turn-junction), "north-west rack clearance")
-	check(not stage.player.test_move(Transform2D(0, turn),passage-turn), "cleaning room approach")
+	# Sweep the real footprint along every generated spur up to the closed door.
+	for path: Array in stage.get_node("Floor").active_plan.branches.values():
+		for i in range(1,path.size()):
+			var a: Vector2 = stage.MapFloor.world(path[i-1].x,path[i-1].y)
+			var b: Vector2 = stage.MapFloor.world(path[i].x,path[i].y)
+			if i==1: a = a.move_toward(b,26)
+			check(not stage.player.test_move(Transform2D(0,a),b-a),"branch clearance")
 	check(menu.open_menu() and menu.save_button.is_visible_in_tree() and menu.load_button.is_visible_in_tree(), "pause")
+	check(menu.panel.get_global_rect().get_center().distance_to(root.get_visible_rect().get_center()) < 1.0, "pause centered on viewport")
+	var clock: Rect2 = hud.console.run_clock.get_global_rect()
+	check(clock.end.x <= hud.event_log.toggle.get_global_rect().position.x and clock.position.x > hud.console.meters.get_global_rect().end.x, "clock between meters and history")
+	check((menu.fit_list != null) == whitebox, "fit editor follows edition")
+	if not whitebox:
+		var old_fit: float = stage.player.body.binding_at(&"wrist").durability if stage.player.body.is_worn(&"wrist") else -1.0
+		stage.player.body.set_sample_fit(&"wrist", 27)
+		if old_fit >= 0: check(stage.player.body.binding_at(&"wrist").durability == old_fit, "release rejects fit edits")
 	check((menu.open_console != null) == whitebox and (menu.console != null) == whitebox, "pause tools")
+	_check_rope_tools(whitebox, menu)
+	check(menu.egg_buttons.size() == (5 if whitebox else 0) and (menu.egg_count != null) == whitebox, "egg console controls follow edition")
 	if whitebox:
 		menu.open_console.pressed.emit()
 		check(menu.console.is_visible_in_tree() and menu.practice.is_visible_in_tree(), "equipment console")
@@ -212,6 +263,8 @@ func verify() -> void:
 	sheet._open()
 	check(sheet.backdrop.visible, "body details")
 	check((sheet.trial != null) == whitebox and (sheet.add_lock != null) == whitebox and (sheet.equip != null) == whitebox, "equipment tools")
+	check((sheet.nipple_rings != null) == whitebox and (sheet.motor_mode != null) == whitebox, "ring controls follow edition")
+	check(sheet.add_egg_buttons.size() == (2 if whitebox else 0), "egg tools follow edition")
 	sheet._select(&"wrist")
 	sheet._close()
 	if not whitebox:
@@ -238,6 +291,13 @@ func verify() -> void:
 	var data: Dictionary = state.capture(stage)
 	check(not actor_id.is_empty() and actor_id == data.id, "saving preserves identity")
 	await process_frame
+	check(data.run_seconds > 0.0 and stage.run_seconds == data.run_seconds, "run clock stops on pause")
+	var legacy: Dictionary = data.duplicate()
+	legacy.erase("run_seconds")
+	check(slots._can_restore(legacy), "save without run clock")
+	for bad_time in [-1.0, NAN, INF, "invalid"]:
+		legacy.run_seconds = bad_time
+		check(not slots._can_restore(legacy), "invalid run clock rejected")
 	check(stage.player.step.phase == phase and stage.player.stamina == data.actor.values.stamina, "simulation frozen")
 	var incomplete: Dictionary = data.duplicate()
 	incomplete.items = {}
@@ -258,6 +318,7 @@ func verify() -> void:
 	check(slots.load_run(self, record.data), "normal load")
 	await scene_changed
 	var resumed: Dictionary = state.capture(current_scene)
+	check(resumed.run_seconds == data.run_seconds, "run clock restored with fractional seconds")
 	check(current_scene.player.step.active and current_scene.player.step.phase == phase, "resume mid-step")
 	check(current_scene.mission.cargo.tiers == [1,1,1] and current_scene.mission.cargo.score == 6, "mixed document credit after load")
 	check(resumed.shift.bolts == data.shift.bolts, "bolt flight after load")
@@ -287,6 +348,7 @@ func verify() -> void:
 	trial._advance_round(0.08)
 	trial.pause_button.pressed.emit()
 	check(paused and menu.visible and not trial.can_process(), "trial paused")
+	check(menu.panel.get_global_rect().get_center().distance_to(root.get_visible_rect().get_center()) < 1.0, "trial pause centered on viewport")
 	var snap: Dictionary = state.capture(current_scene)
 	await process_frame
 	check(snap.trial == state.capture(current_scene).trial, "frozen trial")

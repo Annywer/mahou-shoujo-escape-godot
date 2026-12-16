@@ -1,0 +1,12 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://player/spell.gd" id="1"]
+
+[resource]
+resource_name = "不稳定的传送"
+script = ExtResource("1")
+conditions = 2
+slot_cost = 2
+mana_cost = 20
+cooldown = 180.0
+effect = 9

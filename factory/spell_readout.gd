@@ -2,7 +2,7 @@ extends VBoxContainer
 
 const Actor := preload("res://player/player.gd")
 const Spell := Actor.Spell
-enum Phase { READY, CAST, CHARGE }
+enum Phase { READY, CAST, CHARGE, COOLDOWN }
 
 class PartMark extends TextureRect:
 	const Art := preload("res://factory/command_face.gd")
@@ -28,6 +28,7 @@ class PartMark extends TextureRect:
 var mouth := PartMark.new(&"mouth")
 var hands := PartMark.new(&"hands")
 var method := Spell.Method.NONE
+var using_toes := false
 var summary_text := ""
 var windup := -1.0
 var chance := -1
@@ -49,20 +50,26 @@ func _draw() -> void:
 			for y in [4, 8, 12]:
 				draw_rect(Rect2(x, y, 2, 2), Color("#abb5d4"))
 	if not compact:
-		if size.x >= 112 and not charge_hint.visible:
-			draw_string(face,Vector2(18,15),spell_title,HORIZONTAL_ALIGNMENT_LEFT,size.x-64,13,Color("#eee7ff"))
+		if not charge_hint.visible:
+			var space := size.x - 17 - face.get_string_size(cost.text,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x
+			if face.get_string_size(spell_title,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x <= space:
+				draw_string(face,Vector2(15,17),spell_title,HORIZONTAL_ALIGNMENT_LEFT,space,15,Color("#eee7ff"))
 		return
 	var casting := last_clock.y > Phase.READY
 	var lower := clock.text if casting else odds.text
+	if last_clock.y == Phase.COOLDOWN: lower = time_text(last_clock.x / 10.0).replace("秒", "s")
 	var shade := Color("#ffe2a8") if casting else Color("#d1d9f6")
 	if not shortcut.text.is_empty():
 		draw_rect(Rect2(-3,1,12,14),Color("#424a69"))
-		draw_string(face,Vector2(-3,13),shortcut.text,HORIZONTAL_ALIGNMENT_CENTER,12,12,Color.WHITE)
+		draw_string(face,Vector2(-3,14),shortcut.text,HORIZONTAL_ALIGNMENT_CENTER,12,13,Color.WHITE)
 	var cost_tint := Color("#d4b8ff")
-	var x := size.x - ceilf(face.get_string_size(str(mana_cost),HORIZONTAL_ALIGNMENT_LEFT,-1,12).x) - 3
-	draw_colored_polygon(PackedVector2Array([Vector2(x,4),Vector2(x+2,8),Vector2(x,12),Vector2(x-2,8)]),cost_tint)
-	draw_string(face,Vector2(0,13),str(mana_cost),HORIZONTAL_ALIGNMENT_RIGHT,size.x,12,cost_tint)
-	draw_string(face,Vector2(-4,size.y-1),lower,HORIZONTAL_ALIGNMENT_CENTER,size.x+8,12,shade)
+	var points := 14 if size.x >= 34 else 12
+	var x := size.x - ceilf(face.get_string_size(str(mana_cost),HORIZONTAL_ALIGNMENT_LEFT,-1,points).x) - 3
+	if x >= 12:
+		draw_colored_polygon(PackedVector2Array([Vector2(x,4),Vector2(x+2,8),Vector2(x,12),Vector2(x-2,8)]),cost_tint)
+	draw_string(face,Vector2(0,14),str(mana_cost),HORIZONTAL_ALIGNMENT_RIGHT,size.x,points,cost_tint)
+	var lower_size := 14 if face.get_string_size(lower,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x <= size.x+8 else 12
+	draw_string(face,Vector2(-4,size.y-1),lower,HORIZONTAL_ALIGNMENT_CENTER,size.x+8,lower_size,shade)
 
 var spell_title := ""
 var shortcut := Label.new()
@@ -82,7 +89,7 @@ func _ready() -> void:
 	_add_row(shortcut, cost, Color("#cad2ea"), Color("#d6c7fb"))
 	charge_hint.text = "蓄力"
 	charge_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	charge_hint.add_theme_font_size_override("font_size", 12)
+	charge_hint.add_theme_font_size_override("font_size", 14)
 	charge_hint.add_theme_color_override("font_color", Color("#c9bcff"))
 	var top := shortcut.get_parent()
 	top.add_child(charge_hint)
@@ -107,7 +114,7 @@ func _add_row(left: Label, right: Label, left_ink: Color, right_ink: Color) -> v
 	add_child(row)
 	for label: Label in [left, right]:
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		label.add_theme_font_size_override("font_size", 13)
+		label.add_theme_font_size_override("font_size", 15)
 		label.add_theme_color_override("font_color", left_ink if label == left else right_ink)
 		row.add_child(label)
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -116,15 +123,22 @@ func _add_row(left: Label, right: Label, left_ink: Color, right_ink: Color) -> v
 func refresh_parts(spell: Spell, body: Actor.Body) -> void:
 	# Check anatomical availability before global success modifiers or mana.
 	method = spell.best_method(body)
-	mouth.display(bool(spell.conditions & Spell.Method.MOUTH), spell.success_chance(Spell.Method.MOUTH, body) > 0.0)
-	hands.display(bool(spell.conditions & Spell.Method.HANDS), spell.success_chance(Spell.Method.HANDS, body) > 0.0)
+	using_toes = body.palm_finger_count > 0 and body.can_cast_with_toes
+	mouth.display(bool(spell.conditions & Spell.Method.MOUTH), spell.part_chance(Spell.Method.MOUTH, body) > 0.0)
+	hands.display(bool(spell.conditions & Spell.Method.HANDS), spell.part_chance(Spell.Method.HANDS, body) > 0.0)
 
 func parts_hint(spell: Spell) -> String:
 	var requirement := "施法部位　" + spell.required_parts_text()
+	if using_toes: requirement = requirement.replace("手部","脚趾")
+	if spell.require_both:
+		if mouth.blocked and hands.blocked: return requirement + "（均受限）"
+		if mouth.blocked: return requirement + "（口部受限）"
+		if hands.blocked: return requirement + "（手部受限）"
+		return requirement
 	if method == Spell.Method.NONE:
 		return requirement + "（均受限）" if mouth.visible and hands.visible else requirement + "（受限）"
 	if mouth.visible and hands.visible:
-		var using_part := "当前用手部" if method == Spell.Method.HANDS else "当前用口部"
+		var using_part := ("当前用脚趾" if using_toes else "当前用手部") if method == Spell.Method.HANDS else "当前用口部"
 		if mouth.blocked or hands.blocked:
 			using_part += " · " + ("口部受限" if mouth.blocked else "手部受限")
 		return requirement + "\n" + using_part
@@ -145,7 +159,7 @@ func refresh_stats(actor: Actor, spell: Spell) -> bool:
 	windup = seconds
 	mana_cost = spell.mana_cost
 	if compact: queue_redraw()
-	cost.text = "%d MP" % spell.mana_cost
+	cost.text = "◇%d" % spell.mana_cost
 	odds.text = chance_text(chance)
 	summary_text = "%d 魔力 · %s · %s" % [spell.mana_cost, odds.text, time_text(windup)]
 	if actor.casting != spell:
@@ -164,6 +178,10 @@ func display_clock(actor: Actor, spell: Spell) -> void:
 			phase = Phase.CAST
 			seconds *= 1.0 - actor.cast_progress
 		tenths = ceili(seconds * 10)
+	elif actor.cooldown_left(spell) > 0.0:
+		phase = Phase.COOLDOWN
+		var left := actor.cooldown_left(spell)
+		tenths = ceili(left) * 10 if left >= 1.0 else ceili(left * 10)
 	var clock_state := Vector2i(tenths, phase)
 	if clock_state == last_clock:
 		return
@@ -172,5 +190,6 @@ func display_clock(actor: Actor, spell: Spell) -> void:
 	charge_hint.visible = phase == Phase.CHARGE and tenths > 0
 	if phase == Phase.CHARGE and tenths == 0:
 		duration = "蓄满"
-	clock.text = duration
+	odds.visible = phase != Phase.COOLDOWN
+	clock.text = "冷却 " + duration if phase == Phase.COOLDOWN else duration
 	queue_redraw()

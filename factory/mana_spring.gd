@@ -37,8 +37,9 @@ func interaction_label(_actor: Actor, _slot: int) -> String:
 	return "%s · %d" % [title(), ceili(remaining)]
 
 func absorb(actor: Actor, delta: float) -> void:
-	var accepted := actor.recover_mana(minf(remaining, ABSORPTION_RATE * delta))
-	remaining -= accepted
+	var rate := ABSORPTION_RATE * (2.0 if actor.build.skill(&"affinity") else 1.0)
+	var accepted := actor.recover_mana(minf(remaining, rate * delta))
+	remaining -= accepted / actor.mana_gain_factor()
 	if remaining <= 0.000001:
 		remaining = 0.0
 		hide()

@@ -20,6 +20,7 @@ func _apply_pixel_finishes()->void:
 	texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
 	_build_wall_connections()
 	finishes=JSON.parse_string(FileAccess.get_file_as_string(FINISH_FILE))
+	finishes["出口"] = finishes["东侧出口"]
 	for spec:Dictionary in finishes.values():
 		spec.sheet=load("res://pixel_top/finishes/"+str(spec.id)+".png")
 	for patch in patches:
@@ -121,16 +122,16 @@ func _draw()->void:
 	super()
 	if patches.is_empty():return
 	_draw_wall_connections()
-	for site in SERVICE_SITES:
+	for site in service_sites():
 		var size:=SERVICE_SIZE
 		draw_texture_rect(Service,Rect2(world(site[0],site[1])-size*.5,size),false)
 	# The yellow loading stripe follows the workbench wall, leaving the aisle open.
-	var rail:=world(100,341)
+	var rail:=local_world("旧工具间",100,341)
 	draw_line(rail,rail+Vector2(114,0),Color("#95a58a"),.55)
 	for i in 15:
 		var tick:=rail+Vector2(i*8,1.5)
 		draw_line(tick,tick+Vector2(3,0),Color("#a7a081"),.65)
-	var at:=world(132,361)
+	var at:=local_world("旧工具间",132,361)
 	draw_texture_rect(Stencil,Rect2(at,Vector2(42,14)),false,Color(1,1,1,.82))
 
 func _draw_wall_connections()->void:

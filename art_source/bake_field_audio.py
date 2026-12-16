@@ -89,6 +89,20 @@ def objects():
     }
 
 
+def zippers():
+    rng = Random(849)
+    tooth = texture(rng, 1400, 7200, .00018, .0024)
+    # Shortening the gap between teeth gives the slider a natural acceleration.
+    teeth = [(.205*(1-(1-i/22)**1.37), rng.uniform(.28, .56), tooth) for i in range(22)]
+    slide = mix(*teeth, (0, .32, texture(rng, 600, 4400, .035, .084)),
+                (.21, .8, clip('clasp', 0, .126, 1.15, 360, 8100)))
+    snap = mix((0, .85, impact(rng, 253, .017)), (0, 1, texture(rng, 570, 9200, .0003, .009)),
+               (.008, .9, clip('metal', .01, .16, 1.32, 770, 8400)),
+               (.015, .26, glide(2460, 2030, .047, .0005)),
+               (.079, .28, tooth), (.128, .16, tooth))
+    return {'zip_slide': slide, 'zip_snap': snap}
+
+
 def bake(label, cues, energy, spacing):
     reel = []
     for i, (name, x) in enumerate(cues.items()):
@@ -104,5 +118,5 @@ def bake(label, cues, energy, spacing):
 if __name__ == '__main__':
     OUT.mkdir(parents=True, exist_ok=True)
     DEMO.mkdir(parents=True, exist_ok=True)
-    bake('探索', objects(), .079, .45)
+    bake('探索', {**objects(), **zippers()}, .079, .45)
     bake('魔法', magic(), .068, .81)

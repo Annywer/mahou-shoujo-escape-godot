@@ -9,6 +9,7 @@ signal dislodged(dropped: Item)
 signal contents_changed
 var height: Item.Height
 var wall_aligned_bounds := false
+var _glint := 0.0
 
 func _enter_tree() -> void:
 	super()
@@ -21,10 +22,16 @@ func survey_bounds() -> Rect2:
 	return global_transform * Rect2(-footprint * 0.5, footprint)
 
 func _ready() -> void:
+	set_process(false)
 	var room := Rect2(Plan.START_CELL.position * Plan.CELL, Plan.START_CELL.size * Plan.CELL)
 	var inner := room.grow(-Plan.WALL * 0.5)
 	if position == Vector2.ZERO: position = Vector2(inner.end.x - 0.1, randf_range(inner.position.y + 21.0, inner.end.y - 21.0))
 	height = HEIGHTS[randi_range(0, HEIGHTS.size() - 1)]
+
+func _process(delta: float) -> void:
+	_glint = maxf(0.0, _glint - delta)
+	if _glint == 0.0: set_process(false)
+	queue_redraw()
 
 func _draw() -> void:
 	if not item or item.exposed_blade_length <= 0.0:
@@ -35,6 +42,12 @@ func _draw() -> void:
 		end + Vector2(0, 0.29), Vector2(0.2, 0.43),
 	]), Color("#74858a"))
 	draw_line(end + Vector2(0, 0.18), Vector2(0.18, 0.25), Color("#c2cdcf"), 0.28, true)
+	if _glint > 0.0:
+		var t := 1.0 - _glint / 0.36
+		var p := end * smoothstep(0.0, 0.75, t)
+		var extent := Vector2(0.9, -2.9) * sin(t * PI)
+		draw_line(Vector2.ZERO, p, Color(0.75, 0.91, 1.0, 1.0 - t), 0.8, true)
+		draw_line(p - extent, p + extent, Color.WHITE, 0.6, true)
 
 func in_range(actor: Actor, radius: float = Actor.Footprint.CONTACT_REACH) -> bool:
 	var offset := actor.global_position - global_position
@@ -95,6 +108,8 @@ func _nudge_to_ground(_actor: Actor, taken: Item) -> void:
 	dislodged.emit(taken)
 
 func _after_take() -> void:
+	_glint = 0.36 if item and item.exposed_blade_length > 0.0 else 0.0
+	set_process(_glint > 0.0)
 	queue_redraw()
 	contents_changed.emit()
 

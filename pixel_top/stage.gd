@@ -8,7 +8,7 @@ const CREVICE_SITES := [
 
 func _ready()->void:
 	$Equipment/WallCrevice.wall_aligned_bounds = true
-	for point in CREVICE_SITES:
+	for point in $Floor.active_plan.get("crevices",CREVICE_SITES):
 		var site := WallCrevice.new()
 		site.position = MapFloor.world(point.x,point.y) + WallCrevice.INWARD * (FloorPlan.WALL * 0.5 + 0.1)
 		site.wall_aligned_bounds = true
@@ -34,7 +34,7 @@ func _ready()->void:
 			prop.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
 	preload("res://pixel_top/door_art.gd").apply($Doors)
 	# Covers are drawn by the floor. Their inspection targets are flush and walkable.
-	for site in MapFloor.SERVICE_SITES:
+	for site in $Floor.service_sites():
 		var cover:=SceneFurnishing.new()
 		cover.kind="service"
 		cover.extent=$Floor.SERVICE_SIZE
@@ -45,10 +45,10 @@ func _ready()->void:
 		cover.add_to_group(&"survey_fixtures")
 		add_child(cover)
 		scenery.append(cover)
-	for entry in MapFloor.plan.furnishings:
+	for entry in $Floor.active_plan.furnishings:
 		var kind: String = entry[0]
 		if kind == "cot": continue
-		var extent: Array = MapFloor.plan.furniture_sizes[kind]
+		var extent: Array = $Floor.active_plan.furniture_sizes[kind]
 		var size := Vector2(extent[0],extent[1]) * MapFloor.PLAN_SCALE
 		var furnishing := preload("res://pixel_top/furnishing.gd").new()
 		furnishing.kind=kind
@@ -64,7 +64,7 @@ func _ready()->void:
 		collision.shape = box
 		furnishing.add_child(collision)
 		var sprite := Sprite2D.new()
-		sprite.texture = load("res://pixel_top/furniture/"+kind+(".svg" if kind=="mop-cart" else ".png"))
+		sprite.texture = load("res://pixel_top/furniture/"+kind+(".svg" if kind in ["mop-cart","monitor-console"] else ".png"))
 		furnishing.picture=sprite.texture
 		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		var fit := size / sprite.texture.get_size()
@@ -96,7 +96,7 @@ func describe_fixture(subject:Variant, inspect_contents:=true)->Array:
 	if pixel_info.size()==3:pixel_info.append("")
 	if subject is WallCrevice:
 		pixel_info[2] = preload("res://pixel_top/crevice.svg")
-	var extension := ".tscn" if kind in ["crevice","mop-cart"] else ".glb"
+	var extension := ".tscn" if kind in ["crevice","mop-cart","monitor-console"] else ".glb"
 	pixel_info.append("res://pixel_top/models/"+kind+extension)
 	if info.back() is Dictionary:pixel_info.append(info.back())
 	return pixel_info

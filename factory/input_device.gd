@@ -14,10 +14,24 @@ static func bind_menu_accept(button: BaseButton) -> void:
 	button.shortcut_context = button
 	button.shortcut_in_tooltip = false
 
+# Android back is a navigation action, not a keyboard device change.
+static func navigate_back(viewport: Viewport) -> void:
+	var back := InputEventAction.new()
+	back.action = &"ui_cancel"
+	back.pressed = true
+	viewport.push_input(back)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		navigate_back(get_viewport())
+
+func interaction_key(alternate := false) -> String:
+	if using_touch: return ""
+	return ("B" if using_gamepad else "F") if alternate else ("X" if using_gamepad else "E")
+
 func interaction_hint(action: String, hold := false, alternate := false) -> String:
-	if using_touch:
-		return "长按　" + action if hold else action
-	var key := ("B" if using_gamepad else "F") if alternate else ("X" if using_gamepad else "E")
+	var key := interaction_key(alternate)
+	if key.is_empty(): return "长按　" + action if hold else action
 	return ("长按 " if hold else "") + key + "　" + action
 
 func _input(event: InputEvent) -> void:

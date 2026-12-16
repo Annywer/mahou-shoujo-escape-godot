@@ -20,7 +20,7 @@ func _draw() -> void:
 	draw_string(font,Vector2(9,baseline),"快感",HORIZONTAL_ALIGNMENT_LEFT,-1,font_size,ink)
 	var bar := Rect2(18+2*font_size, size.y*0.5-4, size.x-34-4.6*font_size, 8)
 	draw_rect(bar,Color("#424055"))
-	var ratio := state.value / Pleasure.MAXIMUM
+	var ratio := state.value / state.maximum
 	draw_rect(Rect2(bar.position,Vector2(bar.size.x*ratio,8)),Color("#ff9ba9") if ratio>0.5 else Color("#d69cbf"))
 	draw_line(Vector2(bar.get_center().x,bar.position.y-2),Vector2(bar.get_center().x,bar.end.y+2),ink,1)
 	draw_string(font,Vector2(bar.end.x+4,baseline),"%d%%" % floori(100*ratio),HORIZONTAL_ALIGNMENT_CENTER,size.x-bar.end.x-8,font_size,ink)

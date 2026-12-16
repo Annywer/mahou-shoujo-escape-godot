@@ -4,6 +4,16 @@ static var settings_path := "user://display.cfg"
 const BORDERLESS := Vector2i.ZERO
 const EXCLUSIVE := Vector2i(-1, -1)
 
+static var portrait_compat := _portrait_default()
+
+static func _portrait_default() -> bool:
+	if not OS.has_feature("android"): return false
+	var cfg := ConfigFile.new()
+	var adapter := RenderingServer.get_video_adapter_name().to_lower()
+	var fallback := adapter.contains("maleoon") or adapter.contains("maleon")
+	if cfg.load(settings_path) != OK: return fallback
+	return cfg.get_value("portrait", "compatibility", fallback)
+
 static func pixel_enabled() -> bool:
 	var cfg := ConfigFile.new()
 	return cfg.load(settings_path) != OK or cfg.get_value("map", "pixel_actor", true) != false
@@ -40,7 +50,7 @@ func _ready() -> void:
 	if not loaded:
 		loaded = true
 		var cfg := ConfigFile.new()
-		if cfg.load(settings_path) == OK and "--resolution" not in OS.get_cmdline_args():
+		if cfg.load(settings_path) == OK and cfg.has_section_key("window","size") and "--resolution" not in OS.get_cmdline_args():
 			var saved = cfg.get_value("window", "size")
 			if saved is Vector2i and (saved in [EXCLUSIVE, BORDERLESS] or saved in Sizes):
 				_apply(saved)

@@ -23,6 +23,7 @@ var tool_slot := -1
 var level: int
 var subject: String
 var pleasure: Pleasure
+var _actor: CharacterBody2D
 var zones: Array[Vector2] = []
 var hits := 0
 var cleared := 0
@@ -35,10 +36,12 @@ var ready_in := 0.0
 var preparation := 0.0
 var flash := 0.0
 var last_hit := false
+var strike_at := -1.0
 var outcome := -1
 var was_paused := false
 var finished: Callable
 var layer: CanvasLayer
+var event_log: Control
 var face := Face.new()
 var feedback := AudioStreamPlayer.new()
 var keycap := StyleBoxFlat.new()
@@ -50,6 +53,7 @@ var rng := RandomNumberGenerator.new()
 static func begin(actor: CharacterBody2D, lock: Object, factor: float, callback: Callable, part: StringName = &"", saved := {}) -> Control:
 	var trial := new()
 	trial.name = "LockpickTrial"
+	trial._actor = actor
 	trial.pleasure = actor.pleasure
 	trial.subject = lock.display_name if lock is Binding else lock.pick_label
 	if saved.is_empty():
@@ -74,11 +78,35 @@ static func begin(actor: CharacterBody2D, lock: Object, factor: float, callback:
 	actor.get_parent().add_child(trial.layer)
 	trial.layer.add_child(trial)
 	trial.add_to_group(&"active_lockpick")
+	trial.event_log = actor.get_node_or_null("../Overlay/Location/EventLog")
+	if trial.event_log: trial.event_log.show_over_trial(trial, PAUSE_RECT.end.y + 12.0)
 	trial.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	actor.external_qte_release = trial._release_controls
+	actor.actions_interrupted.connect(trial._cancel)
 	actor.get_tree().paused = true
+	trial._motor_audio(true)
 	return trial
 
+func _motor_audio(active: bool) -> void:
+	for channel in _actor.motor_channels.values():
+		channel.process_mode = Node.PROCESS_MODE_ALWAYS if active else Node.PROCESS_MODE_INHERIT
+
+func _physics_process(delta: float) -> void:
+	# Only the lockpick and motor clocks run while the world is suspended.
+	if finished.is_valid() and outcome < 0 and _actor and get_tree().paused and not _actor.menu_paused:
+		_actor._advance_vibration(delta)
+
+func _release_controls() -> bool:
+	if not finished.is_valid() or outcome >= 0 or ready_in > 0.0: return false
+	stick.clear()
+	_actor.qte_input_left = _actor.VIBRATION_PAUSE_SECONDS
+	return true
+
+func _cancel() -> void:
+	end(Result.CANCEL)
+
 func resume_from_menu() -> void:
+	_motor_audio(true)
 	layer.show()
 
 func _ready() -> void:
@@ -129,7 +157,7 @@ func layout(difficulty: int, dexterity: int) -> void:
 	face.total = count
 
 func speed() -> float:
-	return lerpf(0.38, 0.80, clampf(pleasure.value / Pleasure.MAXIMUM, 0.0, 1.0))
+	return lerpf(0.38, 0.80, clampf(pleasure.value / pleasure.maximum, 0.0, 1.0))
 
 func _process(delta: float) -> void:
 	if not finished.is_valid(): return
@@ -155,11 +183,12 @@ func _input(event: InputEvent) -> void:
 		touch_mode = true
 		if event is InputEventScreenTouch and event.pressed:
 			if PAUSE_RECT.has_point(event.position) or event.position.distance_to(_close_center()) <= 30.0: return
-		stick.touch(event)
+		if not _actor or _actor.qte_input_left <= 0.0: stick.touch(event)
 		return
 	var click: bool = event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed
 	var pad: bool = event is InputEventJoypadButton and event.pressed
 	if (event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_P) or (pad and event.button_index == JOY_BUTTON_START) or (click and PAUSE_RECT.has_point(event.position)):
+		_motor_audio(false)
 		layer.hide()
 		get_node("../../Overlay/Location/PauseMenu").pause_trial(self)
 		return
@@ -172,7 +201,8 @@ func _input(event: InputEvent) -> void:
 		strike()
 
 func strike() -> void:
-	if ready_in > 0 or outcome >= 0: return
+	if ready_in > 0 or outcome >= 0 or (_actor and _actor.qte_input_left > 0.0): return
+	strike_at = cursor
 	last_hit = false
 	for i in zones.size():
 		if cleared & (1 << i): continue
@@ -200,8 +230,12 @@ func end(result: Result) -> void:
 	if not finished.is_valid(): return
 	var callback := finished
 	finished = Callable()
+	_actor.external_qte_release = Callable()
+	_actor.actions_interrupted.disconnect(_cancel)
+	_motor_audio(false)
 	remove_from_group(&"active_lockpick")
 	get_tree().paused = was_paused
+	if event_log: event_log.restore_from_trial(self)
 	layer.queue_free()
 	callback.call(result)
 
@@ -237,8 +271,11 @@ func _draw_rail(top: Vector2) -> void:
 			draw_polyline(PackedVector2Array([mid+Vector2(-7,0),mid+Vector2(-2,5),mid+Vector2(7,-6)]),MINT,3,true)
 	for y in [-36.0, RAIL + 36.0]:
 		_diamond(top + Vector2(0, y), 5, PALE)
+	if flash > 0.0 and strike_at >= 0.0:
+		_draw_strike(top + Vector2(0, strike_at * RAIL))
 	var p := top + Vector2(0, cursor * RAIL)
 	var key_ink := WHITE if flash <= 0 else (MINT if last_hit else RED)
+	if _actor and _actor.qte_input_left > 0.0: key_ink = Color("#ff96cf")
 	for shade in [true,false]:
 		var ink := Color("#0b1828bb") if shade else key_ink
 		var thick := 11 if shade else 6
@@ -247,6 +284,22 @@ func _draw_rail(top: Vector2) -> void:
 			draw_line(p + Vector2(x,1), p + Vector2(x,-11), ink, thick, true)
 		draw_arc(p - Vector2(61,0), 15, 0, TAU, 48, ink, thick, true)
 	_diamond(p - Vector2(61,0),6,key_ink)
+
+func _draw_strike(at: Vector2) -> void:
+	# Anchor the feedback at the input, not the moving key.
+	var t := 1.0 - flash / (0.56 if outcome >= 0 else 0.26)
+	var fade := 1.0 - smoothstep(0.32, 1.0, t)
+	var ink := Color(MINT if last_hit else RED, fade)
+	var reach := 32.0 + 27.0 * (1.0 - (1.0 - t) * (1.0 - t))
+	for side in [-1, 1]:
+		var p := at + Vector2(side * reach, 0)
+		draw_line(at + Vector2(side * 14, 0), p, ink, 2.0, true)
+		for dy in [-1, 1]:
+			var d := Vector2(side, dy)
+			if last_hit:
+				draw_line(p + d * 3, p + d * (4.0 + 8.0 * fade), ink, 2.5, true)
+			else:
+				draw_line(p - d * 6, p + d * 6, ink, 2.5, true)
 
 func _keycap(pos: Vector2, label: String, width: float) -> void:
 	draw_style_box(keycap, Rect2(pos - Vector2(width * 0.5, 21), Vector2(width, 42)))

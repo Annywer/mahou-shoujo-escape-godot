@@ -1,14 +1,30 @@
 extends Node2D
 
+const Feedback := preload("res://pixel_top/hook_fx.gd")
 const Icon := preload("res://pixel_top/thin_hook.svg")
 const Height := preload("res://items/item.gd").Height
 const ROOMS := ["清洁杂物间", "包装杂物间", "员工休息室"]
+const Binding := preload("res://player/restraint.gd")
+# At a low hook, pointing the feet at the fixture selects the raised-leg view.
+# Turning the other way still allows shoulder assistance.
+const SLOTS := [Binding.SUIT_FRONT, Binding.SUIT_BACK, &"armbinder"] + Binding.HOOK_ASSISTS
 const ART_RECT := Rect2(-5.5, -3, 11, 11)
+const PULL_DISTANCE := 3.0
+const FORCE_SPEED := 1.5
+const SIDE_SPEED := 15.0
+var pull_origin := Vector2.ZERO
+var initial_height := 0
 var inward := Vector2.DOWN
+var mount_height := Height.HIGH
+var _actor
+var _slot: StringName
+var _attached
+var _feedback: Feedback
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	add_to_group(&"survey_fixtures")
+	set_physics_process(false)
 
 func _draw() -> void:
 	draw_texture_rect(Icon, ART_RECT, false)
@@ -16,19 +32,189 @@ func _draw() -> void:
 func survey_bounds() -> Rect2:
 	return global_transform * ART_RECT
 
+func interaction_point() -> Vector2:
+	return global_position + inward * 4.0
+
+func can_use(actor) -> bool:
+	return first_available(actor) != &""
+
+func first_available(actor) -> StringName:
+	if actor.zipper_hook or actor.escape.target or actor.in_jump() or actor.step.active or actor.grip_owner():
+		return &""
+	for slot: StringName in SLOTS:
+		if available(actor, slot): return slot
+	return &""
+
+func interaction_label(_actor, _index: int) -> String:
+	return "使用挂钩"
+
 func contacts(actor, part: StringName) -> bool:
 	if (actor.global_position - global_position).dot(inward) < 0.0:
 		return false
-	return actor.environment_contact(part, global_position + inward * 4.0, Height.HIGH)
+	return actor.environment_contact(part, interaction_point(), mount_height)
+
+func reaches(actor, slot: StringName, allow_alignment := false) -> bool:
+	var item = actor.body.binding_at(slot)
+	if not item or actor.body.covered_for_tools(slot):
+		return false
+	if (actor.global_position - global_position).dot(inward) < 0.0:
+		return false
+	var point := interaction_point()
+	if actor.global_position.distance_squared_to(point) > actor.Footprint.CONTACT_REACH ** 2:
+		return false
+	if slot in Binding.FOOT_HOOKS and actor.posture != actor.Posture.SUPINE: return false
+	if slot in actor.body.SHOULDERS:
+		# Both faces of the shoulder can catch a hook, including while seated.
+		# The trial can slide either shoulder into place even if only one remains.
+		if not (actor._contact_heights(slot) & mount_height): return false
+		var side: float = actor.marker.to_local(point).x
+		return allow_alignment or absf(side) <= 0.00001 or (side < 0) == (slot == &"shoulder_left")
+	if actor.posture == actor.Posture.STANDING: return false
+	var target: Dictionary = item.hook_target(slot)
+	return not target.is_empty() and actor._profile_contacts(target.profile, point, mount_height, false)
+
+func available(actor, slot: StringName) -> bool:
+	if not reaches(actor, slot, true):
+		return false
+	var item = actor.body.binding_at(slot)
+	if item.ZIPPERS.has(item.kind):
+		return item.can_unzip(slot)
+	return not item.hook_assisted and actor.body.allows_active(item, item.Method.SLIP, actor.dexterity_at(slot))
+
+func attach(actor, slot: StringName, restoring := false) -> bool:
+	if actor.zipper_hook: return false
+	var item = actor.body.binding_at(slot)
+	if not item or actor.body.covered_by_suit(slot): return false
+	var zipper: bool = item.ZIPPERS.has(item.kind)
+	if restoring and zipper:
+		# A player may have turned away since latching.
+		if not item.can_unzip(slot) or actor.global_position.distance_to(interaction_point()) > actor.Footprint.CONTACT_REACH + PULL_DISTANCE:
+			return false
+	elif not (reaches(actor, slot, true) if restoring else available(actor, slot)):
+		return false
+	release()
+	_actor = actor
+	_slot = slot
+	_attached = item
+	actor.body.equipment_changed.connect(_check_attachment)
+	if zipper:
+		initial_height = actor._contact_heights(item.hook_target(slot).profile)
+		pull_origin = actor.global_position
+		actor.zipper_hook = self
+		actor.queue_redraw()
+	else:
+		item.assist_hook = self
+	set_physics_process(true)
+	if not restoring:
+		_show_feedback(Feedback.Cue.CATCH, actor.global_position)
+	actor.body.durability_changed.emit()
+	return true
+
+func release() -> void:
+	if not _attached: return
+	var actor = _actor
+	if is_instance_valid(actor):
+		actor.body.equipment_changed.disconnect(_check_attachment)
+	if is_instance_valid(actor) and actor.zipper_hook == self:
+		actor.zipper_hook = null
+		actor.queue_redraw()
+	else:
+		_attached.assist_hook = null
+	_attached = null
+	_actor = null
+	_slot = &""
+	set_physics_process(false)
+	if is_instance_valid(actor):
+		actor.body.durability_changed.emit()
+
+func _valid_zipper() -> bool:
+	return is_instance_valid(_actor) and not _actor.being_escorted and _actor.body.binding_at(_slot) == _attached \
+		and not _actor.body.covered_by_suit(_slot) and _attached.can_unzip(_slot) and _actor.global_position.distance_to(pull_origin) <= PULL_DISTANCE + 0.05
+
+func posture_settled() -> void:
+	if not _valid_zipper():
+		release()
+		return
+	if _actor._contact_heights(_attached.hook_target(_slot).profile) > initial_height:
+		# Only a sustained pull during the rise turns an ordinary release into a snap.
+		var offset: Vector2 = _actor.global_position - pull_origin
+		var intent: Vector2 = _actor.tethered_motion(_actor.get_physics_process_delta_time())
+		var forcing: bool = _actor.current_strength >= 10 and not _side_pull(offset) \
+			and offset.normalized().dot(intent.normalized()) > 0.9
+		_unzip(forcing)
+
+func _side_pull(direction: Vector2) -> bool:
+	return mount_height == Height.LOW and absf(direction.dot(inward.orthogonal())) > absf(direction.dot(inward))
+
+func tension() -> float:
+	return clampf(_actor.global_position.distance_to(pull_origin) / PULL_DISTANCE, 0.0, 1.0)
+
+func pull(input: Vector2, delta: float) -> void:
+	if not _valid_zipper():
+		release()
+		return
+	var tangent := inward.orthogonal()
+	var sideways := input.dot(tangent)
+	var side_pull := _side_pull(input)
+	if not side_pull and _actor.current_strength < 10: return
+	var motion := (tangent * sideways * SIDE_SPEED if side_pull else input * FORCE_SPEED) * delta
+	var offset: Vector2 = _actor.global_position - pull_origin
+	motion = (offset + motion).limit_length(PULL_DISTANCE) - offset
+	if motion.is_zero_approx() or not _actor.support_allows_pose(_actor.global_position + motion, _actor.marker.global_rotation, _actor.posture):
+		return
+	_actor.move_and_collide(motion, false, 0.001)
+	if offset.is_zero_approx() and _actor.global_position != pull_origin:
+		_actor.body.struggle_tension.emit(_attached, false)
+	_actor.queue_redraw()
+	var travel: Vector2 = _actor.global_position - pull_origin
+	if side_pull:
+		if absf(travel.dot(tangent)) >= PULL_DISTANCE - 0.001: _unzip(false)
+	elif travel.length() >= PULL_DISTANCE - 0.001:
+		_unzip(true)
+
+func _show_feedback(cue: Feedback.Cue, point: Vector2) -> void:
+	if not _feedback:
+		_feedback = Feedback.new()
+		add_child(_feedback)
+	_feedback.play(cue, to_local(point))
+
+func _unzip(forced: bool) -> void:
+	var actor = _actor
+	var slot := _slot
+	var item = _attached
+	release()
+	if not actor.body.open_zipper(slot): return
+	_show_feedback(Feedback.Cue.SNAP if forced else Feedback.Cue.SLIDE, actor.global_position)
+	actor.zipper_opened.emit(forced)
+	var retained: bool = actor.body.binding_at(slot) == item
+	var zipper := Binding.zipper_label(slot) if retained or slot in Binding.SUIT_ZIPS else "拉链"
+	var outcome := zipper + "崩开" if forced else "拉开了" + zipper
+	if retained:
+		outcome += "，还需卸下大臂加固带"
+	else:
+		outcome += "，%s脱落" % item.display_name
+	actor.action_reported.emit(outcome, &"open")
+	if forced and actor.posture == actor.Posture.STANDING:
+		actor._lose_balance()
+
+func _physics_process(_delta: float) -> void:
+	_check_attachment()
+
+func _check_attachment() -> void:
+	if is_instance_valid(_actor) and _actor.zipper_hook == self:
+		if not _valid_zipper(): release()
+	elif not is_instance_valid(_actor) or _actor.body.binding_at(_slot) != _attached or not reaches(_actor, _slot, true):
+		release()
 
 func detail() -> Array:
-	return ["细挂钩", "墙上固定着一枚细金属钩。", Icon, "", "res://pixel_top/models/thin-hook.tscn", {"height": Height.HIGH}]
+	var description := "推车边缘有一枚低位挂钩。" if mount_height == Height.LOW else "墙上固定着一枚细金属钩。"
+	return ["细挂钩", description, Icon, "", "res://pixel_top/models/thin-hook.tscn", {"height": mount_height}]
 
 # Sample the room side of solid wall runs. Reserve enough floor at the mount for
 # the player to walk up and turn, even when the room rolled a large cabinet.
-static func wall_sites(floor_node, blocked: Array[Rect2]) -> Dictionary:
+static func wall_sites(floor_node, blocked: Array[Rect2], rooms := ROOMS, half_width := 8.0) -> Dictionary:
 	var sites := {}
-	for room: String in ROOMS:
+	for room: String in rooms:
 		sites[room] = []
 	for wall: Rect2 in floor_node.walls:
 		var vertical := wall.size.y > wall.size.x
@@ -45,7 +231,7 @@ static func wall_sites(floor_node, blocked: Array[Rect2]) -> Dictionary:
 				if not sites.has(room) or floor_node.location_at(mount) != room:
 					continue
 				var access := Rect2(mount, Vector2.ZERO).expand(mount + facing * 25.0)
-				access = access.grow_individual(tangent.x * 8.0, tangent.y * 8.0, tangent.x * 8.0, tangent.y * 8.0)
+				access = access.grow_individual(tangent.x * half_width, tangent.y * half_width, tangent.x * half_width, tangent.y * half_width)
 				if blocked.any(func(rect: Rect2): return rect.intersects(access, true)):
 					continue
 				sites[room].append([mount, facing])

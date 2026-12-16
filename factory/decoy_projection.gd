@@ -32,6 +32,15 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO)
 	var lift := -3.0 + sin(t * 2.6) * 0.65 + (1.0 - intro) * 4.0
 	draw_texture_rect(ART, Rect2(-7.5, lift - 8.75, 15, 17.5), false, Color(Color.WHITE, opacity))
+	if intro < 1.0 or remaining < 3.0:
+		var scan := intro if intro < 1.0 else fposmod(remaining, 1.0)
+		var y := lift + 8.75 - scan * 17.5
+		var band := sin(scan * PI) * opacity
+		var rgb := ICE if intro < 1.0 else Color("#ffc784")
+		draw_line(Vector2(-7, y), Vector2(7, y), Color(rgb, band), 0.9, true)
+		for side in [-1, 1]:
+			var edge := Vector2(side * 7, y)
+			draw_line(edge - Vector2(0, 1.4), edge + Vector2(0, 1.4), Color(rgb, band), 1.2, true)
 	for i in 6:
 		var phase := fposmod(t * 0.62 + i * 0.38, 1.0)
 		var at := Vector2((7.0 + 2.2 * sin(t + i)) * (-1 if i % 2 else 1), 5.0 - phase * 15.5)

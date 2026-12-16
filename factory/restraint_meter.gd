@@ -65,7 +65,7 @@ func display(binding: Binding, removed := false) -> void:
 		details.text = "%s　%s / %s" % [state_label, format_amount(remaining), format_amount(capacity)]
 		tooltip_text = "初始耐久　%s" % format_amount(initial)
 	elif method == Binding.Method.SLIP:
-		fraction = clampf(1.0 - fraction, 0.0, 1.0)
+		fraction = binding.slip_progress()
 		capacity_fraction = 1.0
 		details.text = "%s　%s%%" % [Binding.STATE_NAMES[stage], format_amount(fraction * 100.0)]
 		tooltip_text = "%s　%s / %s" % [caption.text, format_amount(fraction * initial), format_amount(initial)]

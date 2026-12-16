@@ -1,5 +1,7 @@
 extends StaticBody2D
 
+const Furnishing := preload("res://pixel_top/furnishing.gd")
+const TableArt := preload("res://pixel_top/furniture/sorting-table.svg")
 const Shadow:=preload("res://factory/ground_shadow.gd")
 const FRAMES:={"locker-low":Vector2(2.37,1.02),"locker-tall":Vector2(.98,.86),"crate":Vector2(1.45,1.04),"toolbox":Vector2(1.02,.64),"safe":Vector2(1.12,1.21),"cart":Vector2(1.82,1),"rack":Vector2(1.78,.91),"divider":Vector2(1.82,.80)}
 const SOLIDS:={"locker-low":Vector2(2.28,.86),"locker-tall":Vector2(.89,.72),"crate":Vector2(1.38,.98),"toolbox":Vector2(.94,.53),"safe":Vector2(1.02,1.03),"cart":Vector2(1.72,.90),"rack":Vector2(1.63,.80),"divider":Vector2(1.70,.68)}
@@ -58,11 +60,14 @@ func install_door()->void:
 	door.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
 	add_child(door)
 	door.open_changed.connect(queue_redraw)
+	item_taken.connect(_on_item_taken)
 	_reach_ray=null
 
 var selected_contact := 0
 var picture:Texture2D
 var footprint:Rect2
+var table:Furnishing
+var solid_bounds:Rect2
 var frame:Rect2
 var kind:String
 var room: String
@@ -71,13 +76,27 @@ var tier := 1
 signal item_taken(item: Actor.Item)
 signal restocked
 var loot: Array[Actor.Item] = []
+var _pickup_pulse := 0.0
 var searched:=false
 var searchable:=false
+
+func _ready() -> void:
+	set_process(false)
+
+func _on_item_taken(_item: Actor.Item) -> void:
+	_pickup_pulse = 1.0
+	set_process(true)
+	queue_redraw()
+
+func _process(delta: float) -> void:
+	_pickup_pulse = maxf(0.0, _pickup_pulse - delta / 0.45)
+	if _pickup_pulse == 0.0: set_process(false)
+	queue_redraw()
 
 func title()->String:
 	return "%s%d号保险柜" % [room,safe_number] if kind=="safe" else TITLES[kind]
 
-func prepare(id:String,can_search:bool,fit:=Vector2.ONE)->void:
+func prepare(id:String,can_search:bool,fit:=Vector2.ONE,table_size:=Vector2.ZERO)->void:
 	kind=id
 	searchable=can_search
 	picture=load("res://prop-art/"+id+".png")
@@ -85,12 +104,25 @@ func prepare(id:String,can_search:bool,fit:=Vector2.ONE)->void:
 	var size:Vector2=SOLIDS[id]*40.0*fit
 	footprint=Rect2(-size*.5,size)
 	frame=Rect2(-visual*.5,visual)
-	collision_layer=(7 if HEIGHT[id]>1 else 3) if can_search else preload("res://pixel_top/furnishing.gd").height_range(id)
+	solid_bounds=footprint
+	collision_layer=(7 if HEIGHT[id]>1 else 3) if can_search else Furnishing.height_range(id)
+	if table_size!=Vector2.ZERO:
+		# The supporting desk and its container form one solid and one survey target.
+		table=Furnishing.new()
+		table.kind="sorting-table"
+		table.extent=table_size
+		table.position=Vector2(table_size.x*.11,-(table_size.y-size.y)*.5+table_size.y*.065)
+		table.collision_layer=0
+		table.collision_mask=0
+		add_child(table)
+		solid_bounds=Rect2(table.position-table_size*.5,table_size)
+		collision_layer=Furnishing.height_range(table.kind)
 	collision_mask=0
 	var shape:=RectangleShape2D.new()
-	shape.size=size
+	shape.size=solid_bounds.size
 	var c:=CollisionShape2D.new()
 	c.shape=shape
+	c.position=solid_bounds.get_center()
 	add_child(c)
 	add_to_group(&"survey_fixtures")
 
@@ -112,9 +144,10 @@ func clear_to(actor:Actor,at:Vector2)->bool:
 	return get_world_2d().direct_space_state.intersect_ray(_reach_ray).is_empty()
 
 func nearest(point:Vector2)->Vector2:
-	return to_global(to_local(point).clamp(footprint.position,footprint.end))
+	return to_global(to_local(point).clamp(solid_bounds.position,solid_bounds.end))
 
 func contact_height()->int:
+	if table:return Furnishing.height_range(table.kind)
 	return Actor.Item.Height.MEDIUM if kind in ["locker-tall","crate","safe"] else Actor.Item.Height.LOW
 
 func interaction_point()->Vector2:
@@ -146,16 +179,19 @@ func search_slot(actor:Actor,at:Vector2,item:Actor.Item=null)->int:
 	return -1
 
 func survey_bounds()->Rect2:
-	return global_transform*footprint
+	return global_transform*solid_bounds
 
 func _draw()->void:
-	if not overhead and kind in ["crate","locker-low","rack"]:
+	if table:
+		draw_texture_rect(TableArt,solid_bounds,false)
+		draw_rect(Rect2(footprint.position+Vector2(.8,.6),footprint.size),Color("#34261955"))
+	elif not overhead and kind in ["crate","locker-low","rack"]:
 		var outline:=footprint.grow(3.5)
 		for x in [-1,1]:
 			for y in [-1,1]:
 				var p:=outline.size*.5*Vector2(x,y)
 				draw_polyline(PackedVector2Array([p-Vector2(x*4,0),p,p-Vector2(0,y*3)]),Color("#c8bd94a8"),.65,true)
-	if not overhead:Shadow.paint(self,footprint.grow(-.8),HEIGHT[kind])
+	if not overhead and not table:Shadow.paint(self,footprint.grow(-.8),HEIGHT[kind])
 	draw_texture_rect(picture,frame,false)
 	if not overhead and door and door.opened:
 		var depth:=footprint.size.y*.30 if door is HingedCabinet else 4.0
@@ -166,7 +202,17 @@ func _draw()->void:
 			draw_rect(lip.grow(-1.2),Color("#46565b"))
 			var shelf:=lip.position.y+depth*.54
 			draw_line(Vector2(lip.position.x+2,shelf),Vector2(lip.end.x-2,shelf),Color("#81928a"),1.1)
+	if _pickup_pulse > 0.0:
+		var color := Color("#88efda") if searched else Color("#ffe39d")
+		var offset := (1.0 - _pickup_pulse) * 5.0
+		for x in [-1,1]:
+			for y in [-1,1]:
+				var at := Vector2(x,y) * (footprint.size * 0.5 + Vector2.ONE * offset)
+				var ends := PackedVector2Array([at-Vector2(5*x,0),at,at-Vector2(0,4*y)])
+				draw_polyline(ends, Color(0.09,0.13,0.18,_pickup_pulse), 1.9, true)
+				draw_polyline(ends, Color(color,_pickup_pulse), 1.0, true)
 	if searched:
-		var corner:=Vector2(footprint.end.x-4,footprint.end.y-3)
-		draw_circle(corner,2.2,Color("#26373d"))
-		draw_polyline(PackedVector2Array([corner+Vector2(-1.25,0),corner+Vector2(-.4,.8),corner+Vector2(1.4,-1)]),Color("#a3c5b7"),.58,true)
+		var corner := Vector2(footprint.end.x - 4, footprint.position.y + 4)
+		draw_set_transform(corner, -global_rotation, Vector2.ONE * (1.0 + 0.5 * sin(PI * _pickup_pulse)))
+		draw_circle(Vector2.ZERO,2.2,Color("#26373d"))
+		draw_polyline(PackedVector2Array([Vector2(-1.25,0),Vector2(-.4,.8),Vector2(1.4,-1)]),Color("#96f2dc"),.7,true)

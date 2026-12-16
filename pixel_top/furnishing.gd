@@ -1,9 +1,11 @@
 extends StaticBody2D
 
 const DETAILS := {
+	"sorting-table":["整理桌","桌边夹着一张清点单。"],
 	"service":["检修盖","四角的螺钉微微凸起。"],
 	"workbench":["工具台","台钳固定在桌角，旁边放着螺母和螺丝刀。"],
 	"file-rack":["档案架","文件夹按编号排在架上。"],
+	"monitor-console":["监控台","三块屏幕分别显示环廊、装配间和基地大门。"],
 	"reader-desk":["阅图桌","桌上摊着图纸，灯装在桌沿。"],
 	"record-bundles":["成捆文件","纸卷用带子捆在一起，外侧贴着标签。"],
 	"return-cage":["退件筐","网筐里装着拆下的零件。"],
@@ -40,7 +42,7 @@ const Height := preload("res://items/item.gd").Height
 const LOW_MID := Height.LOW | Height.MEDIUM
 const FULL := LOW_MID | Height.HIGH
 const HEIGHTS := {
-	"workbench":LOW_MID, "reader-desk":LOW_MID, "robot-jig":LOW_MID, "sewing-bench":LOW_MID,
+	"monitor-console":LOW_MID, "sorting-table":LOW_MID, "workbench":LOW_MID, "reader-desk":LOW_MID, "robot-jig":LOW_MID, "sewing-bench":LOW_MID,
 	"motor-stand":LOW_MID, "prototype":LOW_MID, "salvage":LOW_MID, "packing-bench":LOW_MID,
 	"test-platform":Height.LOW, "scale":Height.LOW, "conveyor":LOW_MID, "scope":LOW_MID,
 	"file-rack":FULL, "roll-rack":FULL, "return-cage":LOW_MID, "stack":LOW_MID,
@@ -48,7 +50,7 @@ const HEIGHTS := {
 	"cart":LOW_MID, "rack":FULL, "divider":FULL
 }
 
-const TABLES := ["workbench","reader-desk","robot-jig","motor-stand","sewing-bench",
+const TABLES := ["monitor-console","sorting-table","workbench","reader-desk","robot-jig","motor-stand","sewing-bench",
 	"prototype","salvage","packing-bench","test-platform","scale","tea-table"]
 
 static func height_range(id:String)->int:

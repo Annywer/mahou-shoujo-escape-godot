@@ -12,6 +12,7 @@ const DURATION := 0.66
 const BOUNCE_TIMES := [0.32, 0.21, 0.13]
 const BOUNCE_HEIGHTS := [6.0, 3.0, 1.3]
 var settled := false
+var patrol_delay := 0.0
 var _elapsed := 0.0
 var _start := Vector2.ZERO
 var _landing := Vector2.INF
@@ -46,7 +47,9 @@ func drop_from(actor: Actor, dropped: Item, at_side: bool, wall_point := Vector2
 		return
 	_direction = (Vector2.RIGHT if at_side else Vector2.DOWN).rotated(actor.marker.global_rotation)
 	_scatter = scatter
-	if scatter:
+	if scatter and at_side:
+		_direction = Vector2.from_angle(actor.spell_rng.randf() * TAU)
+	elif scatter:
 		_direction = Vector2.from_angle(randf() * TAU)
 		_throw_scale = randf_range(0.85, 1.15)
 	_start = actor.global_position
@@ -59,14 +62,13 @@ func drop_from(actor: Actor, dropped: Item, at_side: bool, wall_point := Vector2
 	global_position = _start
 	queue_redraw()
 
-# Resolve the pair together so the second pickup can avoid the first landing spot.
-func drop_from_enemy(actor: Actor, dropped: Item, origin: Vector2, avoid: Vector2) -> Vector2:
+# Spread recovered items around the defeated unit, including wall rebounds.
+func drop_from_enemy(actor: Actor, dropped: Item, origin: Vector2, avoid: PackedVector2Array) -> Vector2:
+	patrol_delay = 2.0
 	item = dropped
 	_support_height = actor.support_height_at
 	_owner_rid = actor.get_rid()
-	_direction = Vector2.LEFT if avoid == Vector2.INF else avoid.direction_to(origin)
-	if _direction.is_zero_approx():
-		_direction = Vector2.RIGHT
+	_direction = Vector2.LEFT.rotated(avoid.size() * PI * (3.0 - sqrt(5.0)))
 	_start = _clear_point(origin)
 	global_position = _start
 	var best := _start
@@ -74,7 +76,9 @@ func drop_from_enemy(actor: Actor, dropped: Item, origin: Vector2, avoid: Vector
 	for turn in [0, 45, -45, 90, -90, 135, -135, 180]:
 		var target := _start + _direction.rotated(deg_to_rad(turn)) * 20.0
 		var end := _trace(target, 1.0)[0]
-		var score := INF if avoid == Vector2.INF else end.distance_squared_to(avoid)
+		var score := INF
+		for point in avoid:
+			score = minf(score, end.distance_squared_to(point))
 		if score > best_score:
 			best = end
 			best_score = score
@@ -226,6 +230,13 @@ func _within_reach(actor: Actor) -> bool:
 		return false
 	var ray := PhysicsRayQueryParameters2D.create(actor.global_position, global_position, actor.collision_mask, [actor.get_rid()])
 	return get_world_2d().direct_space_state.intersect_ray(ray).is_empty()
+
+# Contact does not require a free receiving slot and never moves the item.
+func can_press(actor: Actor) -> bool:
+	if not item or is_queued_for_deletion() or concealed() or not _within_reach(actor): return false
+	for slot in [Actor.Inventory.Slot.MOUTH, Actor.Inventory.Slot.LEFT_HAND, Actor.Inventory.Slot.FEET]:
+		if actor.reaches_item(slot, item, interaction_point(), on_support_surface()): return true
+	return false
 
 func _after_take() -> void:
 	hide()

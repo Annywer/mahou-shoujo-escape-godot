@@ -2,6 +2,8 @@ extends Control
 
 const SpellReadout := preload("res://factory/spell_readout.gd")
 const Actor := preload("res://player/player.gd")
+const HookTrial := preload("res://factory/hook_trial.gd")
+var hook_trial: HookTrial
 const Factory := preload("res://factory/factory.gd")
 const SearchFixture := preload("res://search_fixture.gd")
 const FixtureArt := preload("res://factory/art/fixture_details.webp")
@@ -17,29 +19,38 @@ var _room_position := Vector2.INF
 var _on_bed := false
 var hero_voice := preload("res://factory/hero_voice.gd").new()
 var ui_sounds := preload("res://factory/ui_sounds.gd").new()
+var foot_placement := preload("res://factory/foot_placement.gd").new()
 var acquisition := preload("res://factory/acquisition_feedback.gd").new()
 var event_log := preload("res://factory/event_log.gd").new()
 const ActionFeed := preload("res://factory/action_feed.gd")
 var action_feed := ActionFeed.new()
 var sheet_feed := ActionFeed.new()
 var value_feedback := preload("res://factory/value_feedback.gd").new()
-var detail_window := preload("res://factory/detail_window.gd").new()
+const DetailWindow := preload("res://factory/detail_window.gd")
+var detail_window := DetailWindow.new()
 var nearby_lens: Button
 var findings_lens: Button
 var ui_font := preload("res://factory/art/fonts/body.otf")
-var door_prompt := Label.new()
+const Prompt := preload("res://factory/interaction_prompt.gd")
+const CommandFace := preload("res://factory/command_face.gd")
+var door_prompt := Prompt.new()
+const ListSwipe := preload("res://factory/list_swipe.gd")
+const PickupRows := ListSwipe.MaxRows
+const PickupIcon := 32
+const PickupGap := 12
+const PickupWidth := 356.0
+const PickupWear := 70.0
+const PickupMinWidth := 252.0
 var pickup_list := ItemList.new()
+var pickup_swipe := ListSwipe.new()
 var listed_pickups: Array[Factory.Pickup] = []
-var hold_bar := ProgressBar.new()
 var prompt_target: Node2D:
 	get:
 		return prompt_target if is_instance_valid(prompt_target) and not prompt_target.is_queued_for_deletion() else null
-var nudge_prompt := Label.new()
-var nudge_mouth := SpellReadout.PartMark.new(&"mouth")
-var nudge_skin: StyleBoxFlat
-var nudge_spell_skin: StyleBoxFlat
+var nudge_prompt := Prompt.new(true)
 var info_panel := PanelContainer.new()
 var info_title := Label.new()
+var _shown_info: Array = []
 var info_art:Variant
 var info_summary := Label.new()
 var height_badge := preload("res://factory/height_badge.gd").new()
@@ -62,32 +73,14 @@ func _ready() -> void:
 	box.content_margin_right = 9
 	box.content_margin_top = 6
 	box.content_margin_bottom = 6
-	door_prompt.add_theme_stylebox_override("normal", box)
-	door_prompt.add_theme_font_size_override("font_size", 15)
-	door_prompt.add_theme_color_override("font_color", Color("#e8eafa"))
-	door_prompt.mouse_filter = Control.MOUSE_FILTER_STOP
-	door_prompt.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	for prompt in [door_prompt, nudge_prompt]:
+		add_child(prompt)
+		move_child(prompt, 0)
 	door_prompt.gui_input.connect(_prompt_input)
-	add_child(door_prompt)
-	move_child(door_prompt, 0)
-	door_prompt.hide()
+	nudge_prompt.gui_input.connect(_nudge_input)
 	_setup_pickup_list(box)
 	for control: Control in [door_prompt, nudge_prompt, pickup_list]:
 		control.gui_input.connect(_pickup_wheel.bind(control))
-	hold_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hold_bar.show_percentage = false
-	hold_bar.max_value = 1.0
-	var track := StyleBoxFlat.new()
-	track.bg_color = Color("#3a425c")
-	var fill := StyleBoxFlat.new()
-	fill.bg_color = Color("#b2b9fa")
-	hold_bar.add_theme_stylebox_override("background", track)
-	hold_bar.add_theme_stylebox_override("fill", fill)
-	door_prompt.add_child(hold_bar)
-	hold_bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	hold_bar.offset_top = 0
-	hold_bar.offset_bottom = 4
-	hold_bar.hide()
 	info_panel.add_theme_stylebox_override("panel", box)
 	info_panel.position = Vector2(20, 70)
 	info_panel.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -95,13 +88,13 @@ func _ready() -> void:
 	var lines := VBoxContainer.new()
 	lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lines.add_theme_constant_override("separation", 5)
-	info_title.add_theme_font_size_override("font_size", 16)
+	info_title.add_theme_font_size_override("font_size", 18)
 	info_title.add_theme_color_override("font_color", Color("#adc4ee"))
 	var heading := HBoxContainer.new()
 	heading.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	heading.add_theme_constant_override("separation", 8)
 	info_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	info_door_type.add_theme_font_size_override("font_size", 14)
+	info_door_type.add_theme_font_size_override("font_size", 15)
 	info_door_type.add_theme_color_override("font_color", Color("#bdc8df"))
 	heading.add_child(info_title)
 	heading.add_child(info_door_type)
@@ -117,7 +110,7 @@ func _ready() -> void:
 	info_summary.custom_minimum_size.x=140
 	info_summary.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	info_summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	info_summary.add_theme_font_size_override("font_size",14)
+	info_summary.add_theme_font_size_override("font_size",16)
 	var summary_column := VBoxContainer.new()
 	summary_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	summary_column.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -132,21 +125,6 @@ func _ready() -> void:
 	add_child(info_panel)
 	move_child(info_panel, 0)
 	info_panel.hide()
-	nudge_skin = box
-	nudge_spell_skin = box.duplicate()
-	nudge_spell_skin.content_margin_left += 21
-	nudge_prompt.add_theme_stylebox_override("normal", nudge_skin)
-	nudge_prompt.add_child(nudge_mouth)
-	nudge_mouth.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
-	nudge_mouth.position.x = box.content_margin_left
-	nudge_mouth.hide()
-	nudge_prompt.add_theme_font_size_override("font_size", 14)
-	nudge_prompt.mouse_filter = Control.MOUSE_FILTER_STOP
-	nudge_prompt.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	nudge_prompt.gui_input.connect(_nudge_input)
-	add_child(nudge_prompt)
-	move_child(nudge_prompt, 0)
-	nudge_prompt.hide()
 	console.name = "CommandPanel"
 	add_child(console)
 	move_child(console, 0)
@@ -159,8 +137,13 @@ func _ready() -> void:
 	add_child(ui_sounds)
 	ui_sounds.field.bind(player)
 	player.action_resolved.connect(ui_sounds.result)
+	add_child(foot_placement)
+	move_child(foot_placement, console.get_index())
+	player.foot_item_placed.connect(foot_placement.present.bind(player))
 	add_child(acquisition)
 	move_child(acquisition,$BodyInspector.get_index())
+	for prompt in [pickup_list, door_prompt, nudge_prompt]:
+		move_child(prompt,acquisition.get_index())
 	add_child(action_feed)
 	move_child(action_feed,$BodyInspector.get_index())
 	factory.hold_notice_changed.connect(event_log.attempt)
@@ -173,7 +156,10 @@ func _ready() -> void:
 	)
 	player.techniques.strike.connect(func(move, _direction, _reach, _heights, _damage):
 		if move == Actor.Techniques.Move.PUNCH:
-			action_feed.report("你挥出一拳", &"punch")
+			if player.techniques.swing_ranged and not player.body.is_worn(&"mouth"):
+				hero_voice.moment(&"hadouken_power" if player.techniques.swing_strong else &"hadouken")
+				return
+			action_feed.report(("强化波动拳" if player.techniques.swing_strong else "波动拳") if player.techniques.wave_rank else "你挥出一拳", &"punch")
 		else:
 			action_feed.report("你踢出一脚", &"kick")
 	)
@@ -187,22 +173,28 @@ func _ready() -> void:
 		player.pleasure.decay_paused = trial.live and trial.shade.visible
 		if trial.shade.visible:
 			value_feedback.move_to(trial.portrait)
+			if trial.live: event_log.show_over_trial(trial.shade, 14.0)
 		else:
+			event_log.restore_from_trial(trial.shade)
 			value_feedback.move_to(self)
 			move_child(value_feedback, 0))
 	player.inventory.received.connect(_item_received)
 	detail_window.name = "DetailWindow"
 	add_child(detail_window)
 	var bag = $InventoryBar
-	bag.examine_requested.connect(func(item): detail_window.show_item(item,player.inventory.slot_label(player.inventory.selected),bag.caption))
-	nearby_lens = detail_window.mount_lens(heading, _inspect_nearby)
-	findings_lens = detail_window.mount_lens($MagicHUD.finding_heading, _inspect_finding)
+	bag.examine_requested.connect(detail_window.show_items)
+	door_prompt.lens = DetailWindow.mount_lens(door_prompt, _inspect_pickup, true)
+	door_prompt.lens.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
+	door_prompt.lens.offset_left = -door_prompt.lens.custom_minimum_size.x
+	door_prompt.lens.hide()
+	nearby_lens = DetailWindow.mount_lens(heading, _inspect_nearby)
+	findings_lens = DetailWindow.mount_lens($MagicHUD.finding_heading, _inspect_finding)
 	$MagicHUD.finding_heading.move_child(findings_lens,1)
 	findings_lens.visible = $MagicHUD.picture.visible
 	add_child(preload("res://factory/pleasure_vignette.gd").new(player.pleasure))
 	var cutin := preload("res://factory/climax_cutin.gd").new(player.pleasure)
 	add_child(cutin)
-	action_feed.climax_line_selected.connect(cutin.present)
+	action_feed.climax_line_selected.connect(cutin.present.bind(player.body))
 	var pause_menu := preload("res://factory/pause_menu.gd").new()
 	pause_menu.name = "PauseMenu"
 	add_child(pause_menu)
@@ -230,14 +222,36 @@ func _ready() -> void:
 	console.pause_button.pressed.connect(pause_menu.open_menu)
 	action_feed.configure(player, console.portrait, console.dock, [$BodyInspector.backdrop, trial.shade, detail_window, pause_menu])
 
+func gate_accepted() -> void:
+	if hero_voice.moment(&"gate_open"):
+		action_feed.gate_voice_frame = Engine.get_process_frames()
+
+func mission_pickup(item: Actor.Item, _slot: int, monitor_code: StringName) -> void:
+	var cue := &""
+	if item.key_for == factory.exit_gate.access_code:
+		cue = &"exit_pass"
+	elif monitor_code != &"" and item.key_for == monitor_code:
+		cue = &"monitor_pass"
+	elif item.recording_id != &"" and item.rarity == Actor.Item.Rarity.RARE:
+		cue = &"rare_tape"
+	if cue != &"" and hero_voice.first_pickup(cue):
+		action_feed.pickup_voice_frame = Engine.get_process_frames()
+
 func _show_event_line(family: StringName, take: int, seconds: float) -> void:
+	if family == &"escaped": return
 	var feed := action_feed
 	if $StruggleTrial.shade.visible:
 		feed = $StruggleTrial.voice.feed
 	elif $BodyInspector.backdrop.visible:
 		feed = sheet_feed
 	if feed.is_visible_in_tree():
-		feed.post_speech(ActionFeed.Barks.EVENT_LINES[family][take], console.portrait, player.voice_tier(), seconds, family)
+		var words: String
+		if ActionFeed.Barks.MOMENTS.has(family):
+			words = ActionFeed.Barks.MOMENTS[family]
+			if take: words = "唔……（%s）" % words
+		else:
+			words = ActionFeed.Barks.EVENT_LINES[family][take]
+		feed.post_speech(words, console.portrait, player.voice_tier(), seconds, family)
 
 func set_restraint_controls(active: bool) -> void:
 	player.set_restraint_controls(active)
@@ -259,6 +273,20 @@ func _report_posture(pose: Actor.Posture) -> void:
 		Actor.Posture.SITTING: player.action_reported.emit("你坐在了床上" if player.bed and player.bed.on_surface else "你坐了下来", &"sit")
 		Actor.Posture.SUPINE: player.action_reported.emit("你仰躺下来", &"lie")
 
+func _inspect_pickup() -> void:
+	var target := _prompt_action_target() as Factory.GroundPickup
+	if not target or factory.hold_target or target.concealed(): return
+	if not pickup_list.visible and target != factory.interaction_target(): return
+	var locations: Dictionary[Actor.Item, String] = {}
+	if pickup_list.visible:
+		# The live query filtered reach and visibility. Only include drops already listed.
+		for pickup in factory.pickup_choices:
+			if pickup is Factory.GroundPickup and pickup in listed_pickups and not pickup.concealed():
+				locations[pickup.item] = room
+	else:
+		locations[target.item] = room
+	detail_window.show_items(target.item, locations, door_prompt.lens)
+
 func _inspect_nearby() -> void:
 	var info: Array = factory.fixture_info(prompt_target)
 	var site := factory.nearby_crevice()
@@ -270,7 +298,7 @@ func _inspect_finding() -> void:
 		return
 	var entry: Dictionary = survey.findings[survey.selected]
 	if entry.key is Actor.Item:
-		detail_window.show_item(entry.key,entry.detail,findings_lens)
+		detail_window.show_items(entry.key, {entry.key: entry.detail}, findings_lens)
 	else:
 		var info: Array = factory.describe_fixture(entry.key,false)
 		detail_window.show_facility(info,false,findings_lens,factory.crevice_for(entry.key))
@@ -282,13 +310,14 @@ func _setup_pickup_list(box: StyleBoxFlat) -> void:
 	pickup_list.name = "PickupList"
 	pickup_list.focus_mode = Control.FOCUS_NONE
 	pickup_list.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	pickup_list.fixed_icon_size = Vector2i(28, 28)
-	pickup_list.add_theme_font_size_override("font_size", 15)
-	pickup_list.add_theme_constant_override("v_separation", 8)
-	pickup_list.add_theme_constant_override("icon_margin", 8)
+	pickup_list.fixed_icon_size = Vector2i.ONE * PickupIcon
+	pickup_list.add_theme_font_size_override("font_size", 18)
+	pickup_list.add_theme_constant_override("v_separation", PickupGap)
+	pickup_list.add_theme_constant_override("icon_margin", 12)
 	pickup_list.add_theme_color_override("font_color", Color("#e2e6fc"))
 	pickup_list.add_theme_color_override("font_selected_color", Color("#fff1ce"))
 	pickup_list.add_theme_stylebox_override("panel", box)
+	ListSwipe.style(pickup_list.get_v_scroll_bar())
 	for state in ["selected", "selected_focus", "hovered", "hovered_selected"]:
 		var skin := StyleBoxFlat.new()
 		skin.bg_color = Color("#323b5a") if state == "hovered" else Color("#524c70")
@@ -297,57 +326,124 @@ func _setup_pickup_list(box: StyleBoxFlat) -> void:
 			skin.border_width_left = 3
 		skin.set_corner_radius_all(3)
 		pickup_list.add_theme_stylebox_override(state, skin)
+	pickup_list.draw.connect(_draw_pickup_wear)
 	pickup_list.item_selected.connect(_choose_pickup)
+	pickup_list.gui_input.connect(_pickup_touch)
 	pickup_list.hide()
 	add_child(pickup_list)
 	move_child(pickup_list, 0)
+
+func _draw_pickup_wear() -> void:
+	# ItemList row bounds include the panel margin but not the scroll offset.
+	var offset := pickup_list.get_v_scroll_bar().value
+	var first := floori(offset / (PickupIcon + PickupGap))
+	for i in range(first, mini(first + PickupRows + 1, listed_pickups.size())):
+		var row := pickup_list.get_item_rect(i)
+		var y := roundf(row.get_center().y - offset)
+		if y < 18 or y > pickup_list.size.y - 18: continue
+		var pickup := listed_pickups[i]
+		if not is_instance_valid(pickup) or not pickup.item: continue
+		var item := pickup.item
+		if item.maximum_uses <= 1 or item.reusable or item.stackable(): continue
+		var x := row.end.x - PickupWear - 12
+		var area := Rect2(x, y + 7, PickupWear, 5)
+		Prompt.Style.wear_marks(pickup_list, area, item, 2)
+		pickup_list.draw_string(ui_font, Vector2(x, y + 1), item.wear_label(), HORIZONTAL_ALIGNMENT_RIGHT, PickupWear, 15, Prompt.Style.Paper)
+
+# ItemList normally commits on mouse-down. Defer emulated taps until a swipe is ruled out.
+func _pickup_touch(event: InputEvent) -> void:
+	var start := pickup_swipe.tap(pickup_list, pickup_list.get_v_scroll_bar(), event)
+	if not start.is_finite() or not Rect2(Vector2.ZERO, pickup_list.size).has_point(event.position): return
+	var index := pickup_list.get_item_at_position(event.position, true)
+	if index >= 0 and pickup_list.get_item_at_position(start, true) == index:
+		pickup_list.select(index)
+		_choose_pickup(index)
 
 func _choose_pickup(index: int) -> void:
 	if index < listed_pickups.size() and is_instance_valid(listed_pickups[index]):
 		factory.select_pickup(listed_pickups[index])
 
-func _sync_pickup_list() -> void:
+func _sync_pickup_list(target: Node2D) -> void:
+	# While holding, the interaction query returns only the locked target.
+	# Keep the displayed rows and selection until the next live query.
 	var choices := factory.pickup_choices
-	if choices.size() < 2 or player.restraint_controls or factory.aimed_spell:
+	if target is Factory.Pickup and target == factory.hold_target and target in listed_pickups:
+		choices = listed_pickups
+	if choices.size() < 2 or target is SearchFixture or player.restraint_controls or factory.aimed_spell:
 		if pickup_list.visible:
 			listed_pickups.clear()
+			if player.crouch_pickup.is_empty():
+				pickup_list.get_v_scroll_bar().value = 0
 			pickup_list.hide()
+			door_prompt.reset_size()
+			nudge_prompt.reset_size()
 			factory.perception._refresh_drawing()
 		return
+	var index := choices.find(target)
 	if choices != listed_pickups:
+		var scroll := pickup_list.get_v_scroll_bar()
+		var offset := scroll.value
+		var selected := pickup_list.get_selected_items()
+		# Rebuilding should not scroll back to a selection the player swiped away from.
+		var keep_focus := index >= 0 and not selected.is_empty() and listed_pickups.find(target) == selected[0]
+		pickup_swipe.start = Vector2.INF
 		listed_pickups.assign(choices)
 		pickup_list.clear()
+		var font := pickup_list.get_theme_font("font")
+		var points := pickup_list.get_theme_font_size("font_size")
 		for pickup in choices:
-			var index := pickup_list.add_item(pickup.item.inventory_label(), pickup.item.icon)
-			pickup_list.set_item_tooltip_enabled(index, false)
+			var label := pickup.item.inventory_label()
+			var row := pickup_list.add_item(label, pickup.item.icon)
+			var text_width := font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,points).x
+			pickup_list.set_item_tooltip_enabled(row, text_width > PickupMinWidth - 80)
 		pickup_list.show()
+		scroll.value = offset
+		if keep_focus: pickup_list.select(index)
 		factory.perception._refresh_drawing()
-	var index := choices.find(prompt_target)
 	if index >= 0 and not pickup_list.is_selected(index):
 		pickup_list.select(index)
 		pickup_list.ensure_current_is_visible()
 
 # Keep the rows still when switching between objects at different positions.
 func _place_pickup_list(center: Vector2) -> void:
-	var top := console.map_header.size.y
-	var bounds := Rect2(0, top, console.dock.size.x, console.dock.position.y - top).grow(-10)
+	var bounds := _prompt_bounds(true)
 	var gap := 4.0
-	var extra := nudge_prompt.size.x + gap if nudge_prompt.visible else 0.0
-	var width := maxf(226.0, door_prompt.size.x + extra)
-	var height := minf(36.0 * listed_pickups.size() + 14.0, bounds.size.y - door_prompt.size.y - gap)
-	var x := center.x + 54.0
-	if x + width > bounds.end.x:
-		x = center.x - 54.0 - width
-	var full_height := height + gap + door_prompt.size.y
+	# Keep the same touch targets when the first tap hides the keyboard caps.
+	var right := roundf(center.x + 66)
+	var left := roundf(center.x - 66)
+	var width := minf(PickupWidth, bounds.end.x - right)
+	var x := right
+	if width < PickupMinWidth:
+		width = clampf(left - bounds.position.x, PickupMinWidth, PickupWidth)
+		x = left - width
+	var split := width
+	var stacked := false
+	if nudge_prompt.visible:
+		var primary := door_prompt.keyed_width()
+		var secondary := nudge_prompt.keyed_width()
+		stacked = width < primary + secondary + gap
+		if not stacked:
+			split = clampf(roundf((width - gap) * 0.5), primary, width - gap - secondary)
+		nudge_prompt.size = Vector2(width if stacked else width - gap - split, 46)
+	door_prompt.size = Vector2(split, 46)
+	var rows := mini(PickupRows, listed_pickups.size())
+	var padding := pickup_list.get_theme_stylebox("panel").get_minimum_size().y
+	var actions := door_prompt.size.y + gap
+	if stacked: actions += nudge_prompt.size.y + gap
+	var height := minf((PickupIcon + PickupGap) * rows + padding, bounds.size.y - actions)
+	var full_height := height + actions
 	var y := clampf(center.y - full_height * 0.5, bounds.position.y, bounds.end.y - full_height)
 	pickup_list.size = Vector2(width, height)
 	pickup_list.position = Vector2(maxf(bounds.position.x, x), y).round()
-	door_prompt.position = pickup_list.position + Vector2(0, height + gap)
+	# A hold caption with a pocket charge can be wider than the list.
+	door_prompt.position = Vector2(minf(pickup_list.position.x, bounds.end.x - door_prompt.size.x), pickup_list.position.y + height + gap)
 	if nudge_prompt.visible:
-		nudge_prompt.position = door_prompt.position + Vector2(door_prompt.size.x + gap, 0)
+		var offset := Vector2(0, door_prompt.size.y + gap) if stacked else Vector2(split + gap, 0)
+		nudge_prompt.position = door_prompt.position + offset
 
 func _pickup_wheel(event: InputEvent, control: Control) -> void:
-	if pickup_list.visible and event is InputEventMouseButton and factory.cycle_pickup_wheel(event):
+	if not pickup_list.visible and not prompt_target is SearchFixture: return
+	if event is InputEventMouseButton and factory.cycle_pickup_wheel(event, prompt_target):
 		control.accept_event()
 
 # A tap on a row and its action can arrive before the next HUD frame.
@@ -423,128 +519,71 @@ func show_contents(icon: TextureRect, tile: Variant, inspect_contents: bool, sit
 		icon.anchor_right = box.end.x
 		icon.anchor_bottom = box.end.y
 
-func _place_prompts(anchor: Vector2, above: bool) -> void:
+func _prompt_bounds(avoid_contents := false) -> Rect2:
+	var top := console.map_header.size.y
+	var width := console.dock.size.x
+	if avoid_contents:
+		var contents: Control = factory.get("contents_panel")
+		if contents and contents.visible: width = contents.position.x
+	return Rect2(0, top, width, console.dock.position.y - top).grow(-10)
+
+func _place_prompts(anchor: Vector2, above: bool, actor_screen: Vector2, upper_gap := 23.0) -> void:
 	var extra := nudge_prompt.size.y + 4.0 if nudge_prompt.visible else 0.0
 	var group_height := door_prompt.size.y + extra if door_prompt.visible else nudge_prompt.size.y
-	var bounds := Rect2(Vector2.ZERO, Vector2(console.dock.size.x, console.dock.position.y)).grow(-8)
-	var top := anchor.y - 23.0 - group_height if above else anchor.y + 23.0
+	var bounds := _prompt_bounds(true)
+	var rim: float = player.marker.jump_guide_radius() * player.get_canvas_transform().get_scale().y + 5.0
+	var upper := minf(anchor.y - upper_gap, actor_screen.y - rim - (24.0 if player.invisible_left > 0 else 0.0)) - group_height
+	var lower := maxf(anchor.y + 23.0, actor_screen.y + rim)
+	if above and upper < bounds.position.y:
+		above = lower + group_height > bounds.end.y
+	elif not above and lower + group_height > bounds.end.y:
+		above = upper >= bounds.position.y
+	var top := upper if above else lower
 	top = clampf(top, bounds.position.y, maxf(bounds.position.y, bounds.end.y - group_height))
-	var y := top + extra if above else top
 	var x := clampf(anchor.x - door_prompt.size.x * 0.5, bounds.position.x, maxf(bounds.position.x, bounds.end.x - door_prompt.size.x))
+	if info_panel.visible and prompt_target is SearchFixture:
+		var card := info_panel.get_global_rect().grow(8)
+		card.position -= global_position
+		if card.intersects(Rect2(x, top, door_prompt.size.x, group_height)):
+			if card.end.x + door_prompt.size.x <= bounds.end.x:
+				x = card.end.x
+			else:
+				top = minf(card.end.y, bounds.end.y - group_height)
+	var y := top + extra if above else top
 	door_prompt.position = Vector2(x, y).round()
 	if nudge_prompt.visible:
 		x = clampf(anchor.x - nudge_prompt.size.x * 0.5, bounds.position.x, maxf(bounds.position.x, bounds.end.x - nudge_prompt.size.x))
 		nudge_prompt.position = Vector2(x, top if above or not door_prompt.visible else top + door_prompt.size.y + 4.0).round()
 
-func _set_prompt_text(label: Label, caption: String) -> void:
-	if label.text != caption:
-		label.text = caption
-		label.reset_size()
-
 func _process(_delta: float) -> void:
+	if hook_trial:
+		return
 	prompt_target = factory.interaction_target()
-	_sync_pickup_list()
-	var in_detail: bool = prompt_target is Factory.WallCrevice and not pickup_list.visible
+	var target := prompt_target
+	_sync_pickup_list(target)
+	var in_detail: bool = target is Factory.WallCrevice and not pickup_list.visible
 	if in_detail != crevice_actions.visible:
 		var prompt_parent: Control = crevice_actions if in_detail else self
 		door_prompt.reparent(prompt_parent, false)
 		nudge_prompt.reparent(prompt_parent, false)
 		crevice_actions.visible = in_detail
-	var info: Array = factory.fixture_info(prompt_target) if in_detail or factory.perception.selected < 0 else []
-	info_panel.visible = not info.is_empty()
-	if info_panel.visible:
-		var compact := fixture_marks.present(info)
-		info_title.text = info.back().title if compact else info[0]
-		height_badge.present([] if compact else info)
-		info_summary.get_parent().visible = not compact
-		var summary: String = info[1]
-		if factory.perception.selected < 0 and info[2] is int and info[2] == Factory.Detail.CREVICE:
-			var site := factory.nearby_crevice()
-			if site and not site.item:
-				summary += "\n" + Factory.WallCrevice.install_hint(player.inventory)
-		info_summary.text = summary
-		if not is_same(info_art,info[2]):
-			info_art = info[2]
-			info_picture.texture = detail_texture(info_art)
-		info_picture.visible = not facility_preview.present(info) and info_picture.texture != null
-		info_door_type.text = info[3] if info.size() > 3 else ""
-		info_door_type.visible = not compact and not info_door_type.text.is_empty()
-		nearby_lens.accessibility_name = "查看" + info_title.text
-	if prompt_target:
-		var slot := factory.interaction_slot(prompt_target)
-		var action: String = prompt_target.interaction_label(player, slot, false) if pickup_list.visible else prompt_target.interaction_label(player, slot)
-		var cursor := Control.CURSOR_POINTING_HAND
-		var gripped: bool = prompt_target is Factory.Openable and prompt_target.is_gripped()
-		var caption: String = input_device.interaction_hint(action, not gripped and factory.needs_hold(prompt_target, slot))
-		if prompt_target is Factory.ManaSpring:
-			if factory.channel == prompt_target:
-				caption = input_device.interaction_hint("停止吸收 · " + action)
-			elif player.mana_room <= 0.000001:
-				caption = "%s　魔力已满" % action
-				cursor = Control.CURSOR_ARROW
-			else:
-				caption = input_device.interaction_hint("吸收 · " + action)
-		var locked_fixture := prompt_target is Factory.Openable and bool(prompt_target.has_lock)
-		# The cabinet card already shows the lock. Keep tool and spell actions.
-		var cabinet := (prompt_target if prompt_target is SearchFixture else prompt_target.get_parent()) as SearchFixture
-		var lock_only := locked_fixture and slot < 0
-		door_prompt.visible = not (lock_only and info_panel.visible and cabinet)
-		if lock_only:
-			caption = action
-			cursor = Control.CURSOR_ARROW
-		if factory.hold_target == prompt_target and factory._nudging:
-			caption = prompt_target.nudge_label(player, factory._hold_slot) if prompt_target is Factory.WallCrevice else "移到身侧"
-		door_prompt.mouse_default_cursor_shape = cursor
-		_set_prompt_text(door_prompt, caption)
-		hold_bar.visible = prompt_target == factory.hold_target
-		if hold_bar.visible:
-			hold_bar.value = factory.hold_progress()
-		var contact: Vector2 = prompt_target.handle_toward(player.global_position) if prompt_target is Factory.Openable and not locked_fixture else prompt_target.interaction_point()
-		if prompt_target.has_method("display_contact"): contact = prompt_target.display_contact(contact)
-		var anchor: Vector2 = prompt_target.get_canvas_transform() * contact
-		# Offset to the side opposite the actor to keep the direction marker visible.
-		var actor_screen := player.get_global_transform_with_canvas().origin
-		var above := actor_screen.y >= anchor.y
-		if cabinet:
-			# Anchor the action outside the case, away from its handle.
-			var bounds := cabinet.get_global_transform_with_canvas() * cabinet.frame
-			anchor.y = minf(anchor.y, bounds.position.y) if above else maxf(anchor.y, bounds.end.y)
-		var extra_text := ""
-		var nudge_slot: int = prompt_target.nudge_slot(player) if prompt_target is Factory.Pickup and factory.hold_target == null else -1
-		var show_mouth := false
-		if nudge_slot >= 0 and not prompt_target.relocates(player, slot):
-			var action_label: String = prompt_target.nudge_label(player, nudge_slot) if prompt_target is Factory.WallCrevice else "移到身侧"
-			extra_text = input_device.interaction_hint(action_label, true, true)
-		elif locked_fixture and factory.hold_target == null:
-			var spell := player.unlock_spell()
-			var readout: SpellReadout = $MagicHUD.spell_readout(spell)
-			show_mouth = readout.method != Actor.Spell.Method.NONE
-			extra_text = input_device.interaction_hint(spell.resource_name + "　" + readout.summary_text, false, true) if show_mouth else ""
-		if nudge_mouth.visible != show_mouth:
-			nudge_mouth.visible = show_mouth
-			nudge_prompt.add_theme_stylebox_override("normal", nudge_spell_skin if show_mouth else nudge_skin)
-			nudge_prompt.tooltip_text = "施法部位　口部" if show_mouth else ""
-			nudge_prompt.accessibility_description = nudge_prompt.tooltip_text
-		nudge_prompt.visible = not extra_text.is_empty()
-		if nudge_prompt.visible:
-			_set_prompt_text(nudge_prompt, extra_text)
+	var show_nearby: bool = factory.perception.selected < 0
+	_present_fixture(factory.fixture_info(target, show_nearby) if in_detail or show_nearby else [])
+	_update_prompt(target, in_detail)
+	if not value_feedback.changes.is_empty():
+		var keep_clear := Rect2()
 		if pickup_list.visible:
-			_place_pickup_list(actor_screen)
-		elif not in_detail:
-			_place_prompts(anchor, above)
-	else:
-		nudge_prompt.hide()
-		var unlocking := player.casting_scene_unlock()
-		door_prompt.visible = unlocking or factory.bed.transferring
-		if door_prompt.visible:
-			if unlocking:
-				_set_prompt_text(door_prompt, "开锁术")
-				hold_bar.value = player.cast_progress
-			else:
-				_set_prompt_text(door_prompt, "下床" if factory.bed.on_surface else "上床")
-				hold_bar.value = factory.bed.elapsed / factory.bed.duration(player)
-			_place_prompts(player.get_global_transform_with_canvas().origin, true)
-			hold_bar.show()
+			keep_clear = pickup_list.get_rect()
+			if nudge_prompt.visible:
+				keep_clear = keep_clear.merge(nudge_prompt.get_rect())
+		elif target is Factory.ManaSpring:
+			keep_clear = target.get_canvas_transform() * target.survey_bounds()
+		if door_prompt.visible and not in_detail:
+			keep_clear = keep_clear.merge(door_prompt.get_rect()) if keep_clear.has_area() else door_prompt.get_rect()
+		var contents: Control = factory.get("contents_panel")
+		if contents and contents.visible:
+			keep_clear = keep_clear.merge(contents.get_rect()) if keep_clear.has_area() else contents.get_rect()
+		value_feedback.field_obstacle = keep_clear
 	if player.position != _room_position or _on_bed != factory.bed.on_surface:
 		_room_position = player.position
 		_on_bed = factory.bed.on_surface
@@ -553,3 +592,130 @@ func _process(_delta: float) -> void:
 			room += " · 床面"
 		if console.location.text != room:
 			console.location.text = room
+
+func _present_fixture(info: Array) -> void:
+	info_panel.visible = not info.is_empty()
+	if info.is_empty() or info == _shown_info:
+		return
+	_shown_info = info
+	var compact := fixture_marks.present(info)
+	info_title.text = info.back().title if compact else info[0]
+	height_badge.present([] if compact else info)
+	info_summary.get_parent().visible = not compact
+	info_summary.text = info[1]
+	if not is_same(info_art,info[2]):
+		info_art = info[2]
+		info_picture.texture = detail_texture(info_art)
+	info_picture.visible = not facility_preview.present(info) and info_picture.texture != null
+	info_door_type.text = info[3] if info.size() > 3 else ""
+	info_door_type.visible = not compact and not info_door_type.text.is_empty()
+	nearby_lens.accessibility_name = "查看" + info_title.text
+
+func _spring_prompt(source: Factory.ManaSpring) -> void:
+	var absorbing := factory.channel == source
+	var full := not absorbing and player.mana_room <= 0.000001
+	var action := "魔力已满" if full else ("停止吸收" if absorbing else "吸收魔力")
+	var capacity: float = source.CAPACITIES[source.grade]
+	var amount := "漩涡 %d / %d" % [ceili(source.remaining), int(capacity)]
+	door_prompt.present(input_device,action,false,not full,source.Wisp,amount,Prompt.Water,112)
+	door_prompt.progress = source.remaining / capacity
+	door_prompt.tooltip_text = source.title()
+
+func _alternate_prompt(target: Node2D, slot: int, locked: bool) -> void:
+	if target is Factory.Pickup:
+		var nudge: int = target.nudge_slot(player)
+		if nudge >= 0 and not target.relocates(player, slot):
+			var label: String = target.nudge_label(player,nudge) if target is Factory.WallCrevice else "移到身侧"
+			nudge_prompt.present(input_device,label,true)
+			nudge_prompt.tooltip_text = ""
+			nudge_prompt.show()
+			return
+	elif locked and not factory.hold_target:
+		var spell := player.unlock_spell()
+		var readout: SpellReadout = $MagicHUD.spell_readout(spell)
+		if readout.method != Actor.Spell.Method.NONE:
+			var left := player.cooldown_left(spell)
+			var icon := CommandFace.symbol_texture(&"hands" if readout.method == Actor.Spell.Method.HANDS else &"mouth")
+			var detail := "冷却 " + SpellReadout.time_text(left) if left > 0 else readout.summary_text
+			nudge_prompt.present(input_device,spell.resource_name,false,left <= 0,icon,detail,Prompt.Style.Highlight)
+			nudge_prompt.tooltip_text = readout.parts_hint(spell)
+			nudge_prompt.show()
+			return
+	nudge_prompt.hide()
+
+func _update_prompt(target: Node2D, in_detail: bool) -> void:
+	if target:
+		var slot := factory.interaction_slot(target)
+		var locked_fixture := target is Factory.Openable and bool(target.has_lock)
+		var cabinet := (target if target is SearchFixture else target.get_parent()) as SearchFixture
+		var lock_only := locked_fixture and slot < 0
+		# The cabinet card already shows the lock. Keep tool and spell actions.
+		door_prompt.visible = not (lock_only and info_panel.visible and cabinet)
+		if target is Factory.ManaSpring:
+			_spring_prompt(target)
+		else:
+			door_prompt.tooltip_text = ""
+			var action: String = target.interaction_label(player, slot, false) if pickup_list.visible else target.interaction_label(player, slot)
+			if lock_only:
+				door_prompt.present(input_device,action,false,false,Prompt.Style.LockIcon)
+			else:
+				var gripped: bool = target is Factory.Openable and target.is_gripped()
+				var icon: Texture2D = target.item.icon if pickup_list.visible and target is Factory.Pickup and target.item else null
+				if target is SearchFixture:
+					var item := factory._interaction_item(target, slot)
+					if item: icon = item.icon
+				var inspectable: bool = target is Factory.GroundPickup and not target.concealed()
+				var detail := ""
+				var tint := Prompt.Style.Mint
+				var stack := player.inventory.stack_slot(target.item) if inspectable and slot >= 0 else -1
+				if stack >= 0 and not target.relocates(player, slot):
+					var pocket := stack >= Actor.Inventory.Slot.size()
+					detail = Prompt.Style.merge_hint(player.inventory.drag_item(stack), target.item, Actor.POCKET_COST if pocket else 0)
+					if pocket: tint = Prompt.Style.Highlight
+				door_prompt.present(input_device,action,not gripped and factory.needs_hold(target, slot),true,icon,detail,tint,0.0,inspectable)
+		_alternate_prompt(target,slot,locked_fixture)
+		var holding := target == factory.hold_target
+		var secondary := holding and factory._nudging and nudge_prompt.visible
+		if not target is Factory.ManaSpring:
+			door_prompt.progress = factory.hold_progress() if holding and not secondary else -1.0
+		nudge_prompt.progress = factory.hold_progress() if secondary else -1.0
+		door_prompt.modulate.a = 0.62 if secondary else 1.0
+		nudge_prompt.modulate.a = 0.62 if holding and not secondary else 1.0
+		var contact: Vector2 = target.handle_toward(player.global_position) if target is Factory.Openable and not locked_fixture else target.interaction_point()
+		if target.has_method("display_contact"): contact = target.display_contact(contact)
+		var anchor: Vector2 = target.get_canvas_transform() * contact
+		# Offset to the side opposite the actor to keep the direction marker visible.
+		var actor_screen := player.get_global_transform_with_canvas().origin
+		var above := actor_screen.y >= anchor.y
+		if target is Factory.ManaSpring:
+			# Leave the wisp, actor and rising mana values clear while channeling.
+			above = anchor.y < actor_screen.y - 24.0
+			var margin: float = target.survey_bounds().size.y * 0.5 * target.get_canvas_transform().get_scale().y
+			anchor.y += maxf(0.0, margin - 20.0) * (-1.0 if above else 1.0)
+		if cabinet:
+			# Anchor the action outside the case, away from its handle.
+			var bounds := cabinet.get_global_transform_with_canvas() * cabinet.frame
+			anchor.y = minf(anchor.y, bounds.position.y) if above else maxf(anchor.y, bounds.end.y)
+		if pickup_list.visible:
+			_place_pickup_list(actor_screen)
+		elif not in_detail:
+			# Keep the handle prompt above the rising lock, including after the lock is removed.
+			var gap := 23.0
+			if target is Factory.Openable:
+				gap = maxf(gap, 20.0 * target.get_canvas_transform().get_scale().y)
+			_place_prompts(anchor, above, actor_screen, gap)
+	else:
+		nudge_prompt.hide()
+		var unlocking := player.casting_scene_unlock()
+		door_prompt.visible = unlocking or factory.bed.transferring
+		door_prompt.modulate.a = 1.0
+		if door_prompt.visible:
+			door_prompt.tooltip_text = ""
+			if unlocking:
+				door_prompt.present(input_device,player.casting.resource_name,false,false,CommandFace.spell_texture(player.casting),"",Prompt.Style.Highlight)
+				door_prompt.progress = player.cast_progress
+			else:
+				door_prompt.present(input_device,"下床" if factory.bed.on_surface else "上床",false,false)
+				door_prompt.progress = factory.bed.elapsed / factory.bed.duration(player)
+			var at := player.get_global_transform_with_canvas().origin
+			_place_prompts(at, true, at)

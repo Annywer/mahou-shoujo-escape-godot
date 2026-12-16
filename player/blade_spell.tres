@@ -8,4 +8,5 @@ script = ExtResource("1")
 conditions = 2
 slot_cost = 2
 mana_cost = 20
+cooldown = 10.0
 effect = 8

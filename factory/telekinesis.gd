@@ -18,7 +18,9 @@ func _init(perception) -> void:
 # A source is an exact inventory slot, pickup or open container. Never resolve by name.
 func _source_error(source: Variant, item: Actor.Item) -> String:
 	if actor.body.blindfold_level > 0: return "眼部受限"
+	if actor.control_left() > 0.0: return "魔力控物冷却中"
 	if source is int:
+		if Actor.Inventory.is_thigh(source): return "需要用手取出"
 		if actor.inventory.drag_item(source) != item: return "物品已移走"
 		if source < SLOTS.size() and (not actor.inventory.slot_enabled(source) or source == actor.inventory.handle_slot):
 			return "栏位不可用"
@@ -42,8 +44,10 @@ func _cost(source: Variant) -> int:
 func _tool_error(item: Actor.Item, point: StringName) -> String:
 	var binding := actor.body.binding_at(point)
 	if not binding: return "该部位没有装备"
+	if actor.body.covered_by_suit(point): return "先脱下拘束衣"
 	if actor.body.covered_by_armbinder(point): return "被单手套覆盖"
-	if not item.can_use_on(binding): return "工具不适用"
+	if actor.body.covered_by_tape(point): return "先挣脱外层胶带"
+	if not item.can_use_on(binding, point): return "工具不适用"
 	return ""
 
 func offer(source: Variant, item: Actor.Item, destination: Variant) -> Dictionary:
@@ -69,6 +73,7 @@ func offer(source: Variant, item: Actor.Item, destination: Variant) -> Dictionar
 		cost = _cost(destination)
 		label = "安装"
 	elif destination is int:
+		if Actor.Inventory.is_thigh(destination): return {"reason":"需要用手放入"}
 		if source is int:
 			if source == destination: return {"reason":"原栏位"}
 			if maxi(source, destination) >= SLOTS.size():
@@ -102,6 +107,7 @@ func use(source: Variant, item: Actor.Item, destination: Variant) -> bool:
 		return true
 	if destination is WallCrevice:
 		if not destination.install_from_slot(actor, source): return false
+		stage.spell_fx.transfer(actor.global_position, destination.interaction_point())
 	elif source is int:
 		if maxi(source, destination) >= SLOTS.size():
 			return actor.move_pocket(source, destination)
@@ -109,9 +115,11 @@ func use(source: Variant, item: Actor.Item, destination: Variant) -> bool:
 	else:
 		var height := actor.held_height(destination)
 		if not actor.inventory.receive(item, destination, height, height, action.cost): return false
+		stage.spell_fx.transfer(source.interaction_point(), actor.global_position)
 		_remove(source, item)
 	if not source is Fixture:
 		actor.action_reported.emit("控物 · " + item.inventory_label(), &"info")
+	actor.start_control_cooldown()
 	actor.mana -= action.cost
 	actor.voluntary_action.emit()
 	survey.close_detail()
@@ -128,10 +136,12 @@ func available(item: Actor.Item, point: StringName) -> bool:
 	return _source_error(origin, item).is_empty() and _tool_error(item, point).is_empty() and actor.mana >= _cost(origin)
 
 func spend(item: Actor.Item) -> void:
+	actor.start_control_cooldown()
 	actor.mana -= _cost(origin)
 	if origin is int:
 		actor.inventory.use_held(origin)
 	else:
+		survey.factory.spell_fx.transfer(origin.interaction_point(), actor.global_position)
 		item.use_once()
 		if item.remaining_uses <= 0: _remove(origin, item, true)
 

@@ -73,15 +73,20 @@ def bake():
     heels.paste(navy(spread, dark), (0, 0), cuff_mask)
     heels.save(ART / "portrait_high_heels_navy.png")
 
-    ankles = load("portrait_ankle_cuffs")
+    bake_ankles()
+
+
+def bake_ankles():
+    ankles = Image.open(ART / "portrait_ankle_cuffs.png").convert("RGBA")
     dye_bands(ankles, 992, 1232, 216)
     dye_bands(ankles, 1744, 1936, 160)
-    # These poses share one red ankle cuff and its silver chain across both grades.
-    for top, bottom in [(505, 790), (1472, 1712), (2128, 2384)]:
-        red = ankles.crop((0, top, ankles.width, bottom))
+    # Only the raised right cuff starts at row 486. Keep the dye off the other calf.
+    for left, top, right, bottom in [(0, 505, 432, 790), (432, 464, ankles.width, 790),
+                                     (0, 1472, ankles.width, 1712), (0, 2128, ankles.width, 2384)]:
+        red = ankles.crop((left, top, right, bottom))
         black = red.copy()
         darken_pigment(black)
-        ankles.paste(navy(red, black), (0, top))
+        ankles.paste(navy(red, black), (left, top))
     ankles.save(ART / "portrait_ankle_cuffs_navy.png")
 
 

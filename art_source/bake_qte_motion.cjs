@@ -1,4 +1,5 @@
-// node bake_qte_motion.cjs <extracted model folder> <Cubism Core Web JS> <scratch binary> [motion group]
+// node bake_qte_motion.cjs <extracted model folder> <Cubism Core Web JS> <scratch binary> [motion group] [muted parameters...]
+// Unbound back uses: Idle ParamShiver ParamShoulderLift
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
@@ -7,13 +8,19 @@ const assert = require("node:assert/strict");
 function parameterAt(curve, time) {
     const points = curve.Segments;
     let [start, value] = points;
-    for (let i = 2; i < points.length; i += 7) {
-        const [type, , c1, , c2, end, next] = points.slice(i, i + 7);
-        assert.equal(type, 1, "Expected restricted cubic segments");
+    for (let i = 2; i < points.length;) {
+        const type = points[i++];
+        assert.ok(type === 0 || type === 1, "Expected linear or restricted cubic segments");
+        const endIndex = i + (type === 0 ? 0 : 4);
+        const end = points[endIndex], next = points[endIndex + 1];
+        assert.ok(end > start && Number.isFinite(next), "Invalid motion segment");
         if (time <= end) {
             const u = (time - start) / (end - start), v = 1 - u;
+            if (type === 0) return v * value + u * next;
+            const c1 = points[i + 1], c2 = points[i + 3];
             return v*v*v*value + 3*v*v*u*c1 + 3*v*u*u*c2 + u*u*u*next;
         }
+        i = endIndex + 2;
         start = end;
         value = next;
     }
@@ -97,7 +104,7 @@ function bake(model, motion, output) {
 }
 
 async function main() {
-    const [folder, sdk, output, group = "Struggle"] = process.argv.slice(2);
+    const [folder, sdk, output, group = "Struggle", ...muted] = process.argv.slice(2);
     const box = {console, require, process, Buffer, setTimeout, clearTimeout, WebAssembly,
         __dirname: path.dirname(sdk), __filename: sdk};
     vm.runInNewContext(fs.readFileSync(sdk, "utf8"), box);
@@ -112,6 +119,11 @@ async function main() {
     const moc = core.Moc.fromArrayBuffer(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset+bytes.byteLength));
     const model = core.Model.fromMoc(moc);
     const motion = JSON.parse(fs.readFileSync(path.join(folder, refs.Motions[group][0].File)));
+    for (const id of muted) {
+        assert.ok(motion.Curves.some(c => c.Id === id), "Unknown muted parameter " + id);
+        model.parameters.values[model.parameters.ids.indexOf(id)] = 0;
+    }
+    motion.Curves = motion.Curves.filter(c => !muted.includes(c.Id));
     bake(model, motion, output);
 }
 main().catch(error => { console.error(error.message); process.exitCode = 1; });

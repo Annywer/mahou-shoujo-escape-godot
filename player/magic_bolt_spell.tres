@@ -7,4 +7,5 @@ resource_name = "魔法弹"
 script = ExtResource("1")
 conditions = 3
 mana_cost = 3
+cooldown = 0.6
 effect = 2
