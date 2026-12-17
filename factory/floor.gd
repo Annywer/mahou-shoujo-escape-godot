@@ -70,6 +70,9 @@ func location_at(pos: Vector2) -> String:
 			return room[0]
 	return "出口" if EXIT_LANDING.has_point(tile) else "走廊"
 
+func room_side(door: Node2D) -> int:
+	return 1 if location_at(door.to_global(Vector2(0, 12))) == door.get_meta(&"room") else -1
+
 func _partition(start: Vector2, end: Vector2, center: Vector2) -> void:
 	var jamb := start.direction_to(end) * CELL * 0.5
 	_wall_between(start, center - jamb)

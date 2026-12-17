@@ -504,9 +504,10 @@ func _nearest_interaction(pointer_world: Vector2, precise: bool) -> Node2D:
 
 func _door_info(door: Openable) -> Array:
 	if door is AccessDoor:
-		if door.free_passage:
+		if door.automatic_at(player.global_position):
 			return [door_names[door], "靠近门口，门会自动打开。", Detail.OPEN_DOOR if door.opened else Detail.DOOR, "自动门"]
-		return [door_names[door], "门框两侧各有一个高位读卡器。", Detail.OPEN_DOOR if door.opened else Detail.DOOR, "刷卡门"]
+		var hint := "进门刷卡，出门自动开门。" if door.room_side else "刷基地大门钥匙卡离开。"
+		return [door_names[door], hint, Detail.OPEN_DOOR if door.opened else Detail.DOOR, "刷卡门"]
 	var status := "门已上锁。" if door.has_lock else ""
 	if door is HingedDoor:
 		var state := "门板已向走廊敞开。" if door.opened else "握住黄铜圆把手，门板会绕右侧铰链向走廊打开。"
@@ -546,7 +547,7 @@ func describe_fixture(subject: Variant, inspect_contents := true) -> Array:
 		var art = [Detail.DRONE, Detail.BOX, preload("res://factory/art/restraint_turret.svg")][subject.kind]
 		return [subject.title, subject.description()+cargo.summary, art,"",{"height":subject.heights,"cargo":cargo.items}]
 	if subject is AccessDoor.Reader:
-		if subject.get_parent().free_passage:
+		if subject.get_parent().automatic_at(subject.global_position):
 			return ["门禁读卡器", "无需刷卡，靠近即可通行。", Detail.READER]
 		return ["门禁读卡器", "通行凭证　%s" % subject.get_parent().get_meta(&"card_label","大门钥匙卡"), Detail.READER,"",{"height":Actor.Item.Height.HIGH,"height_label":"感应高度"}]
 	if subject == bed:

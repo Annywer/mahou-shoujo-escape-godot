@@ -27,6 +27,26 @@ func _check_initial_doors(stage) -> void:
 		else:
 			check(door.has_lock == (not stage.debug_factory), "door lock: " + door.name)
 
+func _check_room_access(stage) -> void:
+	var actor = stage.player
+	var start: Transform2D = actor.global_transform
+	var floor_plan = stage.get_node("Floor")
+	for gate in stage.readers:
+		for side in [-1, 1]:
+			actor.global_position = gate.to_global(Vector2(0, 16 * side))
+			actor.force_update_transform()
+			var inside: bool = gate != stage.exit_gate and floor_plan.location_at(actor.global_position) == gate.get_meta(&"room")
+			var info = stage.describe_fixture(gate).back()
+			check(info.state == (&"closed" if inside else &"card"), "reader side hint: " + gate.name)
+			for tick in 75: gate.advance(1.0/60, actor)
+			check(gate.opened == inside, "cardless access side: " + gate.name)
+			if not inside: continue
+			actor.global_position = gate.to_global(Vector2(0, 45 * side))
+			for tick in 90: gate.advance(1.0/60, actor)
+			check(is_zero_approx(gate.slide), "room sensor closes after retreat: " + gate.name)
+	actor.global_transform = start
+	actor.force_update_transform()
+
 func _check_debug_access(stage) -> void:
 	var actor = stage.player
 	var start: Transform2D = actor.global_transform
@@ -231,6 +251,7 @@ func verify() -> void:
 	var sheet = hud.get_node("BodyInspector")
 	check(not stage.debug_factory and not stage.player.debug_all_spells, "normal gameplay")
 	_check_initial_doors(stage)
+	_check_room_access(stage)
 	var vault = stage.mission.vault
 	check(vault != null and vault.kind == "safe" and vault.door.has_lock and vault.loot.any(func(item):return item.key_for == stage.exit_gate.access_code), "exit card in locked monitoring safe")
 	check(ResourceLoader.exists("res://pixel_top/furniture/monitor-console.svg") and ResourceLoader.exists("res://pixel_top/models/monitor-console.tscn"), "monitor console exports")

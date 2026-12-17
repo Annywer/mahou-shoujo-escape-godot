@@ -20,6 +20,8 @@ var _needs_new_contact: Reader
 var _threshold := RectangleShape2D.new()
 var enemy_access := false
 var free_passage := false
+# Zero keeps the base exit card-only on both sides.
+var room_side := 0
 
 func _ready() -> void:
 	super()
@@ -51,24 +53,41 @@ func restore_reader(data: Dictionary, actor: Actor) -> void:
 		front.display(1.0, true)
 		back.display(1.0, true)
 
+func _automatic_side(side: int) -> bool:
+	return free_passage or (room_side != 0 and side == room_side)
+
+func _in_sensor(offset: Vector2) -> bool:
+	return absf(offset.x) <= HALF + HAND_REACH and absf(offset.y) <= HAND_REACH + THICKNESS
+
+func automatic_at(point: Vector2) -> bool:
+	var offset := to_local(point)
+	return free_passage or (_automatic_side(int(signf(offset.y))) and _in_sensor(offset))
+
 func advance(delta: float, actor: Actor) -> void:
 	if enemy_access:
 		return
 	var offset := to_local(actor.global_position)
 	var side := int(signf(offset.y))
-	var nearby := free_passage and absf(offset.x) <= HALF + HAND_REACH and absf(offset.y) <= HAND_REACH + THICKNESS
-	if nearby and phase in [Phase.SECURED, Phase.CLOSING]:
-		_begin_opening(side)
+	var automatic := _automatic_side(side)
+	var nearby := automatic and _in_sensor(offset)
+	if automatic and _scanning:
+		_clear_scan()
+	if nearby:
+		if phase in [Phase.SECURED, Phase.CLOSING]:
+			_begin_opening(side)
+		else:
+			# Once inside, hold the door until the player leaves the sensor.
+			_entry_side = side
 	match phase:
 		Phase.SECURED:
-			if not free_passage:
+			if not automatic:
 				_read_card(delta, actor, front if side > 0 else back, side)
 		Phase.OPENING:
 			_slide_by(delta * PANEL_SPEED, actor)
 			if is_equal_approx(slide, TRAVEL):
 				phase = Phase.WAITING
 		Phase.WAITING:
-			var leaving := not nearby if free_passage else side == -_entry_side
+			var leaving := not nearby if _automatic_side(_entry_side) else side == -_entry_side
 			if leaving and not _in_doorway(actor):
 				phase = Phase.CLOSING
 		Phase.CLOSING:
@@ -86,9 +105,7 @@ func advance(delta: float, actor: Actor) -> void:
 func open_for_enemy(actor: Actor, escorting := false) -> bool:
 	if not enemy_access:
 		enemy_access = true
-		_presented = null
-		_scanning = null
-		_progress = 0.0
+		_clear_scan()
 		front.display(0.0, false)
 		back.display(0.0, false)
 	return super(actor, escorting)
@@ -97,10 +114,6 @@ func close_for_enemy(actor: Actor) -> bool:
 	if _in_doorway(actor) or not super(actor):
 		return false
 	enemy_access = false
-	_presented = null
-	_scanning = null
-	_slot = -1
-	_progress = 0.0
 	front.display(0.0, false)
 	back.display(0.0, false)
 	phase = Phase.SECURED
@@ -129,11 +142,16 @@ func _read_card(delta: float, actor: Actor, reader: Reader, side: int) -> void:
 	reader.display(_progress, false)
 	if not is_equal_approx(_progress, 1.0):
 		return
+	_clear_scan()
 	_begin_opening(side)
 	reader.confirm_scan()
 	card_accepted.emit()
 	actor.action_resolved.emit(true)
 	actor.action_reported.emit("读卡通过，门正在开启", &"card")
+
+func _clear_scan() -> void:
+	if _scanning:
+		_scanning.display(0.0, false)
 	_scanning = null
 	_presented = null
 	_slot = -1

@@ -880,7 +880,7 @@ func _passage_x(door: Node2D) -> float:
 func _inside_side(door:Node2D)->float:
 	if door == _branch_exit: return -1.0
 	if not door.has_meta(&"room"):return -1.0
-	return 1.0 if _floor_plan.location_at(door.to_global(Vector2(0,12)))==door.get_meta(&"room") else -1.0
+	return _floor_plan.room_side(door)
 
 func _crossing(door: Node2D, direction: float) -> void:
 	# Store the crossing direction. Resolve swing clearance when approaching, including saved routes.

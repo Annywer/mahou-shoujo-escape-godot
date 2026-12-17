@@ -57,6 +57,8 @@ func photo(stage):
 	stage.get_node("Overlay").show()
 
 func inspect_room(stage):
+	# One safe approach crosses a pressure plate. Keep the door and loot checks independent of its random effect.
+	stage.traps.set_physics_process(false)
 	var p = stage.player
 	for slot in p.body._worn.keys(): p.body._remove_binding(slot)
 	p.invisible_left = 60.0
@@ -94,12 +96,18 @@ func inspect_room(stage):
 	p.marker.global_rotation = 0
 	for tick in 90: gate.advance(1.0/60,p)
 	check(not gate.opened,"gate relocks")
+	var card = p.inventory.remove_at(mouth)
 	approach(p,gate.back.global_position,gate.back.global_rotation)
-	for tick in 200: gate.advance(1.0/60,p)
-	check(gate.opened and gate.back.granted,"reader inside room")
+	for tick in 60: gate.advance(1.0/60,p)
+	check(gate.opened and gate.back.granted,"leave without room card")
+	check(not stage.describe_fixture(gate.back).back() is Dictionary,"inside reader needs no credential")
 	p.global_position=gate.to_global(Vector2(0,20))
 	for tick in 90: gate.advance(1.0/60,p)
 	scan(p,gate)
+	check(is_zero_approx(gate.slide),"return requires room card")
+	check(p.inventory.receive(card,mouth,p.held_height(mouth)),"recover room card")
+	scan(p,gate)
+	check(gate.opened,"card still grants re-entry")
 	p.global_position = hall.local_world(Room,716,194)
 	p.marker.global_rotation = 0
 	for tick in 90: gate.advance(1.0/60,p)

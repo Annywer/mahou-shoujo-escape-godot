@@ -175,6 +175,9 @@ func _enter_tree()->void:
 	$PatrolEncounter.set_branch(branch,route.main,route.side,route.closet,new_doors)
 
 func _ready()->void:
+	for gate in readers:
+		if gate != exit_gate:
+			gate.room_side = $Floor.room_side(gate)
 	for patch:Dictionary in $Floor.patches:
 		if patch.name=="旧工具间":
 			cell_bounds=patch.area
@@ -724,7 +727,7 @@ func describe_fixture(subject:Variant,inspect_contents:=true)->Array:
 	var info:=super(subject,inspect_contents)
 	if subject in door_names and not info.is_empty():
 		var reader:=subject is AccessDoor
-		var automatic:bool=reader and subject.free_passage
+		var automatic:bool=reader and subject.automatic_at(player.global_position)
 		var state:=&"open" if subject.opened else (&"card" if reader and not automatic else (&"locked" if subject.has_lock else &"closed"))
 		info.append({"title":info[0],"tier":0,"kind":"reader" if reader else ("hinge" if subject is HingedDoor else "slide"),
 			"height":0 if automatic else (Actor.Item.Height.HIGH if reader else Actor.Item.Height.MEDIUM),"height_label":"感应高度" if reader else "把手高度","state":state,"hint":info[1],"items":[]})
