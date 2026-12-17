@@ -44,6 +44,7 @@ const PickupMinWidth := 252.0
 var pickup_list := ItemList.new()
 var pickup_swipe := ListSwipe.new()
 var listed_pickups: Array[Factory.Pickup] = []
+var _prompt_slot := -1
 var prompt_target: Node2D:
 	get:
 		return prompt_target if is_instance_valid(prompt_target) and not prompt_target.is_queued_for_deletion() else null
@@ -61,9 +62,7 @@ var info_door_type := Label.new()
 var crevice_actions := VBoxContainer.new()
 
 func _ready() -> void:
-	theme = Theme.new()
-	theme.default_font = ui_font
-	preload("res://factory/interface_finish.gd").configure(theme)
+	theme = preload("res://factory/interface_finish.gd").make_theme(ui_font)
 	var box := StyleBoxFlat.new()
 	box.bg_color = Color("#1d2236f5")
 	box.border_color = Color("#7986a8")
@@ -270,7 +269,9 @@ func _report_posture(pose: Actor.Posture) -> void:
 	match pose:
 		Actor.Posture.STANDING: player.action_reported.emit("你站了起来", &"stand")
 		Actor.Posture.CROUCHING: player.action_reported.emit("你蹲了下来", &"info")
-		Actor.Posture.SITTING: player.action_reported.emit("你坐在了床上" if player.bed and player.bed.on_surface else "你坐了下来", &"sit")
+		Actor.Posture.SITTING:
+			var line := "你坐在了床上" if player.bed and player.bed.on_surface else "你坐了下来"
+			player.action_reported.emit("你坐在了圆凳上" if player.on_stool else line, &"sit")
 		Actor.Posture.SUPINE: player.action_reported.emit("你仰躺下来", &"lie")
 
 func _inspect_pickup() -> void:
@@ -322,7 +323,7 @@ func _setup_pickup_list(box: StyleBoxFlat) -> void:
 		var skin := StyleBoxFlat.new()
 		skin.bg_color = Color("#323b5a") if state == "hovered" else Color("#524c70")
 		if state != "hovered":
-			skin.border_color = Color("#ffdb96")
+			skin.border_color = Prompt.Style.Mint
 			skin.border_width_left = 3
 		skin.set_corner_radius_all(3)
 		pickup_list.add_theme_stylebox_override(state, skin)
@@ -393,7 +394,9 @@ func _sync_pickup_list(target: Node2D) -> void:
 		var points := pickup_list.get_theme_font_size("font_size")
 		for pickup in choices:
 			var label := pickup.item.inventory_label()
-			var row := pickup_list.add_item(label, pickup.item.icon)
+			var face := Prompt.Style.stack_face(pickup.item)
+			var row := pickup_list.add_item(label, face.icon)
+			Prompt.Style.quality_list(pickup_list,row,face.rarity)
 			var text_width := font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,points).x
 			pickup_list.set_item_tooltip_enabled(row, text_width > PickupMinWidth - 80)
 		pickup_list.show()
@@ -449,6 +452,9 @@ func _pickup_wheel(event: InputEvent, control: Control) -> void:
 # A tap on a row and its action can arrive before the next HUD frame.
 func _prompt_action_target() -> Node2D:
 	if not pickup_list.visible:
+		# A second tap can arrive before the same hook's prompt switches actions.
+		if prompt_target is HookTrial.Hook and factory.interaction_slot(prompt_target) != _prompt_slot:
+			return null
 		return prompt_target
 	var index := pickup_list.get_selected_items()
 	if index.is_empty() or index[0] >= listed_pickups.size():
@@ -646,6 +652,7 @@ func _alternate_prompt(target: Node2D, slot: int, locked: bool) -> void:
 func _update_prompt(target: Node2D, in_detail: bool) -> void:
 	if target:
 		var slot := factory.interaction_slot(target)
+		_prompt_slot = slot
 		var locked_fixture := target is Factory.Openable and bool(target.has_lock)
 		var cabinet := (target if target is SearchFixture else target.get_parent()) as SearchFixture
 		var lock_only := locked_fixture and slot < 0
@@ -660,7 +667,7 @@ func _update_prompt(target: Node2D, in_detail: bool) -> void:
 				door_prompt.present(input_device,action,false,false,Prompt.Style.LockIcon)
 			else:
 				var gripped: bool = target is Factory.Openable and target.is_gripped()
-				var icon: Texture2D = target.item.icon if pickup_list.visible and target is Factory.Pickup and target.item else null
+				var icon: Texture2D = Prompt.Style.stack_face(target.item).icon if pickup_list.visible and target is Factory.Pickup and target.item else null
 				if target is SearchFixture:
 					var item := factory._interaction_item(target, slot)
 					if item: icon = item.icon

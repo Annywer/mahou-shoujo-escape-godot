@@ -180,5 +180,4 @@ func _draw() -> void:
 	# Darken the remembered map as well. Architectural fog is drawn above this layer.
 	var viewport := view()
 	var screen: Array[PackedVector2Array] = [Shapes.rectangle(viewport)]
-	for part in _without_restored(screen, viewport):
-		Shapes.paint(self, part, Color.WHITE)
+	Shapes.paint_regions(self, _without_restored(screen, viewport), Color.WHITE)

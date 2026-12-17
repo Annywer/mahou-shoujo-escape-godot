@@ -15,13 +15,20 @@ float lid_weight(vec2 p, vec2 center, float tilt) {
 // Move the single-ring atlas samples, leaving the mesh aligned to the torso.
 uniform bool rope_rings = false;
 uniform float ring_light = -1.0;
-instance uniform bool waist_y_only = false;
-instance uniform int garter_pose = 0;
+// Never compile either accessory mask into the body or face layers.
+#ifdef WAIST_LAYER
+uniform bool waist_y_only = false;
+#endif
+#ifdef GARTER_LAYER
+uniform int garter_pose = 0;
+#endif
 
 void vertex() {
 	vec2 p = VERTEX;
+#ifdef GARTER_LAYER
 	// Keep the buckle on the same leg when the hand silhouette changes.
 	if (garter_pose == 2) p.x = 73.0 + (p.x - 73.0) * 1.088;
+#endif
 	if (rope_rings) {
 		vec2 shift = p.x < 331.0 ? vec2(-9.0, 18.0) : vec2(2.0, 17.0);
 		UV += shift * TEXTURE_PIXEL_SIZE;
@@ -34,6 +41,7 @@ void vertex() {
 }
 
 void fragment() {
+#ifdef GARTER_LAYER
 	if (garter_pose != 0) {
 		vec2 px = UV / TEXTURE_PIXEL_SIZE;
 		vec4 bounds = garter_pose == 2 ? vec4(487.0,1163.0,663.0,1213.0) : vec4(474.0,1175.0,723.0,1265.0);
@@ -43,6 +51,8 @@ void fragment() {
 		if (edge.x < 18.0) feather *= 1.0 - smoothstep(0.38, 0.7, COLOR.b);
 		COLOR.a *= feather;
 	}
+#endif
+#ifdef WAIST_LAYER
 	if (waist_y_only) {
 		// Follow the two lower strands up the flanks in each 662 px dye frame.
 		vec2 px = UV / TEXTURE_PIXEL_SIZE;
@@ -50,6 +60,7 @@ void fragment() {
 		float edge = 269.0 - 0.42 * dx - 0.98 * max(dx - 94.0, 0.0);
 		COLOR.a *= smoothstep(edge - 2.0, edge + 1.0, px.y);
 	}
+#endif
 	// Only the pink enamel and its spill change.
 	if (ring_light >= 0.0) {
 		float tint = smoothstep(0.035, 0.18, COLOR.b - COLOR.g);

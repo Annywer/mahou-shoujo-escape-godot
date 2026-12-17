@@ -50,7 +50,18 @@ func _ready()->void:
 		if kind == "cot": continue
 		var extent: Array = $Floor.active_plan.furniture_sizes[kind]
 		var size := Vector2(extent[0],extent[1]) * MapFloor.PLAN_SCALE
-		var furnishing := preload("res://pixel_top/furnishing.gd").new()
+		var furnishing: SceneFurnishing
+		if kind == "stool":
+			var stool := Stool.new()
+			stools.append(stool)
+			furnishing = stool
+		else:
+			furnishing = SceneFurnishing.new()
+			var box := RectangleShape2D.new()
+			box.size = size
+			var collision := CollisionShape2D.new()
+			collision.shape = box
+			furnishing.add_child(collision)
 		furnishing.kind=kind
 		furnishing.extent=size
 		furnishing.add_to_group(&"survey_fixtures")
@@ -58,19 +69,16 @@ func _ready()->void:
 		furnishing.name = kind
 		furnishing.collision_layer = SceneFurnishing.height_range(kind)
 		furnishing.collision_mask = 0
-		var box := RectangleShape2D.new()
-		box.size = size
-		var collision := CollisionShape2D.new()
-		collision.shape = box
-		furnishing.add_child(collision)
 		var sprite := Sprite2D.new()
 		sprite.texture = load("res://pixel_top/furniture/"+kind+(".svg" if kind in ["mop-cart","monitor-console"] else ".png"))
+		if furnishing is Stool: furnishing.sprite = sprite
 		furnishing.picture=sprite.texture
 		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		var fit := size / sprite.texture.get_size()
 		sprite.scale = Vector2.ONE * minf(fit.x, fit.y)
 		furnishing.add_child(sprite)
 		add_child(furnishing,true)
+		if furnishing is Stool: move_child(furnishing, player.get_index())
 		scenery.append(furnishing)
 
 func describe_fixture(subject:Variant, inspect_contents:=true)->Array:

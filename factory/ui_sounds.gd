@@ -11,6 +11,7 @@ var field := preload("res://factory/field_audio.gd").new()
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	bus = preload("res://factory/audio_mix.gd").route(&"Interface")
 	volume_db = -9.0
 	add_child(field)
 	field.requested.connect(_queue.bind(Cue.ACTION))
@@ -23,6 +24,7 @@ func _ready() -> void:
 	get_tree().node_added.connect(_bind_control)
 
 func _bind_control(node: Node) -> void:
+	if node.has_meta(&"audio_preview"): return
 	if node is BaseButton and get_parent().is_ancestor_of(node) and not node.pressed.is_connected(click):
 		node.pressed.connect(click)
 		node.gui_input.connect(_disabled_input.bind(node))

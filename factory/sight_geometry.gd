@@ -95,15 +95,21 @@ static func center(poly: PackedVector2Array) -> Vector2:
 		total += p
 	return total / poly.size()
 
-static func paint(canvas: CanvasItem, poly: PackedVector2Array, tint: Color) -> void:
-	# Convex clipping can leave nearly collinear corners at a jamb. Submit a fan
-	# directly, so very thin pieces do not depend on ear-clipping tolerances.
+# Keep the triangle order and discard thin fans at jambs. Submit the whole
+# layer at once so new fragments do not allocate individual render buffers.
+static func paint_regions(canvas: CanvasItem, polygons: Array[PackedVector2Array], tint: Color) -> void:
+	var vertices := PackedVector2Array()
 	var indices := PackedInt32Array()
-	for i in range(1, poly.size()-1):
-		if (poly[i]-poly[0]).cross(poly[i+1]-poly[0]) > 0.000001:
-			indices.append_array(PackedInt32Array([0, i, i+1]))
+	for poly in polygons:
+		var base := vertices.size()
+		vertices.append_array(poly)
+		for i in range(1, poly.size() - 1):
+			if (poly[i] - poly[0]).cross(poly[i+1] - poly[0]) > 0.000001:
+				indices.append(base)
+				indices.append(base + i)
+				indices.append(base + i + 1)
 	if not indices.is_empty():
-		RenderingServer.canvas_item_add_triangle_array(canvas.get_canvas_item(), indices, poly, PackedColorArray([tint]))
+		RenderingServer.canvas_item_add_triangle_array(canvas.get_canvas_item(), indices, vertices, PackedColorArray([tint]))
 
 static func closest(poly: PackedVector2Array, to: Vector2) -> Vector2:
 	if Geometry2D.is_point_in_polygon(to, poly):

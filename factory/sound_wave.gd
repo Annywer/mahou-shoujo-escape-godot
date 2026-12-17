@@ -31,6 +31,7 @@ func play(cue: Actor.NoiseCue, origin: Vector2, areas: Array[Rect2], loud: bool)
 	# HopAudio and the voice track handle their own cues, including during a balance pause.
 	if SOUNDS.has(cue):
 		var sound := AudioStreamPlayer.new()
+		sound.bus = preload("res://factory/audio_mix.gd").route(&"Effects")
 		sound.stream = SOUNDS[cue]
 		sound.volume_db = -6.0 if loud else -12.0
 		add_child(sound)

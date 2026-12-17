@@ -17,7 +17,7 @@ func _stock_tool(method: int):
 
 func _paused_replacement() -> void:
 	for method in [Method.OIL, Method.CUT]:
-		seed(31415)
+		seed(31416) # Cabinets contain both multi-use oil and a cutting tool.
 		change_scene_to_file(State.Slots.DEBUG_MAP)
 		await scene_changed
 		await physics_frame

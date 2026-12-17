@@ -134,6 +134,8 @@ func _draw() -> void:
 		var player := get_parent() as Actor
 		pose = player.posture
 		proportions = Actor.BODY_PROPORTIONS[pose]
+		if player.on_stool and pixel_mode:
+			lift = Vector2.UP.rotated(-global_rotation) * 3.5
 		if player.bounce_left > 0.0:
 			var t := 1.0 - player.bounce_left / Actor.BOUNCE_SECONDS
 			var first := t < 0.62

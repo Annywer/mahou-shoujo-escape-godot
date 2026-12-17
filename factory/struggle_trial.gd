@@ -65,6 +65,8 @@ var released_until_up := [false, false]
 var axes := [false, false]
 var mouse_keys := false
 var instrument_panel := PanelContainer.new()
+var _entry_tween: Tween
+var _switching_round := false
 var portrait := preload("res://factory/qte_portrait.gd").new()
 @onready var device = $"../../../InputDevice"
 @onready var inspector: Inspector = $"../BodyInspector"
@@ -345,7 +347,10 @@ func _show_modal(slot: StringName = &"") -> void:
 	target_slot = slot if live else inspector.selected
 	portrait.present(inspector.body, target_slot, binding if live else null)
 	shade.show()
-	preload("res://factory/interface_finish.gd").reveal(instrument_panel)
+	if not _switching_round:
+		if _entry_tween and _entry_tween.is_valid():
+			_entry_tween.kill()
+		_entry_tween = Style.reveal(instrument_panel)
 	suspended = false
 	_sync_triggers()
 	_layout_mode()
@@ -375,11 +380,17 @@ func _start_live_method(way: Binding.Method) -> void:
 	if inspector.body.binding_at(point) != previous or not inspector.actor.escape.can_choose_qte_method(point, way):
 		_refresh_tabs()
 		return
+	_restart_round(point, way, previous)
+
+func _restart_round(point: StringName, way: Binding.Method, previous: Binding = null) -> void:
+	# The old action settles and the next starts synchronously in the same modal.
+	_switching_round = true
 	_close()
-	if inspector.body.binding_at(point) == previous:
-		if inspector.selected != point:
+	if not previous or inspector.body.binding_at(point) == previous:
+		if not previous or inspector.selected != point:
 			inspector._select(point)
 		inspector._act(way)
+	_switching_round = false
 
 func _active_board() -> Control:
 	return slip_board if (inspector.actor.escape.slip_round != null if live else practice_mode > 0) else board
@@ -448,9 +459,7 @@ func _switch_target(index: int) -> void:
 	var point: StringName = target_picker.get_item_metadata(index)
 	if point == target_slot or not inspector.body.arm_struggle_choices(inspector.actor.struggle_strength_at).has(point):
 		return
-	_close()
-	inspector._select(point)
-	inspector._act(Binding.Method.STRUGGLE)
+	_restart_round(point, Binding.Method.STRUGGLE)
 
 func _refresh_tabs(layout_changed := false) -> void:
 	if not shade.visible or not binding:

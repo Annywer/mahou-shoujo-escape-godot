@@ -1,6 +1,10 @@
 extends OptionButton
 
-static var settings_path := "user://display.cfg"
+static var _pending := ConfigFile.new()
+static var settings_path := "user://display.cfg":
+	set(path):
+		settings_path = path
+		_pending.clear()
 const BORDERLESS := Vector2i.ZERO
 const EXCLUSIVE := Vector2i(-1, -1)
 
@@ -14,16 +18,38 @@ static func _portrait_default() -> bool:
 	if cfg.load(settings_path) != OK: return fallback
 	return cfg.get_value("portrait", "compatibility", fallback)
 
+static func pixel_pending() -> bool:
+	return _pending.has_section_key("map", "pixel_actor")
+
 static func pixel_enabled() -> bool:
+	if pixel_pending():
+		return _pending.get_value("map", "pixel_actor")
 	var cfg := ConfigFile.new()
-	return cfg.load(settings_path) != OK or cfg.get_value("map", "pixel_actor", true) != false
+	cfg.load(settings_path)
+	return cfg.get_value("map", "pixel_actor", true) != false
 
 static func store_option(section: String, key: String, value: Variant) -> bool:
+	# Keep session changes across scenes and retry them together on the next write.
+	_pending.set_value(section, key, value)
 	var cfg := ConfigFile.new()
 	var result := cfg.load(settings_path)
-	if result != OK and result != ERR_FILE_NOT_FOUND: return false
-	cfg.set_value(section, key, value)
-	return cfg.save(settings_path) == OK
+	var path := ProjectSettings.globalize_path(settings_path)
+	if result == ERR_PARSE_ERROR:
+		# ConfigFile keeps the readable prefix. Preserve the original before repairing it.
+		var backup := path + ".bad." + FileAccess.get_md5(path)
+		if not FileAccess.file_exists(backup) and DirAccess.copy_absolute(path, backup) != OK: return false
+	elif result not in [OK, ERR_FILE_NOT_FOUND]:
+		return false
+	for group in _pending.get_sections():
+		for option in _pending.get_section_keys(group):
+			cfg.set_value(group, option, _pending.get_value(group, option))
+	var temp := path + ".%d.tmp" % OS.get_process_id()
+	if cfg.save(temp) != OK: return false
+	if DirAccess.rename_absolute(temp, path) != OK:
+		DirAccess.remove_absolute(temp)
+		return false
+	_pending.clear()
+	return true
 
 const Sizes := [Vector2i(1024,640), Vector2i(1280,720), Vector2i(1280,800),
 	Vector2i(1440,900), Vector2i(1600,900), Vector2i(1680,1050), Vector2i(1920,1080),

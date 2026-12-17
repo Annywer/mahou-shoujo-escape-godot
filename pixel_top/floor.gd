@@ -15,6 +15,24 @@ const Stencil:=preload("res://pixel_top/stencil.png")
 func _ready()->void:
 	super()
 	_apply_pixel_finishes()
+	# Geometry stays fixed until the next level. Separate canvas items let Godot
+	# cull offscreen runs without rebuilding visible walls as the camera moves.
+	for door in active_plan.doors:
+		var threshold := _add_layer()
+		threshold.draw.connect(_paint_threshold.bind(threshold,door))
+	if wall_casts_shadow:
+		var shadows := _add_layer()
+		shadows.draw.connect(_paint_shadows.bind(shadows))
+	for wall in walls:
+		var run := _add_layer()
+		run.draw.connect(_paint_wall.bind(run,wall))
+	var details := _add_layer()
+	details.draw.connect(_draw_details.bind(details))
+
+func _add_layer() -> Node2D:
+	var layer := Node2D.new()
+	add_child(layer)
+	return layer
 
 func _apply_pixel_finishes()->void:
 	texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
@@ -88,52 +106,54 @@ func _axis_arms(pos:int, runs:Array, before:int, after:int) -> int:
 			if run.y > pos: mask |= after
 	return mask
 
-func _draw_joint(center:Vector2, mask:int) -> void:
+func _draw_joint(canvas:Node2D,center:Vector2, mask:int) -> void:
 	var src := Vector2((mask % 4)*40,(mask >> 2)*40)
-	draw_texture_rect_region(WallJoints,Rect2(center-Vector2.ONE*WALL*0.5,Vector2.ONE*WALL),Rect2(src,Vector2(40,40)))
+	canvas.draw_texture_rect_region(WallJoints,Rect2(center-Vector2.ONE*WALL*0.5,Vector2.ONE*WALL),Rect2(src,Vector2(40,40)))
 
-func _draw_wall(wall:Rect2)->void:
+func _paint_wall(canvas:Node2D,wall:Rect2)->void:
 	var vertical:=wall.size.y>wall.size.x
 	var span:=maxf(wall.size.x,wall.size.y)
 	var count:=maxi(1,roundi(span/75.0))
 	var length:=span/count
 	var origin:=wall.position+Vector2(WALL,0) if vertical else wall.position
-	draw_set_transform(origin,PI*.5 if vertical else 0.)
+	canvas.draw_set_transform(origin,PI*.5 if vertical else 0.)
 	for i in count:
-		draw_texture_rect(Wall,Rect2(i*length,0,length,WALL),false)
+		canvas.draw_texture_rect(Wall,Rect2(i*length,0,length,WALL),false)
 		if length > WALL*3.5:
-			_draw_panel_seat(Vector2((i+0.5)*length,WALL*.5),i%3 == 0)
+			_draw_panel_seat(canvas,Vector2((i+0.5)*length,WALL*.5),i%3 == 0)
 	for i in range(1,count):
-		_draw_joint(Vector2(i*length,WALL*.5),10)
-	draw_set_transform(Vector2.ZERO)
+		_draw_joint(canvas,Vector2(i*length,WALL*.5),10)
 
 # Keep flush fasteners inside straight caps, away from the corner tiles.
-func _draw_panel_seat(center: Vector2, slotted: bool) -> void:
+func _draw_panel_seat(canvas:Node2D,center: Vector2, slotted: bool) -> void:
 	var panel := Rect2(center-Vector2(4,2.5), Vector2(8,5))
-	draw_rect(panel,Color("#748887"))
-	draw_rect(panel.grow(-.32),Color("#97a59b"))
+	canvas.draw_rect(panel,Color("#748887"))
+	canvas.draw_rect(panel.grow(-.32),Color("#97a59b"))
 	for x in [-3.0,3.0]:
-		draw_rect(Rect2(center+Vector2(x-.3,-.35),Vector2(.65,.7)),Color("#586d70"))
+		canvas.draw_rect(Rect2(center+Vector2(x-.3,-.35),Vector2(.65,.7)),Color("#586d70"))
 	if slotted:
 		for x in [-1.2,0.,1.2]:
-			draw_rect(Rect2(center+Vector2(x-.26,-1.2),Vector2(.52,2.4)),Color("#607678"))
+			canvas.draw_rect(Rect2(center+Vector2(x-.26,-1.2),Vector2(.52,2.4)),Color("#607678"))
 
 func _draw()->void:
-	super()
 	if patches.is_empty():return
-	_draw_wall_connections()
+	_draw_surface()
+
+func _draw_details(canvas:Node2D)->void:
+	if patches.is_empty():return
+	_draw_wall_connections(canvas)
 	for site in service_sites():
 		var size:=SERVICE_SIZE
-		draw_texture_rect(Service,Rect2(world(site[0],site[1])-size*.5,size),false)
+		canvas.draw_texture_rect(Service,Rect2(world(site[0],site[1])-size*.5,size),false)
 	# The yellow loading stripe follows the workbench wall, leaving the aisle open.
 	var rail:=local_world("旧工具间",100,341)
-	draw_line(rail,rail+Vector2(114,0),Color("#95a58a"),.55)
+	canvas.draw_line(rail,rail+Vector2(114,0),Color("#95a58a"),.55)
 	for i in 15:
 		var tick:=rail+Vector2(i*8,1.5)
-		draw_line(tick,tick+Vector2(3,0),Color("#a7a081"),.65)
+		canvas.draw_line(tick,tick+Vector2(3,0),Color("#a7a081"),.65)
 	var at:=local_world("旧工具间",132,361)
-	draw_texture_rect(Stencil,Rect2(at,Vector2(42,14)),false,Color(1,1,1,.82))
+	canvas.draw_texture_rect(Stencil,Rect2(at,Vector2(42,14)),false,Color(1,1,1,.82))
 
-func _draw_wall_connections()->void:
+func _draw_wall_connections(canvas:Node2D)->void:
 	for point:Vector2i in wall_connections:
-		_draw_joint(Vector2(point)/GRID_PRECISION,wall_connections[point])
+		_draw_joint(canvas,Vector2(point)/GRID_PRECISION,wall_connections[point])

@@ -7,6 +7,7 @@ const DebugScene := "res://pixel_top/debug_factory.tscn"
 const Portrait := preload("res://factory/art/title_character.png")
 const Matte := preload("res://factory/title_character.gdshader")
 var character := Sprite2D.new()
+const AudioMenu := preload("res://factory/audio_menu.gd")
 const DisplayOptions := preload("res://factory/display_options.gd")
 const Device := preload("res://factory/input_device.gd")
 const Finish := preload("res://factory/interface_finish.gd")
@@ -24,6 +25,7 @@ const Loot := preload("res://factory_loot.gd")
 const Alert := preload("res://factory/alert_rules.gd")
 
 func _ready() -> void:
+	AudioMenu.Mix.route(&"Master")
 	get_window().title = "魔法少女又白给了 · " + $Menu/Location.text
 	character.texture = Portrait
 	character.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -124,6 +126,19 @@ func _ready() -> void:
 		_style_button(action, false)
 		action.size = Vector2(91,46)
 	_style_button(abilities, false)
+	var audio := Button.new()
+	audio.name = "Audio"
+	audio.text = "音量"
+	audio.position = Vector2(292,58)
+	audio.size = Vector2(108,50)
+	audio.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	audio.add_theme_font_override("font", $Menu/Location.get_theme_font("font"))
+	audio.add_theme_font_size_override("font_size", 22)
+	audio.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	_style_button(audio, false)
+	$Menu.add_child(audio)
+	audio.draw.connect(func(): AudioMenu.speaker(audio, Vector2(26,25), AudioServer.is_bus_mute(0), Finish.Highlight))
+	audio.pressed.connect(_open_audio.bind(audio))
 	_guide_link("图鉴", 403, false)
 	_guide_link("帮助", 530, true)
 	abilities.pressed.connect(_open_abilities)
@@ -152,13 +167,17 @@ func _add_compat_switch() -> void:
 	button.add_theme_stylebox_override("normal",Finish.box(Color("#161d34"),Color("#444966"),12,4,5))
 	button.button_pressed = DisplayOptions.portrait_compat
 	button.toggled.connect(func(enabled: bool):
-		if DisplayOptions.store_option("portrait","compatibility",enabled):
-			DisplayOptions.portrait_compat = enabled
-		else:
-			button.set_pressed_no_signal(DisplayOptions.portrait_compat)
-			button.text = "保存失败"
+		DisplayOptions.portrait_compat = enabled
+		if not DisplayOptions.store_option("portrait","compatibility",enabled):
+			push_warning("Could not save portrait compatibility mode.")
 	)
 	$Menu.add_child(button)
+
+func _open_audio(origin: Button) -> void:
+	$Menu.hide()
+	var menu := AudioMenu.new()
+	menu.closed.connect(func(): $Menu.show(); origin.queue_redraw(); origin.grab_focus())
+	add_child(menu)
 
 func _open_saves() -> void:
 	$Menu.hide()

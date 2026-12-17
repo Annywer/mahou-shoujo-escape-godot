@@ -28,6 +28,11 @@ func run() -> void:
 	await scene_changed
 	await process_frame
 	tap(current_scene.get_node("Menu/Actions/Start"))
+	await process_frame
+	var talents = current_scene.get_child(-1)
+	tap(talents.skill_panel.next_button)
+	await process_frame
+	tap(talents.save_button)
 	await scene_changed
 	await process_frame
 	var p: Actor = current_scene.player

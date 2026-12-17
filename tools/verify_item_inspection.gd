@@ -90,6 +90,7 @@ func check_contents() -> void:
 	for i in range(box.loot.size()-1,1,-1): stage.finish_box_pickup(box,box.loot[i],true)
 	await refresh()
 	tap(panel.buttons[second])
+	stage._advance_hold(2.0)
 	await refresh()
 	check(actor.inventory.remove_at(actor.Inventory.Slot.LEFT_HAND) == second and not detail.visible, "tap outside lens takes the row")
 

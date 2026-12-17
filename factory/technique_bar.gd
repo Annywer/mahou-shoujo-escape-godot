@@ -58,7 +58,7 @@ func _ready() -> void:
 				box.set_corner_radius_all(3)
 				button.add_theme_stylebox_override(state,box)
 			switches.add_child(button)
-		mode.tooltip_text = "切换近战与远程。远程向面朝方向发射，冷却 %s 秒。" % str(actor.skill_cooldown(Actor.Techniques.WAVE_COOLDOWN))
+		mode.tooltip_text = "切换近战与远程。波动拳向前发射，冷却 %s 秒。" % str(actor.skill_cooldown(Actor.Techniques.WAVE_COOLDOWN))
 		boost.tooltip_text = "魔力强化 · 每拳 5 魔力，伤害 +50%，击退更远。"
 		boost.visible = actor.techniques.wave_rank >= 3
 		mode.toggled.connect(func(on): actor.techniques.ranged = on)
@@ -78,7 +78,7 @@ func _labels() -> void:
 	punch.text = title if device.using_touch else "%s  %s" % ["LT" if device.using_gamepad else "J",title]
 	kick.text = "飞踢" if device.using_touch else "%s  飞踢" % ("RT" if device.using_gamepad else "K")
 	punch.tooltip_text = "近战自动瞄准，远程朝前发射。按住连续出拳。" if actor.techniques.wave_rank else "自动瞄准最近的敌人，按住连打"
-	kick.tooltip_text = "自动瞄准最近的敌人。附近没有目标时向前踢。"
+	kick.tooltip_text = "飞踢瞄准前方最近的敌人，无目标时向前踢。"
 
 func _blocked_input(event: InputEvent, move: Move) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:

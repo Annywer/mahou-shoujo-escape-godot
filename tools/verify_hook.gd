@@ -290,8 +290,8 @@ func run() -> void:
 	check(high.finished and right.hook_assisted and not strap.hook_assisted, "side shift hits right shoulder without selecting it")
 	hook._physics_process(0.01)
 	check(right.hook_assisted, "assistance survives standing on opposite side within contact")
-	hook.release()
 	if not high.finished: high._close()
+	await _tap_release(hud, hook, right)
 	p.apply_fitted_posture(p.Posture.CROUCHING, start_pos)
 	hook.mount_height = hook.Height.MEDIUM
 	await process_frame
@@ -371,6 +371,36 @@ func run() -> void:
 	await create_timer(0.4).timeout
 	print("HOOK ", checks, " checks ", errors, " errors")
 	quit(int(errors > 0))
+
+func _tap_release(hud, hook, strap) -> void:
+	await process_frame
+	await process_frame
+	var stage = current_scene
+	var p = stage.player
+	var slot: int = stage.interaction_slot(hook)
+	check(slot == hook.RELEASE_SLOT and not hook.can_use(p) and stage.interaction_slot(hook, true) < 0,
+			"shoulder: only the primary release action is available")
+	check(hud.prompt_target == hook and hud.door_prompt.is_visible_in_tree() and "脱钩" in hud.door_prompt.text and
+			not stage.needs_hold(hook, slot), "shoulder: immediate release prompt even with the other shoulder available")
+	check(not stage._finish_interaction(p.hook_sources[1], slot, &"interact") and not stage._finish_interaction(hook, 0, &"interact")
+			and strap.hook_assisted and not hud.hook_trial, "shoulder: wrong fixture and stale catch rejected")
+	var durability: float = strap.slip_durability
+	await capture("hook-caught")
+	var history = hud.event_log.entries
+	var before: int = history.size()
+	tap(hud.door_prompt)
+	check(not strap.hook_assisted and strap.slip_durability == durability and p.body.binding_at(&"shoulder_right") == strap and
+			not hud.hook_trial and hook.can_use(p), "shoulder: tap clears assistance without slipping or starting a trial")
+	tap(hud.door_prompt)
+	check(not hud.hook_trial and not stage._finish_interaction(hook, slot, &"interact") and
+			history.size() == before + 1 and history.back().cue == &"release", "shoulder: stale release neither repeats nor reopens the trial")
+	await process_frame
+	await process_frame
+	check(hud.prompt_target == hook and "使用挂钩" in hud.door_prompt.text, "shoulder: normal prompt returns")
+	await capture("hook-released")
+	tap(hud.door_prompt)
+	check(hud.hook_trial != null, "shoulder: fresh tap starts the next trial")
+	if hud.hook_trial: hud.hook_trial._close()
 
 func _check_trial_messages() -> void:
 	var hud = current_scene.get_node("Overlay/Location")
@@ -588,6 +618,18 @@ func _check_pulls(slots) -> void:
 	check(p.position.distance_to(foot) > 1 and p.zipper_hook == hook, "small lateral travel")
 	p.marker.global_rotation += PI
 	var data = State.capture(current_scene)
+	var held = p.body.binding_at(Sleeve)
+	var at_half: Vector2 = p.position
+	var turned: float = p.marker.global_rotation
+	var key_event := InputEventKey.new()
+	key_event.physical_keycode = KEY_E
+	for down in [true, false]:
+		key_event.pressed = down
+		root.push_input(key_event, true)
+	check(not p.zipper_hook and not held.zipper_open and p.body.binding_at(Sleeve) == held and
+			p.position == at_half and p.posture == p.Posture.SITTING and p.marker.global_rotation == turned,
+			"E: release a turned half-pull in place without opening the sleeve")
+	check(not State.capture(current_scene).actor.has("zipper"), "manual release clears saved zipper")
 	var bad = data.duplicate(true)
 	bad.actor.zipper.origin = Vector2.INF
 	check(not slots._can_restore(bad), "reject invalid pull origin")
@@ -612,6 +654,8 @@ func _check_pulls(slots) -> void:
 	p.apply_fitted_posture(p.Posture.SITTING,foot)
 	check(hook.attach(p,Sleeve), "catch from seated again")
 	p.set_posture(p.Posture.STANDING)
+	check(p.posture_target >= 0 and current_scene.interaction_slot(hook) < 0 and
+			not current_scene._finish_interaction(hook, hook.RELEASE_SLOT, &"interact"), "rise blocks a late release request")
 	for i in 180:
 		if p.posture_target < 0: break
 		p._update_motion(0.05)

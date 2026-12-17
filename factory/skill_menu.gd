@@ -30,7 +30,9 @@ var next_button: Button
 var title: Label
 var icon: TextureRect
 var status: Label
+var tape: TextureRect
 var progress: Label
+var goal: Label
 var rank_labels: Array[Label] = []
 var descriptions: Array[Label] = []
 var note: Label
@@ -47,8 +49,7 @@ func _ready() -> void:
 	plus = menu._button(self, Rect2(852, 25, 54, 52), "＋", _adjust.bind(1))
 	minus.accessibility_name = "退回一个空闲的额外技能位"
 	plus.accessibility_name = "用一点天赋增加一个技能位"
-	free = menu._label(self, Rect2(950, 14, 306, 38), "", 22, Style.Gold)
-	menu._label(self, Rect2(950, 52, 310, 34), "1 点天赋换 1 位，最多 %d 位" % Skills.MAX_SLOTS, 18, Style.Quiet)
+	free = menu._label(self, Rect2(950, 25, 306, 52), "", 22, Style.Gold)
 	for group in Skills.GROUPS:
 		_make_group(group, tabs.size())
 	_make_detail()
@@ -117,8 +118,9 @@ func _make_detail() -> void:
 	icon = menu._icon(self, Vector2(751, 135), null, 66)
 	title = menu._label(self, Rect2(838, 123, 370, 52), "", 30, Style.Paper, HORIZONTAL_ALIGNMENT_LEFT, true)
 	status = menu._label(self, Rect2(840, 174, 415, 36), "", 19, Style.Mint)
-	progress = menu._label(self, Rect2(754, 626, 503, 40), "", 20, Style.Gold)
-	progress.mouse_filter = Control.MOUSE_FILTER_PASS
+	tape = menu._icon(self, Vector2(755, 628), null, 36)
+	progress = menu._label(self, Rect2(804, 626, 318, 40), "", 20, Style.Gold)
+	goal = menu._label(self, Rect2(1125, 626, 130, 40), "", 20, Style.Print, HORIZONTAL_ALIGNMENT_RIGHT)
 	for i in 3:
 		var y := RankTop + i * RankStep
 		rank_labels.append(menu._label(self, Rect2(784, y, 72, 108), "%d 级" % (i + 1), 20))
@@ -147,14 +149,14 @@ func _toggle(i: int) -> void:
 
 func _refresh_loadout() -> void:
 	used = Skills.cost(build.skills)
-	free.text = "剩余天赋点　%d" % build.remaining()
+	free.text = "可用天赋点　%d" % build.remaining()
 	capacity.text = "%d / %d" % [used, build.capacity()]
 	menu.skill_button.tooltip_text = "已用技能位　" + capacity.text
 	minus.disabled = not build.can_adjust_slots(-1)
 	plus.disabled = not build.can_adjust_slots(1)
 	minus.tooltip_text = "退回 1 点天赋" if not minus.disabled else ("技能位已占满" if build.extra_slots else "基础技能位不能退回")
-	plus.tooltip_text = "增加 1 个技能位" if not plus.disabled else "天赋点不足"
-	if build.capacity() == Skills.MAX_SLOTS: plus.tooltip_text = "技能位已达上限"
+	plus.tooltip_text = "1 点天赋增加 1 个技能位（上限 %d）" % Skills.MAX_SLOTS if not plus.disabled else "天赋点不足"
+	if build.capacity() == Skills.MAX_SLOTS: plus.tooltip_text = "技能位已满（%d）" % Skills.MAX_SLOTS
 	empty.visible = build.skills.is_empty()
 	var named := build.skills.size() <= 5
 	var step := mini(178, 752 / maxi(1, build.skills.size()))
@@ -198,29 +200,31 @@ func _select(index: int) -> void:
 		switches[i].visible = show_row and levels[i] > 0
 		rows[i].set_pressed_no_signal(i == index)
 	var level := levels[index]
-	var goals := Skills.thresholds(id)
 	icon.texture = icons[index]
 	title.text = Skills.NAMES[id]
 	var state := "已装备" if build.skills.has(id) else ("未装备" if level else "未学会")
 	status.text = "%s　·　占 %d 位" % [state, Skills.COST[id]]
 	if level: status.text = "%d 级　·　" % level + status.text
 	status.add_theme_color_override("font_color", Style.Mint if build.skills.has(id) else Style.Quiet)
-	progress.tooltip_text = Skills.progress(build.progress.tapes.get(id, 0), id)
-	if level == 0:
-		progress.text = "带出 %d 盘同名录像带即可学会" % goals[0]
-	elif level == 3:
-		progress.text = "已满级"
-	else:
-		var missing: int = goals[level] - build.progress.tapes[id]
-		progress.text = "再带出 %d 盘同名录像带，升至 %d 级" % [missing, level + 1]
+	var count: int = build.progress.tapes.get(id, 0)
+	tape.texture = preload("res://factory_loot.gd").Tapes[category]
+	progress.text = "已满级" if level == 3 else "带出同名录像带　" + Skills.progress(count, id)
+	progress.add_theme_color_override("font_color", Style.Mint if level == 3 else Style.Gold)
+	goal.text = ["→ 学会", "→ 2 级", "→ 3 级", ""][level]
+	progress.accessibility_name = progress.text + " " + goal.text
 	for i in 3:
 		var current := i + 1 == level
 		rank_labels[i].add_theme_color_override("font_color", Style.Gold if current else Style.Quiet)
-		descriptions[i].text = Skills.rank_effect(id, i + 1)
-		descriptions[i].add_theme_color_override("font_color", Style.Paper if current else Style.Quiet)
-	note.text = "升级后保留之前的效果。" if id in [&"eye",&"sense",&"focus",&"affinity",&"wave",&"toes",&"luck"] else Skills.CONTEXT.get(id, "")
-	if id == &"breath": note.text = "体力恢复加成最高为 25%。"
-	if id == &"blade": note.text = "需同时携带魔力刃。"
+		var effect := Skills.rank_effect(id, i + 1)
+		var label := descriptions[i]
+		label.accessibility_name = effect
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if id == &"current" else HORIZONTAL_ALIGNMENT_LEFT
+		label.text = "%d%%" % roundi(100 * Skills.CONVERSION[i + 1]) if id == &"current" else effect
+		label.add_theme_color_override("font_color", Style.Paper if current else Style.Quiet)
+	note.text = "保留低级效果" if id in [&"eye",&"sense",&"focus",&"affinity",&"wave",&"toes",&"luck"] else Skills.CONTEXT.get(id, "")
+	if id == &"current": note.text = "震动装备消耗的电量按比例转为魔力。"
+	if id == &"breath": note.text = "未堵嘴时，体力恢复 +25%。"
+	if id == &"blade": note.text = "需携带「魔力刃」"
 	queue_redraw()
 
 func _meter(rect: Rect2, amount: int, total: int, ink: Color) -> void:
@@ -263,5 +267,10 @@ func _paint() -> void:
 	draw_line(top, top + Vector2.DOWN * 2 * RankStep, Style.Edge, 2)
 	for i in 3:
 		var point := top + Vector2.DOWN * RankStep * i
+		if id == &"current":
+			var bar := Rect2(857, point.y - 6, 296, 12)
+			draw_rect(bar, Style.Edge)
+			bar.size.x *= Skills.CONVERSION[i + 1]
+			draw_rect(bar, Style.Gold if i == active else Style.Quiet)
 		draw_circle(point, 9, Color("#222a45"), true, -1, true)
 		Art.diamond(self, point, 8, Style.Gold if i == active else Style.Quiet, level > i)

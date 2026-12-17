@@ -9,6 +9,7 @@ const Binding := preload("res://player/restraint.gd")
 # Turning the other way still allows shoulder assistance.
 const SLOTS := [Binding.SUIT_FRONT, Binding.SUIT_BACK, &"armbinder"] + Binding.HOOK_ASSISTS
 const ART_RECT := Rect2(-5.5, -3, 11, 11)
+const RELEASE_SLOT := 1
 const PULL_DISTANCE := 3.0
 const FORCE_SPEED := 1.5
 const SIDE_SPEED := 15.0
@@ -38,15 +39,25 @@ func interaction_point() -> Vector2:
 func can_use(actor) -> bool:
 	return first_available(actor) != &""
 
+func attached_to(actor) -> bool:
+	return _attached != null and _actor == actor and actor.body.binding_at(_slot) == _attached \
+		and (actor.zipper_hook == self or _attached.assist_hook == self)
+
+func _busy(actor) -> bool:
+	return actor.escape.target != null or actor.in_jump() or actor.step.active or actor.grip_owner() != null
+
+func can_release(actor) -> bool:
+	return attached_to(actor) and not _busy(actor)
+
 func first_available(actor) -> StringName:
-	if actor.zipper_hook or actor.escape.target or actor.in_jump() or actor.step.active or actor.grip_owner():
+	if _attached or actor.zipper_hook or _busy(actor):
 		return &""
 	for slot: StringName in SLOTS:
 		if available(actor, slot): return slot
 	return &""
 
-func interaction_label(_actor, _index: int) -> String:
-	return "使用挂钩"
+func interaction_label(actor, _index: int) -> String:
+	return "脱钩" if attached_to(actor) else "使用挂钩"
 
 func contacts(actor, part: StringName) -> bool:
 	if (actor.global_position - global_position).dot(inward) < 0.0:
@@ -131,11 +142,17 @@ func _valid_zipper() -> bool:
 	return is_instance_valid(_actor) and not _actor.being_escorted and _actor.body.binding_at(_slot) == _attached \
 		and not _actor.body.covered_by_suit(_slot) and _attached.can_unzip(_slot) and _actor.global_position.distance_to(pull_origin) <= PULL_DISTANCE + 0.05
 
+func _above_latch(pose: int) -> bool:
+	return _actor._contact_heights(_attached.hook_target(_slot).profile, pose) > initial_height
+
+func supports_rise(target: int) -> bool:
+	return _valid_zipper() and _above_latch(target)
+
 func posture_settled() -> void:
 	if not _valid_zipper():
 		release()
 		return
-	if _actor._contact_heights(_attached.hook_target(_slot).profile) > initial_height:
+	if _above_latch(_actor.posture):
 		# Only a sustained pull during the rise turns an ordinary release into a snap.
 		var offset: Vector2 = _actor.global_position - pull_origin
 		var intent: Vector2 = _actor.tethered_motion(_actor.get_physics_process_delta_time())

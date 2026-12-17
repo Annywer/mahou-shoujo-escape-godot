@@ -80,6 +80,14 @@ func fit_center(pose: int, center: Vector2, heading: float, allow_recenter: bool
 	var space := _prepare_query(_shapes[pose], _actor.collision_mask, ignored)
 	return _fit(space, center, heading, allow_recenter)
 
+func clear_path_to_seat(target: PhysicsBody2D) -> bool:
+	var space := _prepare_query(shape, _actor.collision_mask, target.get_rid())
+	_query.transform = global_transform
+	_query.motion = target.global_position - global_position
+	var clear := space.cast_motion(_query)[0] >= 1.0
+	_query.motion = Vector2.ZERO
+	return clear
+
 func _fit(space: PhysicsDirectSpaceState2D, center: Vector2, heading: float, allow_recenter: bool) -> Vector2:
 	var at := center
 	for attempt in 6:

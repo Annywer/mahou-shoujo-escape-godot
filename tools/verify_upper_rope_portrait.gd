@@ -523,6 +523,67 @@ func _check_accessory() -> void:
 	body.nipple_rings = false
 	_ring_layer(false, "rings: removing in preview leaves no overlay")
 
+func _check_masks() -> void:
+	# Isolate the plates from the live HUD's item notices and the fitting window.
+	var layer := CanvasLayer.new()
+	layer.layer = 100
+	root.add_child(layer)
+	var view := Portrait.new()
+	layer.add_child(view)
+	view.set_process(false)
+	view.size = Vector2(280, 720)
+	var family := body.primary_family
+	body.primary_family = Binding.Family.ROPE
+	var garter := view.garter.surface.material as ShaderMaterial
+	var belt := view.belt.surface.material as ShaderMaterial
+	check(garter.shader != belt.shader and garter.shader != view.cloth_material.shader and
+			belt.shader != view.cloth_material.shader, "separate leg and waist masks")
+	for bound in [false, true]:
+		if bound: check(body.equip_upper_rope(0, 2), "strap with upper ropes")
+		check(body.wear_garter(), "wear thigh strap")
+		view.show_equipment(body)
+		check(view.garter.surface.is_visible_in_tree() and
+				garter.get_shader_parameter(&"garter_pose") == (1 if bound else 2), "leg strap follows arm pose")
+		if graphics:
+			var after := await _render(view.get_global_rect())
+			view.garter.hide()
+			var before := await _render(view.get_global_rect())
+			view.garter.show()
+			var surface := root.get_final_transform() * view.figure.surface.get_global_transform_with_canvas()
+			surface.origin -= (root.get_final_transform() * view.get_global_rect()).position.floor()
+			var changed := _changes(before, after, Rect2i(surface * Rect2(60, 1150, 290, 130)))
+			var total := _changes(before, after, Rect2i(Vector2i.ZERO, after.get_size()))
+			check(changed > 8 and changed == total, "leg strap changes only the thigh %s: %d/%d" % [bound, changed, total])
+		body.take_off(&"thigh_root")
+	body.remove_upper_rope()
+	body.equip_binding(&"ankle")
+	body.equip_binding(&"vagina_outer")
+	for bound in [false, true, false]:
+		if bound: check(body.equip_upper_rope(0, 2), "waist with upper ropes")
+		elif body.upper_rope: body.remove_upper_rope()
+		view.show_equipment(body)
+		check(view.belt.current and belt.get_shader_parameter(&"waist_y_only") == (not bound),
+				"standalone waist crop follows upper ropes")
+		if not graphics: continue
+		# Toggle only this plate, preserving the pose, worn items and current upper wrap.
+		var pose := view.figure.surface.get_global_transform_with_canvas()
+		var area := pose * Rect2(70, 780, 530, 420)
+		var shown := await _render(area)
+		view.belt.hide()
+		var hidden := await _render(area)
+		view.belt.show()
+		var height := shown.get_height()
+		var width := shown.get_width()
+		# The Y branches legitimately rise along both flanks even without a wrap.
+		var top := _changes(shown, hidden, Rect2i(width / 4, 0, width / 2, height / 3))
+		var bottom := _changes(shown, hidden, Rect2i(0, height / 2, width, height / 2))
+		check(bottom > 8 and (top > 8 if bound else top == 0),
+				"waist strands and upper anchor %s: %d/%d" % [bound, top, bottom])
+	body.take_off(&"vagina_outer")
+	body.take_off(&"ankle")
+	body.primary_family = family
+	layer.free()
+
 func _check_framing() -> void:
 	# Match the narrow HUD in the report, then switch the same mesh to a wide trial.
 	var view := Portrait.new()
@@ -689,6 +750,7 @@ func run() -> void:
 		await _matrix()
 		if graphics: _check_pixels()
 		await _check_mark()
+		await _check_masks()
 		await _check_accessory()
 		_check_framing()
 		_check_motion()

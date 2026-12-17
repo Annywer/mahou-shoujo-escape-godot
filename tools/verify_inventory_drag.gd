@@ -5,7 +5,54 @@ const Drag := preload("res://factory/inventory_drag.gd")
 const Left := Inventory.Slot.LEFT_HAND
 const Right := Inventory.Slot.RIGHT_HAND
 
+func check_pocket_touch(stage, bar) -> void:
+	var actor = stage.get_node("Player")
+	var bag: Inventory = actor.inventory
+	var recording = stage.Loot.recording(&"sense", 1)
+	var pocket := Inventory.Slot.size()
+	actor.mana = 30
+	var papers = stage.Loot.document(0)
+	papers.quantity = 11
+	bag.pockets[1] = papers
+	actor.body.equip_binding(&"mid_thigh")
+	bag.select(Right)
+	check(bag.receive(recording, Right, actor.held_height(Right), actor.held_height(Right)), "recording in right hand")
+	await refresh()
+	tap(bar.manipulate)
+	await refresh()
+	var hand: Vector2 = bar.buttons[Right].get_global_rect().get_center()
+	var store: Vector2 = bar.buttons[pocket].get_global_rect().get_center()
+	var leg: Vector2 = bar.buttons[Inventory.THIGH_START].get_global_rect().get_center()
+	var release := Vector2(leg.x - 4, store.y + 33)
+	check(bar.manipulate.button_pressed and bar.buttons[Inventory.THIGH_START].get_global_rect().has_point(release), "touch preview above thigh slot with control active")
+	var mana: float = actor.mana
+	await swipe(hand, release)
+	check(bag.pockets[0] == recording and not bag.item_at(Right) and not bag.thighs[0] and bag.pockets[1] == papers and actor.mana == mana - actor.POCKET_COST, "touch preview on pocket wins over unavailable thigh slot")
+	if bag.pockets[0] != recording: return
+	await swipe(bar.buttons[pocket].get_global_rect().get_center(), hand)
+	check(bag.item_at(Right) == recording and actor.mana == mana - 2 * actor.POCKET_COST, "touch withdraws recording once")
+	await swipe(hand, bar.buttons[pocket + 1].get_global_rect().get_center())
+	check(bag.item_at(Right) == recording and not bag.pockets[0] and bag.pockets[1] == papers, "direct drop on occupied pocket never redirects")
+	await mouse_drag(hand, leg)
+	check(bag.item_at(Right) == recording and not bag.pockets[0], "mouse keeps exact target in control mode")
+	tap(bar.manipulate)
+	await refresh()
+	await swipe(hand, leg)
+	check(bag.thighs[0] == recording and not bag.pockets[0], "ordinary touch still stores in thigh slot")
+	await swipe(leg, hand)
+	check(bag.item_at(Right) == recording, "ordinary touch withdraws from thigh slot")
+	actor.mana = actor.POCKET_COST - 1
+	tap(bar.buttons[pocket])
+	await refresh()
+	check(bag.item_at(Right) == recording and actor.mana == actor.POCKET_COST - 1, "touch deposit requires mana")
+	actor.mana = actor.POCKET_COST
+	tap(bar.buttons[pocket])
+	await refresh()
+	check(bag.pockets[0] == recording and not bag.item_at(Right) and actor.mana == 0, "tap empty pocket stores selected item once")
+
 func run() -> void:
+	root.size = Vector2i(1280, 576)
+	await process_frame
 	var stage = load(preload("res://factory/save_slots.gd").DEBUG_MAP).instantiate()
 	var actor = stage.get_node("Player")
 	actor.build.points = Vector3i(4, 3, 5)
@@ -60,6 +107,7 @@ func run() -> void:
 	await refresh()
 	await swipe(held, ground)
 	check(not bag.item_at(Left), "ordinary ground drop remains available")
+	await check_pocket_touch(stage, bar)
 	unload_current_scene()
 	await create_timer(0.55).timeout
 	print("Inventory drag checks ", checks, " errors ", errors)

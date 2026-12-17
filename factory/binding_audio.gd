@@ -8,6 +8,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	stream = Tension
 	# The original recording peaks around -22 dBFS before gain.
+	bus = preload("res://factory/audio_mix.gd").route(&"Effects")
 	volume_db = 11.0
 	max_polyphony = 2
 

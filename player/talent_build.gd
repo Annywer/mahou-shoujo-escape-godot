@@ -42,27 +42,43 @@ const BURST := preload("res://player/burst_spell.tres")
 const BLADE := preload("res://player/blade_spell.tres")
 const TELEPORT := preload("res://player/teleport_spell.tres")
 const OPTIONS := [MUSCLE, DECOY, INVISIBLE, CALM, REMOTE, BURST, BLADE, TELEPORT]
-const HINTS := ["瞬发。接下来 3 次挣扎，力量和灵巧各 +2。", "在原地留下替身，持续 90 秒。巡逻的敌人会优先查看替身。", "隐身 15 秒，可穿过敌人。现身后冷却 30 秒。", "10 秒内快感降至施法时的 20%，期间停止增长。", "替换开锁术，可点选视野内的锁。", "对选定位置周围的敌人造成伤害。", "在身边随机生成一把魔力小刀。可切割 2 次，用完才能再召唤。", "随机传送到基地内一处房间或走廊。"]
+const KNIFE_HINT := "魔力刃召唤一把小刀，可切割 %d 次。小刀最多同时存在两把，收押时消失。"
+const HINTS := [
+	"下 3 次挣扎时，力量和灵巧各 +2。",
+	"替身留在原地 90 秒，吸引巡逻敌人。",
+	"隐身 15 秒，期间可穿过敌人。",
+	"快感在 10 秒内降至施法时的 20%，期间停止增长。",
+	"高级开锁术替换开锁术，可打开视野内的锁。",
+	"爆炸对目标位置周围的敌人造成伤害。",
+	KNIFE_HINT % 2,
+	"随机传送到基地内的房间或走廊。"
+]
 const PATH := "user://talents.cfg"
 static var storage_path := PATH
 const NAMES := ["力量", "灵巧", "法力"]
 const NOTES := [
-	"提高近战和挣扎伤害，加快体力恢复。",
-	"更早尝试滑脱，换姿势更快，更不易摔倒。",
-	"加快咏唱和回魔，每点增加 1 个法术位。"
+	"力量提高近战和挣扎伤害，加快体力恢复。",
+	"灵巧提高滑脱门槛，加快换姿，降低摔倒风险。",
+	"法力加快咏唱和回魔，每点加 1 个法术位。"
 ]
 const TRAITS := ["独力起身", "强力挣脱", "巧手", "稳步", "空间背包与瞬发", "精通咏唱"]
 const DETAILS := [
-	"没穿高跟鞋时，仰躺也能直接站起。双腿绑得越紧，起身越费体力。",
-	"挣扎时，自己造成的最终伤害 +50%。",
-	"撬锁可多失误 1 次。仰躺时手能碰到脚掌和脚趾，日式后缚、后手观音缚除外。",
-	"基础移速 +20%，摔倒上限固定为 200，快感不影响平衡。巧手额外能碰到脚踝。",
-	"获得 2 格空间背包，每次存取消耗 5 点魔力。魔法弹点按瞬发，长按蓄力。",
-	"每点法力额外增加 5% 施法成功率。咏唱时间缩短 20%。"
+	"不穿高跟鞋时，你能从仰躺直接站起。腿部拘束等级越高，起身越费体力。",
+	"自身挣扎伤害 +50%。",
+	"撬锁容错 +1 次。仰躺时手能碰到脚掌和脚趾，日式后缚和后手观音缚除外。",
+	"基础移速 +20%。摔倒上限固定为 200，不受快感影响。仰躺时手还能碰到脚踝。",
+	"空间背包提供 2 格，每次存取消耗 5 点魔力。魔法弹点按瞬发，长按蓄力。",
+	"施法成功率 +50%，咏唱时间 −20%。"
 ]
 var points := Vector3i.ZERO
 var sensitivity: Dictionary[StringName, int] = {}
 var loadout: Array[Resource] = []
+
+func spell_hint(spell: Resource) -> String:
+	var rank := skill(&"blade") if spell == BLADE else 0
+	if rank == 3: return Skills.rank_effect(&"blade", rank) + "次数用完后可再次施放。"
+	if rank: return KNIFE_HINT % (2 + rank)
+	return HINTS[OPTIONS.find(spell)]
 
 func used_slots() -> int:
 	var count := 0

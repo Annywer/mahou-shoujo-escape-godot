@@ -86,6 +86,9 @@ var ring_material := ShaderMaterial.new()
 var ring_motor: Body.Binding.Motor
 var cloth_material := ShaderMaterial.new()
 var eyes_material := ShaderMaterial.new()
+var belt_material := ShaderMaterial.new()
+var garter_material := ShaderMaterial.new()
+var front_materials: Array[ShaderMaterial] = [leg_material, cloth_material, eyes_material, ring_material, egg_material, belt_material, garter_material]
 var idle_time := 0.0
 var chest_position := Vector2.ZERO
 var chest_velocity := Vector2.ZERO
@@ -106,7 +109,9 @@ func _ready() -> void:
 	ring_material.shader = StandingLayer.shader_for(LayerShader)
 	cloth_material.shader = StandingLayer.shader_for(LayerShader)
 	eyes_material.shader = StandingLayer.shader_for(LayerShader)
-	for mat: ShaderMaterial in [cloth_material, eyes_material, leg_material, ring_material, egg_material]:
+	belt_material.shader = StandingLayer.shader_for(LayerShader, "WAIST_LAYER")
+	garter_material.shader = StandingLayer.shader_for(LayerShader, "GARTER_LAYER")
+	for mat: ShaderMaterial in front_materials:
 		mat.set_shader_parameter(&"pose_field", PoseField)
 		mat.set_shader_parameter(&"gaze_field", GazeField)
 		mat.set_shader_parameter(&"chest_field", ChestField)
@@ -132,8 +137,12 @@ func _ready() -> void:
 		layer.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		layer.stretch_mode = figure.stretch_mode
 		layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		layer.surface.material = ring_material if layer == rings else (eyes_material if layer == eye_expression else cloth_material)
-		if layer == egg_lead or layer in egg_layers: layer.surface.material = egg_material
+		if layer == rings: layer.surface.material = ring_material
+		elif layer == eye_expression: layer.surface.material = eyes_material
+		elif layer == belt: layer.surface.material = belt_material
+		elif layer == garter: layer.surface.material = garter_material
+		elif layer == egg_lead or layer in egg_layers: layer.surface.material = egg_material
+		else: layer.surface.material = cloth_material
 		figure.add_child(layer)
 		layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	resized.connect(queue_redraw)
@@ -141,7 +150,7 @@ func _ready() -> void:
 	_sync_eyes()
 
 static func _uses_unbound_art(body: Body) -> bool:
-	return not body.nipple_rings and body.egg_slots().is_empty() and body.get_parent().portrait_expression_tier() < 0
+	return body.get_parent().portrait_expression_tier() < 0
 
 static func back_slot(body: Body, rope: UpperRope = null) -> StringName:
 	if body.is_worn(&"suit"): return &"suit"
@@ -275,7 +284,7 @@ func show_equipment(body: Body, rope: UpperRope = null) -> void:
 	for layer: StandingLayer in [arms, chest, belt]:
 		layer.visible = not suited
 	mark.texture = MarkLayers.get_frame_texture(&"mark", int(figure.texture == UnboundArt))
-	for mat: ShaderMaterial in [cloth_material, eyes_material, leg_material, ring_material, egg_material]:
+	for mat: ShaderMaterial in front_materials:
 		mat.set_shader_parameter(&"bound_figure", figure.texture != UnboundArt)
 		mat.set_shader_parameter(&"suit_enabled", suited)
 		mat.set_shader_parameter(&"pose_field", SuitFrontField if suited else PoseField)
@@ -297,8 +306,9 @@ func show_equipment(body: Body, rope: UpperRope = null) -> void:
 	var advanced_slots := 0
 	var navy_slots := 0
 	for i in Body.LIMBS[1].size():
-		var leg := body.binding_at(Body.LIMBS[1][i])
-		if leg and leg.kind != Body.Binding.Kind.GARTER and not suited:
+		var point: StringName = Body.LIMBS[1][i]
+		var leg := body.binding_at(point)
+		if leg and leg.kind != Body.Binding.Kind.GARTER and not body.covered_by_suit(point):
 			worn |= 1 << i
 			if leg.family == Body.Binding.Family.ROPE: rope_slots |= 1 << i
 			if leg.navy: navy_slots |= 1 << i
@@ -329,7 +339,7 @@ func show_equipment(body: Body, rope: UpperRope = null) -> void:
 	leg_material.set_shader_parameter("foot_plate", foot_plate)
 	leg_material.set_shader_parameter("cuff_pose", pose)
 	leg_material.set_shader_parameter("cuff_level", ankle.level if pose and ankle else 0)
-	leg_material.set_shader_parameter("wearing_heels", body.wearing_heels and not suited)
+	leg_material.set_shader_parameter("wearing_heels", body.wearing_heels)
 	collar.texture = _belt_frame(Face, &"collar", 0, neck)
 	var full := body.active_effects.has(Body.Status.Id.ARMS_BOUND)
 	var grade := 3 if full else body.arm_impairment
@@ -373,7 +383,7 @@ func show_equipment(body: Body, rope: UpperRope = null) -> void:
 		rings.texture = ChestLayers.get_frame_texture(&"rings" if ring_motor else &"tension_rings", ring_frame)
 	var gear := body.binding_at(&"vagina_outer")
 	var worn_rope := gear != null and gear.kind == Body.Binding.Kind.CROTCH_ROPE
-	belt.surface.set_instance_shader_parameter(&"waist_y_only", worn_rope and upper_rope == null)
+	belt_material.set_shader_parameter(&"waist_y_only", worn_rope and upper_rope == null)
 	if worn_rope or (upper_rope and upper_rope.crotch):
 		# The rope passes over the mark but under the egg leads.
 		if belt.get_index() > rings.get_index():
@@ -386,7 +396,7 @@ func show_equipment(body: Body, rope: UpperRope = null) -> void:
 
 	var front_hands := figure.texture == UnboundArt
 	garter.texture = _garter_frame(front_hands) if body.wears_garter() and not suited else null
-	garter.surface.set_instance_shader_parameter(&"garter_pose", 2 if front_hands else 1)
+	garter_material.set_shader_parameter(&"garter_pose", 2 if front_hands else 1)
 	for layer: StandingLayer in [figure, mark, arms, chest, rings, belt, garter, gag, blindfold, collar]:
 		layer.sync_art()
 	_sync_eyes()
@@ -580,7 +590,7 @@ func _process(delta: float) -> void:
 	leg_material.set_shader_parameter("calf_shift", CalfShift.sample(fmod(idle_time, CalfShift.max_domain)))
 	var idle := Vector2(0.65 * sin(phase * 2.0) + 0.20 * sin(phase), sin(phase * 3.0))
 	var follow := _chest_follow(Vector2(idle.x + 0.22 * turn, -idle.y), delta)
-	for mat: ShaderMaterial in [cloth_material, eyes_material, leg_material, ring_material, egg_material]:
+	for mat: ShaderMaterial in front_materials:
 		mat.set_shader_parameter(&"idle_pose", idle)
 		mat.set_shader_parameter(&"torso_turn", turn)
 		mat.set_shader_parameter(&"chest_offset", follow)

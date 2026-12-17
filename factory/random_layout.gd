@@ -233,7 +233,7 @@ func _details() -> void:
 		var b: Vector2 = edge[1]
 		var t := a.direction_to(b)
 		var n := t.orthogonal()
-		if plan.circuits.size()<10:
+		if plan.circuits.size()<12:
 			plan.circuits.append([a+t*10+n*5,b-t*10+n*5,b-t*10-n*5,a+t*10-n*5])
 		for k in [0.5,0.29,0.71]:
 			var mid := a.lerp(b,k)

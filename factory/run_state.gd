@@ -10,6 +10,7 @@ const Binding := Body.Binding
 const Upper := Binding.Upper
 const Hinge := preload("res://factory/hinged_door.gd")
 const Track := preload("res://cabinet_track.gd")
+const Pickup := preload("res://factory/item_pickup.gd")
 const Openable := preload("res://factory/openable.gd")
 const ReaderDoor := preload("res://factory/access_door.gd")
 const Bolt := preload("res://factory/magic_bolt.gd")
@@ -30,7 +31,7 @@ const CAST := ["cast_progress","_cast_location","_cast_slot","bolt_charge"]
 const TECHNIQUES := ["ranged","empowered","swing_ranged","swing_strong","wave_left","punch_left","kick_left","kick_duration","swing","swing_left","swing_angle","swing_reach","hand_side"]
 const EFFECTS := ["value","_decay_wait","mark_left","lock_left","lock_duration","after_left","_next_after","calm_left","calm_rate"]
 const WEAR := ["navy","dildo_gag","has_lock","max_durability","durability","slip_max_durability","slip_durability","oiled_slips"]
-const UNIT := ["recoil","provoked_chase","position","rotation","health","mode","sensed_cargo","stock","reload_left","sight_cooldown","reported_sighting","pursuing_decoy",
+const UNIT := ["repair_left","boot_left","bonus_claimed","reinforcement","retire_left","recoil","provoked_chase","position","rotation","health","mode","sensed_cargo","stock","reload_left","sight_cooldown","reported_sighting","pursuing_decoy",
 	"spotted_for","memory_left","last_seen","sound_origin","_look_time","_blocked_time","attack_wait","_box_remote",
 	"down_left","down_duration","_tilt","_distance","flight_height"]
 const SHIFT := ["_summon_left","_inspection_left","_hunt_active","_visit","_visit_time","_scan_decoy","_handover_left",
@@ -69,6 +70,9 @@ static func capture(stage) -> Dictionary:
 		data.build.spells.append(spell.resource_path)
 	data.pickup_lines = stage.get_node("Overlay/Location").hero_voice.pickup_lines.duplicate()
 	data.actor = _actor(p)
+	if p.seat:
+		data.actor.seat = stage.stools.find(p.seat)
+		data.actor.on_stool = p.on_stool
 	data.world = _world(stage,book)
 	data.shift = _shift(stage,book)
 	data.directions = stage.perception.directions.save(stage)
@@ -105,8 +109,12 @@ static func capture(stage) -> Dictionary:
 		data.hold = _take(stage,HOLD)
 		if stage.hold_target is Openable:
 			data.hold.door = stage.openables.find(stage.hold_target)
-		else:
+		elif stage.hold_target is Pickup:
 			data.hold.pickup = stage.pickups.find(stage.hold_target)
+		else:
+			data.hold.box = stage.containers.find(stage.hold_target)
+			data.hold.contact = stage.hold_target.selected_contact
+			data.hold.item = book.ids.get(stage._hold_item,0)
 	if p.casting:
 		data.cast = _take(p,CAST)
 		data.cast.spell = p.casting.resource_path
@@ -229,6 +237,9 @@ static func restore(stage) -> void:
 		book.merge_legacy_keys(data)
 	book.restore(stage,data.items)
 	_restore_world(stage,book,data.world)
+	if data.actor.has("seat"):
+		stage.player.attach_seat(stage.stools[data.actor.seat], data.actor.on_stool)
+		stage.player.inventory.apply_posture(stage.player._held_heights())
 	for slot in data.actor.wear:
 		var index: int = data.actor.wear[slot].get("hook_index", -1)
 		if index >= 0 and index < stage.player.hook_sources.size():
@@ -243,7 +254,8 @@ static func restore(stage) -> void:
 				hook.pull_origin = latch.origin
 	_restore_shift(stage,data.shift,book)
 	_restore_actions(stage,data,book)
-	stage.camera.global_position = stage.player.global_position
+	# The camera is a player child. Keep its local offset for the side panel and dock.
+	stage.camera.align()
 	stage.camera.reset_smoothing()
 	stage.camera.force_update_scroll()
 	Survey.restore(stage,book,data.survey)
@@ -310,14 +322,8 @@ static func _restore_actions(stage, data: Dictionary, book: Items) -> void:
 			p.begin_handle_drag(door.pointer_destination,Vector2.ZERO,door.mouse_swivel)
 			p._drag_needs_origin = true
 	# Never synthesize a held key when loading from the title screen.
-	if data.has("hold") and Input.is_action_pressed(data.hold._hold_source):
-		var hold: Dictionary = data.hold
-		var target = stage.openables[hold.door] if hold.has("door") else stage.pickups[hold.pickup]
-		_put(stage,HOLD,hold)
-		stage.hold_target = target
-		stage._hold_item = stage._interaction_item(target,stage._hold_slot)
-		var cue = stage._interaction_cue(target,stage._hold_slot,stage._nudging)
-		stage.hold_notice_changed.emit(stage._interaction_line(target,stage._hold_slot,cue,false))
+	if data.has("hold"):
+		_restore_hold(stage,book,data.hold)
 	if data.has("trial"):
 		_restore_trial(stage,sheet,data.trial)
 	if data.has("pick"):
@@ -376,11 +382,16 @@ static func _restore_trial(stage, sheet, saved: Dictionary) -> void:
 
 static func _matches(stage,data: Dictionary,book: Items) -> bool:
 	var w: Dictionary = data.world
+	if w.has("stools") and w.stools.size() != stage.stools.size(): return false
 	if w.boxes.size() != stage.containers.size() or w.doors.size() != stage.openables.size() or w.springs.size() != stage.mana_springs.size():
 		return false
 	var memory = stage.get_node("RoomSight").memory
 	if not memory.bounds.has_point(data.actor.position) or data.survey.rows.size() != memory.image.get_height():
 		return false
+	for at in w.get("stools", []):
+		if not memory.bounds.has_point(at): return false
+	for id in Items.knife_ids(data.items):
+		if id < book.pool.size(): return false
 	if data.items.records.size() < book.pool.size()-1 or data.items.sites.size() != stage.crevices.size() or w.vents.size() != stage.ducts.size():
 		return false
 	for i in w.boxes.size():
@@ -519,15 +530,37 @@ static func _restore_actor(p, data: Dictionary) -> void:
 	p.pleasure.changed.emit()
 	p.gait_changed.emit()
 
+static func _restore_hold(stage,book: Items,hold: Dictionary) -> void:
+	if hold._hold_source != &"" and not Input.is_action_pressed(hold._hold_source): return
+	var target
+	if hold.has("box"):
+		if hold.box < 0 or hold.box >= stage.containers.size() or hold.item <= 0 or hold.item >= book.pool.size(): return
+		target = stage.containers[hold.box]
+		if not target.loot.has(book.pool[hold.item]): return
+		target.selected_contact = hold.contact
+		stage._chosen_loot = book.pool[hold.item]
+	elif hold.has("door"):
+		target = stage.openables[hold.door]
+	else:
+		# Older saves used -1 for a box that had no ground pickup index.
+		if hold.pickup < 0: return
+		target = stage.pickups[hold.pickup]
+	_put(stage,HOLD,hold)
+	stage.hold_target = target
+	stage._hold_item = stage._interaction_item(target,stage._hold_slot)
+	var cue = stage._interaction_cue(target,stage._hold_slot,stage._nudging)
+	stage.hold_notice_changed.emit(stage._interaction_line(target,stage._hold_slot,cue,false))
+
 static func _door_offset(door) -> float:
 	return door.angle if door is Hinge else (door.progress if door is Track else door.slide)
 
 static func _world(stage,book: Items) -> Dictionary:
 	var w := {"boxes":[],"doors":[],"springs":[],"vents":[],"total":stage.total,
 		"trap_rng":stage.traps.rng.state,"drop_rng":stage.drop_rng.state,
-		"traps":stage.traps.plates,"spent":stage.traps.spent,"previous":stage.traps._previous,"closing":[]}
+		"traps":stage.traps.plates,"spent":stage.traps.spent,"revealed":stage.traps.revealed,"previous":stage.traps._previous,"closing":[]}
 	for box in stage.containers:
 		w.boxes.append({"at":box.position,"kind":box.kind,"loot":book.list(box.loot),"searched":box.searched})
+	w.stools = stage.stools.map(func(stool): return stool.position)
 	for door in stage.openables:
 		var row := {"lock":door.has_lock,"open":door.opened,"offset":_door_offset(door)}
 		if door is ReaderDoor:
@@ -545,6 +578,8 @@ static func _world(stage,book: Items) -> Dictionary:
 
 static func _restore_world(stage,book: Items,w: Dictionary) -> void:
 	stage.total = w.total
+	for i in w.get("stools", []).size():
+		stage.stools[i].relocate(w.stools[i])
 	for i in w.boxes.size():
 		var box = stage.containers[i]
 		box.loot.assign(book.resolve(w.boxes[i].loot))
@@ -590,6 +625,7 @@ static func _restore_world(stage,book: Items,w: Dictionary) -> void:
 		stage.ducts[i].queue_redraw()
 	stage.traps.plates.assign(w.traps)
 	stage.traps.spent.assign(w.spent)
+	stage.traps.revealed.assign(w.get("revealed",{}))
 	stage.traps._previous.assign(w.previous)
 	stage.traps.rng.state = w.get("trap_rng",stage.traps.rng.state)
 	stage.drop_rng.state = w.get("drop_rng",stage.drop_rng.state)
@@ -597,10 +633,11 @@ static func _restore_world(stage,book: Items,w: Dictionary) -> void:
 
 static func _shift(stage,book: Items) -> Dictionary:
 	var e = stage.get_node("PatrolEncounter")
-	var units: Array = e.patrols.get_children()
+	var units: Array = e.patrols.get_children().filter(func(unit):return not unit.is_queued_for_deletion())
 	var data := {"alert":e.alert.value,"timers":_take(e,SHIFT),"rng":e.rng.state,
 		"visitor":units.find(e._visitor),
 		"dispatch":units.find(e._dispatch),"passages":{},"safes":[],"units":[],"bolts":[]}
+	data.security = _take(e.security,e.security.SAVE_FIELDS)
 	data.loadout = _bindings(e._last_loadout,data)
 	for door in e._passages:
 		data.passages[stage.openables.find(door)] = e._passages[door]
@@ -641,6 +678,7 @@ static func _shift(stage,book: Items) -> Dictionary:
 static func _restore_shift(stage, data: Dictionary, book: Items) -> void:
 	var e = stage.get_node("PatrolEncounter")
 	e.alert.value = data.alert
+	_put(e.security,e.security.SAVE_FIELDS,data.get("security",{}))
 	# Old saves counted objects. Rebuild both snapshots after slot migrations,
 	# independently of the actor's current equipment and any cached counts.
 	data.timers._last_count = Body.inspection_total(data.loadout)
@@ -674,7 +712,17 @@ static func _restore_shift(stage, data: Dictionary, book: Items) -> void:
 			unit = e._create_unit(row.kind)
 		unit.assign_circuit(row.route,0)
 		_put(unit,UNIT,row)
+		if not row.has("reinforcement"):
+			unit.reinforcement = not row.reserve and i >= e.Routes.BASE.size()
+			if unit.health <= 0:
+				e.security.disabled(unit)
+				unit.bonus_claimed = true
 		unit.cargo.assign(book.resolve(row.get("cargo",[])))
+		# A patrol could carry a seized blade in older saves.
+		for index in range(unit.cargo.size()-1,-1,-1):
+			if stage.player.dispel_magic_knife(unit.cargo[index]):
+				unit.cargo.remove_at(index)
+				if index < unit.sensed_cargo: unit.sensed_cargo -= 1
 		if unit.mode == unit.Mode.COLLECT:
 			unit.pickup_target = book.ground_by_id.get(row.get("pickup"))
 			if not unit.pickup_target:
@@ -715,4 +763,5 @@ static func _restore_shift(stage, data: Dictionary, book: Items) -> void:
 			bolt.target = e.patrols.get_child(shot.target)
 		bolt.resume_flight(stage.player,stage.get_node("Sight"))
 	e.rng.state = data.rng
+	if not data.has("security"): e._update_roster()
 	e.alert_changed.emit()

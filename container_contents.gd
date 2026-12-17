@@ -22,8 +22,7 @@ var shortcut:=Style.label("Z  切换",14,Style.Quiet)
 var merge_labels:Dictionary[Fixture.Actor.Item,Label]={}
 var selected:Fixture.Actor.Item
 var progress:=-1.0
-var hover_style := Style.box(Style.Plate,Style.Edge,0,0)
-var pressed_style := Style.box(Style.Accent,Style.Highlight,0,0)
+var clear_style := StyleBoxEmpty.new()
 
 func _ready()->void:
 	mouse_filter=Control.MOUSE_FILTER_STOP
@@ -134,11 +133,15 @@ func mark(item:Fixture.Actor.Item,fraction:float,show_cycle:bool)->void:
 	if selected:buttons[selected].queue_redraw()
 
 func _draw_selection(button:Button,item:Fixture.Actor.Item)->void:
+	Style.quality_band(button,item.rarity)
+	var bounds:=Rect2(Vector2.ZERO,button.size)
+	if button.is_hovered() or button.button_pressed:
+		button.draw_rect(bounds,Color(Color.WHITE,0.14 if button.button_pressed else 0.07))
 	if selected!=item:return
-	button.draw_rect(Rect2(Vector2.ZERO,button.size),Color(Style.Highlight,0.14))
-	button.draw_rect(Rect2(0,0,3,button.size.y),Style.Gold)
+	button.draw_rect(bounds.grow(-1),Style.Mint,false,2)
 	if progress>=0:
-		button.draw_rect(Rect2(0,button.size.y-3,button.size.x*progress,3),Style.Mint)
+		button.draw_rect(Rect2(2,button.size.y-5,button.size.x-4,4),Style.Ink)
+		button.draw_rect(Rect2(2,button.size.y-5,(button.size.x-4)*progress,4),Style.Mint)
 
 func _row_input(event:InputEvent,button:Button)->void:
 	var tap:=swipe.tap(button,scroll.get_v_scroll_bar(),event)
@@ -154,8 +157,8 @@ func _add_item(item: Fixture.Actor.Item) -> void:
 	var caption:=item.inventory_label() if item.quantity>1 else item.display_name
 	button.tooltip_text="%s · %s" % [item.category_label(),item.rarity_label()]
 	button.accessibility_name="拿取"+caption+"，"+button.tooltip_text
-	button.add_theme_stylebox_override("hover",hover_style)
-	button.add_theme_stylebox_override("pressed",pressed_style)
+	button.add_theme_stylebox_override("hover",clear_style)
+	button.add_theme_stylebox_override("pressed",clear_style)
 	button.draw.connect(_draw_selection.bind(button,item))
 	button.gui_input.connect(_row_input.bind(button))
 	button.pressed.connect(func():
@@ -198,10 +201,13 @@ static func item_row(caption: String, art: Texture2D, rarity: int, compact := fa
 	icon.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	row.add_child(icon)
-	var name_label:=Style.label(caption,15 if compact else 17,Style.Paper)
+	var tint:Color=Style.QualityInk[rarity]
+	var name_label:=Style.label(caption,15 if compact else 17,tint)
 	name_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	if compact: name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	row.add_child(name_label)
-	var tint: Color = [Style.Quiet,Style.Quiet,Color("#97d7ff"),Color("#ffd294")][rarity]
-	row.add_child(Style.label(Item.RARITY_NAMES[rarity],14,tint))
+	if compact: row.draw.connect(Style.quality_band.bind(row,rarity,true))
+	var grade:=Style.label(Item.RARITY_NAMES[rarity],14,tint)
+	grade.custom_minimum_size.x=34
+	row.add_child(grade)
 	return row

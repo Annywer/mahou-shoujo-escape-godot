@@ -175,9 +175,10 @@ func run() -> void:
 	var qte = hud.get_node("StruggleTrial")
 	qte.portrait.present(body, &"ankle")
 	qte.shade.show()
-	check(not qte.portrait.figure.visible and qte.portrait.still.figure.visible, "rope uses equipment portrait")
+	check(qte.portrait.figure.is_visible_in_tree() and qte.portrait.figure.texture == qte.portrait.LegAtlas, "ankle rope uses leg motion")
 	body.take_off(&"mid_thigh")
-	check(qte.portrait.still.leg_material.get_shader_parameter(&"rope_slots") == 253, "QTE updates remaining ropes")
+	check(mat.get_shader_parameter(&"rope_slots") == 253 and qte.portrait.figure.is_visible_in_tree() and
+			not (qte.portrait.still and qte.portrait.still.visible), "remaining ropes update in sidebar only")
 	qte.shade.hide()
 	body.equip_binding(&"footwear")
 	body.equip_binding(&"sole", Binding.Kind.FINE_ROPE, false, false, false, true)
@@ -201,7 +202,8 @@ func run() -> void:
 		body.remove_upper_rope()
 	body.set_sample_worn(&"mid_thigh", true, Binding.Kind.BELT)
 	qte.portrait.present(body, &"mid_thigh")
-	check(qte.portrait.figure.visible and not qte.portrait.still.visible, "leather leg action restored")
+	check(qte.portrait.figure.visible and qte.portrait.figure.texture == qte.portrait.LegAtlas and
+			not (qte.portrait.still and qte.portrait.still.visible), "leather leg action restored")
 	sheet._open()
 	sheet.trial.button_pressed = true
 	sheet._select(&"wrist")

@@ -39,6 +39,8 @@ var qte_interrupt_left := 0.0
 var qte_input_left := 0.0
 var external_qte_release: Callable
 const Bed := preload("res://factory/bed.gd")
+const Stool := preload("res://pixel_top/stool.gd")
+const SEATED_RECOVERY := 1.5
 const EscapeActions := preload("res://player/escape_actions.gd")
 const Contact := Body.Contact
 const SLEEVE_PROFILES := [&"upper_arm", &"forearm", &"hand"]
@@ -50,6 +52,7 @@ const CONTROL_COOLDOWN := 1.0
 const CONTROL_KEY := "telekinesis"
 const MUSCLE_USES := 3
 const BLADE_USES := 2
+const MAX_MAGIC_KNIVES := 2
 const PERCEPTION: Spell = preload("res://player/perception_spell.tres")
 const UNLOCK: Spell = preload("res://player/unlock_spell.tres")
 const BOLT: Spell = preload("res://player/magic_bolt_spell.tres")
@@ -107,7 +110,12 @@ var invisible_left := 0.0
 var invisible_cooldown := 0.0
 var spell_cooldowns: Dictionary = {}
 var cooldown_revision := 0
-var magic_knife: Item
+var magic_knives: Array[Item] = []
+var magic_knife: Item:
+	get:
+		for knife in magic_knives:
+			if knife.usable(): return knife
+		return null
 var scene_lock_visible: Callable
 var teleport_randomly: Callable
 var _cast_location := Vector2.INF
@@ -130,13 +138,38 @@ static func make_magic_knife(limit := BLADE_USES) -> Item:
 	return knife
 
 func has_magic_knife() -> bool:
-	return magic_knife != null and magic_knife.usable()
+	return magic_knife != null
+
+func magic_knife_count() -> int:
+	var count := 0
+	for knife in magic_knives:
+		if knife.usable(): count += 1
+	return count
+
+func blade_uses_left() -> int:
+	var uses := 0
+	for knife in magic_knives:
+		if knife.usable(): uses += knife.remaining_uses
+	return uses
+
+func dispel_magic_knife(item: Item) -> bool:
+	if item not in magic_knives: return false
+	magic_knives.erase(item)
+	item.uses_spent = item.maximum_uses
+	return true
+
+func blade_full() -> bool:
+	return direct_blade() or magic_knife_count() >= MAX_MAGIC_KNIVES
 
 func conjure_knife(uses := -1) -> void:
+	if blade_full(): return
+	# Tools can be spent in a hand or a crevice. Reclaim their slots on the next cast.
+	magic_knives = magic_knives.filter(func(item): return item.usable())
 	var limit := blade_limit()
-	magic_knife = make_magic_knife(limit)
-	if uses >= 0: magic_knife.uses_spent = limit - clampi(uses, 0, limit)
-	if not direct_blade(): knife_conjured.emit(magic_knife)
+	var knife := make_magic_knife(limit)
+	if uses >= 0: knife.uses_spent = limit - clampi(uses, 0, limit)
+	magic_knives.append(knife)
+	if not direct_blade(): knife_conjured.emit(knife)
 
 func busy_for_spell() -> bool:
 	return locked or escape.target != null or posture_target >= 0 or (bed and bed.transferring)
@@ -269,6 +302,9 @@ var hook_sources: Array[Node2D] = []
 var zipper_hook: Node2D
 var corner_sources: Array[Node2D] = []
 var bed: Bed
+# Keep the collision exception until the player has cleared the stool on departure.
+var seat: Stool
+var on_stool := false
 var step := MovementStep.new()
 const POCKET_COST := 5
 var inventory := Inventory.new()
@@ -356,6 +392,7 @@ func _enter_tree() -> void:
 func _ready() -> void:
 	for slot in MOTOR_SLOTS:
 		var channel := AudioStreamPlayer.new()
+		channel.bus = preload("res://factory/audio_mix.gd").route(&"Motor")
 		channel.volume_db = -9.0 if slot == &"nipples" else -14.0
 		add_child(channel)
 		motor_channels[slot] = channel
@@ -375,10 +412,17 @@ func _ready() -> void:
 	body.equipment_changed.connect(_equipment_changed)
 	_equipment_changed()
 
+func _has_restraint_expression() -> bool:
+	return body.restraint_count > 0 or not body.active_gear.is_empty() or body.wearing_heels
+
 # -1 uses the unbound illustration, 0 uses the bound base, and 1–5 use its face plates.
 func portrait_expression_tier() -> int:
-	if body.restraint_count == 0 and body.active_gear.is_empty() and not body.wearing_heels:
+	# Rings and eggs use the same face plates without raising the restraint floor.
+	if not _has_restraint_expression() and not MOTOR_SLOTS.any(body.is_worn):
 		return -1
+	return _worn_expression_tier()
+
+func _worn_expression_tier() -> int:
 	if pleasure.lock_left > 0.0:
 		return 5
 	var by_pleasure := floori(5.0 * pleasure.value / pleasure.maximum)
@@ -386,10 +430,9 @@ func portrait_expression_tier() -> int:
 	return clampi(maxi(by_pleasure, by_count), 0, 4)
 
 func voice_tier() -> int:
-	var face := portrait_expression_tier()
-	if face < 0:
+	if not _has_restraint_expression():
 		return pleasure.voice_tier()
-	return clampi(face - 1, Pleasure.ExpressionStage.COOL, Pleasure.ExpressionStage.BREATHLESS)
+	return clampi(_worn_expression_tier() - 1, Pleasure.ExpressionStage.COOL, Pleasure.ExpressionStage.BREATHLESS)
 
 func stamina_label() -> String:
 	var shown := stamina_limit if is_equal_approx(stamina, stamina_limit) else floorf(stamina)
@@ -527,8 +570,8 @@ func _advance_cooldowns(delta: float) -> void:
 func recast_block(spell: Spell) -> String:
 	if spell == Talents.INVISIBLE and invisible_left > 0.0: return "正在隐身"
 	if cooldown_left(spell) > 0.0: return spell.resource_name + "冷却中"
-	if spell == Talents.BLADE and has_magic_knife():
-		return "魔力刃还可切割 %d 次" % magic_knife.remaining_uses if direct_blade() else "魔力小刀还没用完"
+	if spell == Talents.BLADE and blade_full():
+		return "魔力刃还可切割 %d 次" % magic_knife.remaining_uses if direct_blade() else "已有两把魔力小刀"
 	return ""
 
 func cast_spell(spell: Spell, point: StringName = &"", fixture: Node2D = null, held_by: StringName = &"", location := Vector2.INF) -> Spell.Result:
@@ -872,6 +915,10 @@ func direct_rise(value: Posture) -> bool:
 func _requires_back_support(value: Posture) -> bool:
 	return not direct_rise(value) and value == Posture.STANDING and body.fully_bound and body.arm_grade > 0
 
+# A taut zipper can support the rise without granting the wall bonus.
+func _has_rise_support(target: Posture, braced: bool) -> bool:
+	return braced or (zipper_hook != null and zipper_hook.supports_rise(target))
+
 func _heels_block_rising(target: Posture) -> bool:
 	return target == Posture.STANDING and posture == Posture.SITTING and body.wearing_heels and body.fully_bound and body.arm_grade >= 2
 
@@ -886,7 +933,42 @@ func _posture_path(value: Posture) -> bool:
 func can_request_posture(value: Posture) -> bool:
 	if locked or not _posture_path(value) or posture_target >= 0 or (bed and bed.transferring):
 		return false
-	return not _heels_block_rising(value) and (not _requires_back_support(value) or has_back_support())
+	return not _heels_block_rising(value) and (not _requires_back_support(value) or _has_rise_support(value, has_back_support()))
+
+func can_sit_on(target: Stool) -> bool:
+	if posture != Posture.STANDING or step.active or zipper_hook or inventory.handle_slot >= 0:
+		return false
+	if not can_request_posture(Posture.SITTING) or (bed and bed.on_surface):
+		return false
+	var at := target.global_position
+	if global_position.distance_squared_to(at) > Footprint.CONTACT_REACH ** 2 or marker.to_local(at).y < -0.0001:
+		return false
+	if seat and seat != target:
+		return false
+	return (support_allows_pose(at, marker.global_rotation, Posture.SITTING)
+		and marker.fit_center(Posture.SITTING, at, marker.global_rotation, false, target.get_rid()) != Vector2.INF
+		and marker.clear_path_to_seat(target))
+
+func sit_on(target: Stool) -> void:
+	pointer_steering = false
+	velocity = Vector2.ZERO
+	attach_seat(target, true)
+	apply_fitted_posture(Posture.SITTING, target.global_position)
+
+func attach_seat(target: Stool, sitting: bool) -> void:
+	if seat != target:
+		seat = target
+		add_collision_exception_with(seat)
+	on_stool = sitting
+
+func sync_seat() -> void:
+	if on_stool and (posture != Posture.SITTING or not global_position.is_equal_approx(seat.global_position)):
+		on_stool = false
+		marker.queue_redraw()
+		inventory.apply_posture(_held_heights())
+	if not on_stool and not seat.overlaps_body(marker):
+		remove_collision_exception_with(seat)
+		seat = null
 
 func _posture_center(value: Posture, heading: float) -> Vector2:
 	var at := marker.fit_center(value, global_position, heading, not zipper_hook)
@@ -929,7 +1011,7 @@ func _advance_posture(delta: float) -> void:
 	var target := posture_target as Posture
 	var braced := has_back_support()
 	var needs_support := _requires_back_support(target)
-	if _heels_block_rising(target) or (needs_support and not braced):
+	if _heels_block_rising(target) or (needs_support and not _has_rise_support(target, braced)):
 		_fail_posture_change()
 		return
 	var grade := body.leg_grade()
@@ -1024,6 +1106,7 @@ func apply_fitted_posture(value: Posture, at: Vector2) -> void:
 	global_position = at
 	posture = value
 	marker.use_pose(posture)
+	if seat: sync_seat()
 	posture_just_changed = true
 	inventory.apply_posture(_held_heights())
 	posture_changed.emit(value)
@@ -1193,8 +1276,11 @@ func part_heights(part: StringName) -> int:
 	var profile := body.contact_profile(part)
 	return _contact_heights(profile) if profile != &"" else 0
 
-func _contact_heights(profile: StringName) -> int:
-	return supported_heights(Contact.heights(profile, posture, body.arm_grade, body.upper_back_method))
+func _contact_heights(profile: StringName, pose: Posture = posture) -> int:
+	if on_stool and pose == Posture.SITTING:
+		var standing := Contact.heights(profile, Posture.STANDING, body.arm_grade, body.upper_back_method)
+		return Contact.MID if standing == Contact.HIGH else standing & ~Contact.HIGH
+	return supported_heights(Contact.heights(profile, pose, body.arm_grade, body.upper_back_method))
 
 func supported_heights(heights: int) -> int:
 	if support_height() == Item.Height.MEDIUM:
@@ -1236,7 +1322,7 @@ func grip_slot(handle := Vector2.INF, round_knob := false, height := Item.Height
 		return mouth
 	if posture == Posture.SUPINE and (held_height(Inventory.Slot.FEET) & height) != 0 and inventory.can_hold_handle(Inventory.Slot.FEET) and in_operation_area(Inventory.Slot.FEET, handle, false):
 		return Inventory.Slot.FEET
-	if (posture in [Posture.STANDING, Posture.CROUCHING] or height == Item.Height.LOW or not Contact.hand_sources(posture, body.upper_back_method).is_empty()) and (not round_knob or _can_hold_knob(Inventory.Slot.LEFT_HAND)):
+	if (on_stool or posture in [Posture.STANDING, Posture.CROUCHING] or height == Item.Height.LOW or not Contact.hand_sources(posture, body.upper_back_method).is_empty()) and (not round_knob or _can_hold_knob(Inventory.Slot.LEFT_HAND)):
 		if Inventory.is_hand(inventory.selected) and inventory.can_hold_handle(inventory.selected) and reaches_height(inventory.selected, height, handle):
 			return inventory.selected
 		for slot in [Inventory.Slot.LEFT_HAND, Inventory.Slot.RIGHT_HAND]:
@@ -1332,6 +1418,7 @@ func perform_motion(motion: Vector2, allow_slide := false) -> bool:
 	motion_requested.emit(motion)
 	var origin := global_position
 	var blocked := move_and_slide() if allow_slide else move_and_collide(motion) != null
+	if seat: sync_seat()
 	if bed and origin != global_position:
 		var allowed := bed.constrain_travel(self, origin, global_position)
 		if allowed != global_position or bed.transferring:
@@ -1538,6 +1625,7 @@ func _lose_balance() -> void:
 	_land_fall(Posture.SUPINE if posture != Posture.STANDING or body.leg_grade() >= 2 else Posture.SITTING, true)
 
 func _physics_process(delta: float) -> void:
+	if seat: sync_seat()
 	sync_skill_room()
 	advance_condition(delta, true)
 	posture_just_changed = false
@@ -1894,6 +1982,7 @@ func _can_rest() -> bool:
 	return not casting and not posture_just_changed and not techniques.spent_this_tick
 
 func recover_stamina(delta: float) -> void:
+	if on_stool: delta *= SEATED_RECOVERY
 	stamina += (BASE_REST_RECOVERY + strength * RECOVERY_PER_STRENGTH) * delta * (1.0 + breathing_bonus())
 
 func _rest(delta: float) -> void:

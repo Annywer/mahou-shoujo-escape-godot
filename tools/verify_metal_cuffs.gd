@@ -45,6 +45,9 @@ func _pool(family: Binding.Family, point: StringName) -> void:
 	# A high-alert outer wrap or sleeve may also be drawn. Remove it between draws.
 	for other in Body.LIMBS[0] + Body.LIMBS[1] + [&"mouth", &"neck", &"eyes", &"vagina_outer", &"nipples"]:
 		if other != point: body.equip_binding(other)
+	# Isolate the target site from equipment draws.
+	body.equip_binding(&"nipples",Kind.VIBRATION_RING)
+	for i in Alert.Binding.EGG_SLOTS.size(): body.equip_egg(&"anus_inner")
 	for drone in [false, true]:
 		for points in [0, 19, 20, 39, 40, 69, 70, 89, 90, 100]:
 			rules.value = points
@@ -67,7 +70,7 @@ func _pool(family: Binding.Family, point: StringName) -> void:
 				var item := body.binding_at(point)
 				if item.kind in Cases:
 					if not _fixed(item, item.kind) or item.durability != 999.0: valid = false
-				elif item.remaining_ratio(Method.STRUGGLE) != (1.0 if point == Ankle and points < 70 else 1.5):
+				elif not is_equal_approx(item.remaining_ratio(Method.STRUGGLE),rules.fit):
 					valid = false
 				seen[item.kind] = true
 				body._remove_binding(point)
@@ -124,7 +127,7 @@ func _roll_rates() -> void:
 			var piece := body.binding_at(&"toes")
 			if piece.kind == Kind.TOE_CUFFS:
 				if piece.durability != 999.0 or not piece.has_lock: break
-			elif piece.remaining_ratio(Method.STRUGGLE) != 1.5 or piece.state() != Binding.State.TIGHT:
+			elif not is_equal_approx(piece.remaining_ratio(Method.STRUGGLE), rules.fit) or piece.state() != (Binding.State.FITTED if points < 40 else Binding.State.TIGHT):
 				break
 			seen[piece.kind] = true
 			body._remove_binding(&"toes")

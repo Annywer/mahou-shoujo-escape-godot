@@ -4,6 +4,26 @@ enum Id { GAG, INTERFERENCE, LEG_LOW, LEG_HIGH, ANKLE, SOLE, TOES, LEGS_BOUND, A
 # Names follow the status atlas order.
 const NAMES := [
 	"堵嘴", "施法干扰", "腿部束缚1级", "腿部束缚2级", "脚踝紧并", "脚掌紧并", "脚趾紧并",
-	"双腿完全拘束", "行动不便(臂)·低", "行动不便(臂)·高", "手腕紧并", "手掌无用", "手指无用",
+	"双腿完全拘束", "手臂束缚1级", "手臂束缚2级", "手腕紧并", "手掌受限", "手指受限",
 	"双臂完全拘束", "眼罩遮光", "力竭", "快感干扰", "高潮中", "高潮余韵", "尖锐角落", "润滑", "靠墙", "凸出螺丝", "细挂钩", "淫纹", "麻痒难耐", "无限火力"
 ]
+
+# Shared by the status strip and the field guide.
+const IMPACT := {
+	Id.GAG:"口部道具栏停用",
+	Id.LEG_LOW:"大腿受限，移速降低，更容易摔倒",
+	Id.LEG_HIGH:"小腿或脚踝受限，移速大幅降低",
+	Id.ANKLE:"双脚并拢，行走变慢",
+	Id.SOLE:"脚掌受限，移动时更容易摔倒",
+	Id.TOES:"脚趾受限，摔倒值积累加快",
+	Id.LEGS_BOUND:"双腿受限，移动和起身更慢",
+	Id.ARM_LOW:"手臂能触及的范围缩小",
+	Id.ARM_HIGH:"手臂活动范围缩小，无法徒手解开拘束具",
+	Id.WRIST:"手腕受限，手能触及的范围缩小",
+	Id.PALM:"手掌无法辅助挣扎或施法",
+	Id.FINGERS:"手指无法完成施法手势",
+	Id.ARMS_BOUND:"双臂只能在身边小范围活动",
+	Id.BLINDFOLD:"视野缩小，魔力控物停用",
+	Id.EXHAUSTED:"体力恢复前无法消耗体力",
+	Id.BRACED:"靠墙时不会摔倒，还能借力起身"
+}

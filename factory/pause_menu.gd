@@ -58,6 +58,14 @@ func _ready() -> void:
 		button.custom_minimum_size.y = 38
 		home.add_child(button)
 		Device.bind_menu_accept(button)
+	var audio := Button.new()
+	audio.name = "Audio"
+	audio.text = "音量设置"
+	audio.custom_minimum_size.y = 38
+	home.add_child(audio)
+	home.move_child(audio, title_screen.get_index())
+	Device.bind_menu_accept(audio)
+	audio.pressed.connect(_open_audio.bind(audio))
 	var resolution := preload("res://factory/display_options.gd").new()
 	home.add_child(resolution)
 	home.move_child(resolution, title_screen.get_index())
@@ -350,6 +358,16 @@ func _return_from_practice() -> void:
 	show()
 	_console()
 	practice.grab_focus()
+
+func _open_audio(origin: Button) -> void:
+	panel.hide()
+	var menu := preload("res://factory/audio_menu.gd").new()
+	menu.closed.connect(func():
+		panel.show()
+		_layout()
+		origin.grab_focus()
+	)
+	add_child(menu)
 
 func _open_saves(saving: bool) -> void:
 	panel.hide()

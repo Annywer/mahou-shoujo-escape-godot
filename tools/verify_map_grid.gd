@@ -46,6 +46,12 @@ func snapshot(grid, area: Rect2i) -> PackedByteArray:
 			bits.append(int(grid.is_point_solid(Vector2i(x,y))))
 	return bits
 
+func check_grid(grid, area: Rect2i, label: String) -> void:
+	var result := snapshot(grid, area)
+	grid._scan(area)
+	check(result == snapshot(grid, area), "full physics scan for " + label)
+	checked += result.size()
+
 func run() -> void:
 	check_memory()
 	seed(12538)
@@ -56,7 +62,11 @@ func run() -> void:
 	var encounter = scene.get_node("PatrolEncounter")
 	var unit: Patrol = encounter._create_unit(Patrol.Kind.BOX)
 	var grid = encounter.grid_for(unit)
-	grid.sync()
+	# Exercise both radii and flight layers, including corners split across batches.
+	for candidate in encounter._grids.values():
+		while not candidate.build_rows(24):
+			pass
+		check_grid(candidate, candidate.region, str(candidate.query.shape.radius, "/", candidate.query.collision_mask))
 	var slides := 0
 	var hinges := 0
 	for door in scene.openables:
@@ -74,10 +84,7 @@ func run() -> void:
 			var areas: Array = grid.dirty.keys()
 			grid.sync()
 			for area in areas:
-				var result := snapshot(grid, area)
-				grid._scan(area)
-				check(result == snapshot(grid, area), "full physics scan for " + str(door.name, " ", fraction))
-				checked += result.size()
+				check_grid(grid, area, str(door.name, " ", fraction))
 	check(slides > 0 and hinges > 0, "both door types moved")
 	print("RESULT grid cells=", checked, " failures=", failures)
 	unload_current_scene()

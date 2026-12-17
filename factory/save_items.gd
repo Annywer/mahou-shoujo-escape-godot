@@ -36,6 +36,11 @@ func list(items: Array) -> Array:
 func resolve(numbers: Array) -> Array:
 	return numbers.map(func(i): return pool[i])
 
+static func knife_ids(data: Dictionary) -> Array:
+	# Earlier saves tracked just one blade.
+	if data.has("knife"): return [data.knife]
+	return data.get("knives",[])
+
 func capture(stage) -> Dictionary:
 	var inv = stage.player.inventory
 	var data := {"held":list(inv._contents), "pockets":list(inv.pockets), "thighs":list(inv.thighs), "garter":id(inv.garter), "selected":inv.selected,
@@ -54,7 +59,7 @@ func capture(stage) -> Dictionary:
 	for site in stage.crevices:
 		data.sites.append([id(site.item),site.height])
 	if stage.player.has_magic_knife():
-		data.knife = id(stage.player.magic_knife)
+		data.knives = list(stage.player.magic_knives.filter(func(item): return item.usable()))
 		data.knife_limit = stage.player.magic_knife.maximum_uses
 	var i := 1
 	while i < pool.size():
@@ -125,10 +130,12 @@ func merge_legacy_keys(data: Dictionary) -> void:
 			data.world.total += 1 if box.searched else -1
 
 func restore(stage, data: Dictionary) -> void:
+	var knives := knife_ids(data)
 	while pool.size() <= data.records.size():
-		if pool.size() == data.get("knife",0):
-			stage.player.magic_knife = stage.player.make_magic_knife(stage.player.blade_limit())
-			id(stage.player.magic_knife)
+		if pool.size() in knives:
+			var knife: Item = stage.player.make_magic_knife(stage.player.blade_limit())
+			stage.player.magic_knives.append(knife)
+			id(knife)
 		else:
 			id(_extra(data.records[pool.size()-1]))
 	for i in data.records.size():
@@ -137,7 +144,7 @@ func restore(stage, data: Dictionary) -> void:
 		if item is Loot.Remote and row.size() > 10:
 			item.ready_at = row[10].remote
 		item.uses_spent = row[0]
-		if item == stage.player.magic_knife:
+		if i+1 in knives:
 			# Preserve the remaining uses of old three-use blades up to the new limit.
 			var left: int = data.get("knife_limit", 3) - item.uses_spent
 			item.uses_spent = item.maximum_uses - clampi(left, 1, item.maximum_uses)

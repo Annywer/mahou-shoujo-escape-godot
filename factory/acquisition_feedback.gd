@@ -3,10 +3,11 @@ extends Control
 const Item := preload("res://items/item.gd")
 const FlightTime := 0.38
 const PulseTime := 0.32
-const Mint := Color("#a6efde")
+const Style := preload("res://factory/interface_finish.gd")
 
 class Pickup:
 	var icon: Texture2D
+	var tint: Color
 	var start: Vector2
 	var slot: Control
 	var age := 0.0
@@ -24,7 +25,9 @@ func _ready() -> void:
 
 func picked(thing: Item, start: Vector2, slot: Control) -> void:
 	var cue := Pickup.new()
-	cue.icon = thing.icon
+	var face := Style.stack_face(thing)
+	cue.icon = face.icon
+	cue.tint = Style.QualityEdge[face.rarity]
 	cue.start = get_global_transform().affine_inverse() * start
 	cue.slot = slot
 	pickups.append(cue)
@@ -53,16 +56,16 @@ func _draw() -> void:
 			for i in range(5,0,-1):
 				var past := t - i * 0.035
 				if past > 0:
-					draw_circle(cue.point(past,end), 5.0 - i * 0.7, Color(Mint,0.66-i*0.11),true,-1,true)
+					draw_circle(cue.point(past,end), 5.0 - i * 0.7, Color(cue.tint,0.66-i*0.11),true,-1,true)
 			var p := cue.point(t,end)
 			var radius := lerpf(17,10,t)
 			draw_circle(p,radius+3,Color("#181d36e8"),true,-1,true)
-			draw_circle(p,radius+3,Color(Mint,0.78),false,1.5,true)
+			draw_circle(p,radius+3,Color(cue.tint,0.78),false,1.5,true)
 			if cue.icon:
 				draw_texture_rect(cue.icon,Rect2(p-Vector2.ONE*radius,Vector2.ONE*radius*2),false)
 		else:
 			var fade := smoothstep(0.0,PulseTime,cue.age-FlightTime)
-			draw_rect(box.grow(-2),Color(Mint,0.22*(1.0-fade)))
+			draw_rect(box.grow(-2),Color(cue.tint,0.22*(1.0-fade)))
 			for axis in [Vector2(-1,-1),Vector2(1,-1),Vector2(-1,1),Vector2(1,1)]:
 				var corner: Vector2 = end + axis * (box.size*0.5 + Vector2.ONE * (4.0-6.0*fade))
-				draw_polyline(PackedVector2Array([corner-Vector2(9*axis.x,0),corner,corner-Vector2(0,9*axis.y)]),Color(Mint,1.0-fade),2.0,true)
+				draw_polyline(PackedVector2Array([corner-Vector2(9*axis.x,0),corner,corner-Vector2(0,9*axis.y)]),Color(cue.tint,1.0-fade),2.0,true)

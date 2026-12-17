@@ -4,7 +4,7 @@ const Progress := preload("res://player/escape_progress.gd")
 const Style := preload("res://factory/interface_finish.gd")
 const Device := preload("res://factory/input_device.gd")
 const Body := preload("res://factory/art/fonts/body.otf")
-const Paper := preload("res://items/paper.svg")
+const Papers := preload("res://factory_loot.gd").Papers
 const Alert := preload("res://factory/alert_rules.gd")
 const Tones := preload("res://factory/shift_strip.gd").Tones
 signal map_requested
@@ -75,10 +75,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	color = Color("#080e1bf0")
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	theme = Theme.new()
-	theme.default_font = Body
-	theme.default_font_size = 19
-	Style.configure(theme)
+	theme = Style.make_theme(Body, 19)
 	add_child(page)
 	page.set_anchors_preset(Control.PRESET_CENTER)
 	page.size = Vector2(980,560)
@@ -140,8 +137,8 @@ func _draw_page() -> void:
 	_text(250,164,"%d 份" % cargo.count,22,Style.Mint,181)
 	for i in 3:
 		var y := 209 + i * 40
-		var tone: Color = [Style.Quiet,Style.Mint,Style.Highlight][i]
-		page.draw_texture_rect(Paper, Rect2(45,y-20,22,22),false,tone)
+		var tone: Color = Style.QualityInk[i+1]
+		page.draw_texture_rect(Papers[i], Rect2(44,y-22,26,26),false)
 		_text(81,y,Progress.Inventory.Item.RARITY_NAMES[i+1]+"资料",19,tone)
 		_text(202,y,"× %d" % cargo.tiers[i],19,Style.Quiet)
 		_text(280,y,"%d 点经验" % (cargo.tiers[i]*(i+1)),19,Style.Paper,151)

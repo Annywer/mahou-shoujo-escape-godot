@@ -1,8 +1,10 @@
 extends RefCounted
 
+const Security := preload("res://factory/security.gd")
 const BuildMode := preload("res://factory/build_mode.gd")
 
 const Binding := preload("res://player/restraint.gd")
+const Items := preload("res://factory/save_items.gd")
 const Inventory := preload("res://player/inventory.gd")
 const Upper := Binding.Upper
 const PickTrial := preload("res://factory/lockpick_trial.gd")
@@ -127,6 +129,12 @@ static func _can_restore(data: Dictionary) -> bool:
 	for section in REQUIRED:
 		if not data.get(section) is Dictionary or not data[section].has_all(REQUIRED[section]):
 			return false
+	if data.shift.has("security"):
+		var security = data.shift.security
+		if not security is Dictionary or not security.get("command") is int: return false
+		if security.command < -1 or security.command >= Security.ACTIONS.size(): return false
+		if not security.get("remaining") is float or not is_finite(security.remaining) or security.remaining < 0.0: return false
+		if security.remaining > (Security.DURATIONS[security.command] if security.command >= 0 else 0): return false
 	var a: Dictionary = data.actor
 	if not _valid_bindings(a,a.wear) or not _valid_bindings(data.shift,data.shift.loadout):
 		return false
@@ -150,6 +158,13 @@ static func _can_restore(data: Dictionary) -> bool:
 		return false
 	if not w.boxes is Array or w.boxes.is_empty() or not w.doors is Array or not w.springs is Array or not w.vents is Array:
 		return false
+	var stools = w.get("stools", [])
+	if not stools is Array: return false
+	for at in stools:
+		if not at is Vector2 or not at.is_finite(): return false
+	if a.has("seat"):
+		if not a.seat is int or a.seat < 0 or a.seat >= stools.size() or not a.get("on_stool") is bool: return false
+		if a.on_stool and (a.posture != 1 or a.bed or not a.position.is_equal_approx(stools[a.seat])): return false
 	for door in w.doors:
 		if not door is Dictionary or not door.has_all(["lock","open","offset"]):
 			return false
@@ -185,11 +200,22 @@ static func _can_restore(data: Dictionary) -> bool:
 		var capacity := Binding.hand_capacity(a.wear)
 		if items.held[Inventory.Slot.RIGHT_HAND] or (capacity == 0 and items.held[Inventory.Slot.LEFT_HAND]): return false
 	if items.has("knife_limit") and (not items.knife_limit is int or items.knife_limit < 1): return false
-	if items.has("knife") and (not items.knife is int or items.knife < 1 or items.knife > items.records.size()):
-		return false
+	if items.has("knives") and (items.has("knife") or not items.knives is Array): return false
+	var knives := Items.knife_ids(items)
+	var direct: bool = data.build.get("skills",{}).get(&"blade",0) >= 3
+	if knives.size() > (1 if direct else preload("res://player/player.gd").MAX_MAGIC_KNIVES): return false
+	for id in knives:
+		if not id is int or id < 1 or id > items.records.size() or knives.count(id) != 1: return false
 	var cargo := {}
 	for unit in data.shift.units:
 		if not unit is Dictionary or not unit.get("cargo",[]) is Array: return false
+		if data.shift.has("security"):
+			if not unit.get("bonus_claimed") is bool or not unit.get("reinforcement") is bool: return false
+			for field in ["repair_left","boot_left","retire_left"]:
+				var time = unit.get(field)
+				if not time is float or not is_finite(time) or time < 0.0: return false
+			if unit.boot_left > 3.0 or unit.repair_left > 360.0 or unit.retire_left > 120.0: return false
+			if (unit.boot_left > 0.0 or unit.repair_left > 0.0) and unit.get("health",0) > 0: return false
 		var seen = unit.get("sensed_cargo",0)
 		if not seen is int or seen < 0 or seen > unit.get("cargo",[]).size(): return false
 		for id in unit.get("cargo",[]):

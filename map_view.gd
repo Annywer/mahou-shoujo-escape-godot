@@ -12,6 +12,9 @@ const Paper := Color("#e2ecf6")
 const MiniSize := Vector2(176, 134)
 const Landmarks := preload("res://factory/map_landmarks.gd")
 var landmarks: Landmarks
+const Security := preload("res://factory/security.gd")
+var security: Security
+var _tracking_units := false
 var _spots: Dictionary[Node2D, Vector2] = {}
 const Style := preload("res://factory/interface_finish.gd")
 const MaxZoom := 3
@@ -177,6 +180,9 @@ func _to_plan(world: Rect2) -> Rect2:
 
 func follow(world: Vector2, angle: float, pose := 0) -> void:
 	posture = pose
+	var show_units := security != null and security.active(Security.Command.TRACKING)
+	if show_units or _tracking_units: _marks.queue_redraw()
+	_tracking_units = show_units
 	var point := (world - MapFloor.OFFSET) / MapFloor.PLAN_SCALE
 	if compact and player_point == point:
 		if heading != angle:
@@ -198,7 +204,7 @@ func _frame() -> void:
 	var scale_factor := 0.62
 	var center := player_point
 	if not compact:
-		var area := _extent if reveal_all else _to_plan(memory.explored_bounds).intersection(_extent)
+		var area := _extent if reveal_all or _tracking_units else _to_plan(memory.explored_bounds).intersection(_extent)
 		if not area.has_area(): area = Rect2(player_point, Vector2.ONE)
 		area = area.expand(player_point).grow(16)
 		center = area.get_center()
@@ -462,6 +468,29 @@ func _paint_landmarks(t: Transform2D, player: Vector2) -> void:
 	if tracked and _spots.has(tracked):
 		_draw_tracking(_spots[tracked], bearing)
 
+func _paint_units(t: Transform2D) -> void:
+	var radius := 3.5 if compact else 6.0
+	for unit in security.encounter.units:
+		if unit.health <= 0 or unit.is_queued_for_deletion(): continue
+		var at: Vector2 = t * ((unit.global_position - MapFloor.OFFSET) / MapFloor.PLAN_SCALE)
+		if not Rect2(Vector2.ZERO,size).grow(-radius).has_point(at): continue
+		if not compact and (at.y < BarHeight or at.y > size.y - BarHeight): continue
+		_marks.draw_circle(at,radius+2,Ink)
+		if unit.kind == Security.Patrol.Kind.DRONE:
+			_marks.draw_circle(at,radius,Color("#ff887c"))
+		else:
+			_marks.draw_rect(Rect2(at-Vector2.ONE*radius,Vector2.ONE*radius*2),Color("#df9eff"))
+	if compact:
+		_marks.draw_rect(Rect2(4,4,52,20),Ink)
+		_marks.draw_string(FontFace,Vector2(9,20),"%d 秒" % ceili(security.remaining),HORIZONTAL_ALIGNMENT_LEFT,-1,14,Mint)
+	else:
+		_marks.draw_rect(Rect2(12,BarHeight+6,300,34),Ink)
+		_marks.draw_circle(Vector2(30,BarHeight+23),5,Color("#ff887c"))
+		_marks.draw_rect(Rect2(119,BarHeight+18,10,10),Color("#df9eff"))
+		_marks.draw_string(FontFace,Vector2(43,BarHeight+29),"无人机",HORIZONTAL_ALIGNMENT_LEFT,-1,17,Paper)
+		_marks.draw_string(FontFace,Vector2(137,BarHeight+29),"拘束盒",HORIZONTAL_ALIGNMENT_LEFT,-1,17,Paper)
+		_marks.draw_string(FontFace,Vector2(227,BarHeight+29),"%d 秒" % ceili(security.remaining),HORIZONTAL_ALIGNMENT_LEFT,-1,17,Mint)
+
 func _paint_marks() -> void:
 	if player_point == Vector2.INF: return
 	var t := _geometry.transform
@@ -486,6 +515,7 @@ func _paint_marks() -> void:
 		_marks.draw_rect(Rect2(size.x - 26, size.y - 24, 21, 19), Ink)
 		_marks.draw_string(FontFace, size - Vector2(26, 9), "＋" if device.using_touch else "M", HORIZONTAL_ALIGNMENT_CENTER, 21, 16, Paper)
 	_paint_landmarks(t,p)
+	if _tracking_units: _paint_units(t)
 	var arrow := PackedVector2Array([Vector2(0,-9), Vector2(6,6), Vector2(0,3), Vector2(-6,6)])
 	if compact:
 		_marks.draw_circle(p, 10, Color("#121826de"))

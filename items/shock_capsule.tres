@@ -14,4 +14,4 @@ inspect_model = ExtResource("3")
 pixel_inspection = true
 tier = 2
 installable = false
-inspection_note = "只能用手投掷。手臂越难活动，投得越近。落点周围的敌人眩晕 10 秒。"
+inspection_note = "用手投掷，落点附近的敌人眩晕 10 秒。手臂受限时投得更近。"

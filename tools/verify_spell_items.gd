@@ -129,13 +129,22 @@ func knife():
 	var drops = stage.get_node("GroundItems").get_children().filter(func(g):return g.item == knife)
 	check(drops.size()==1 and drops[0].settled and drops[0].global_position.distance_to(p.global_position)<=19,"spawned on nearby floor")
 	var mana = p.mana
-	check(p.cast_spell(blade)==p.Spell.Result.INTERRUPTED and p.mana==mana and p.magic_knife==knife,"no stacking or payment")
+	check(p.cast_spell(blade)==p.Spell.Result.INTERRUPTED and p.mana==mana and p.magic_knife==knife,"cooldown still blocks a second cast")
 	var slot = p.Inventory.Slot.LEFT_HAND
 	var height = p.held_height(slot)
 	check(p.inventory.receive(knife,slot,height,height),"receive magic knife")
 	drops[0].finish_remote_pickup()
 	q.magic_hud._process(0)
-	check(q.magic_hud.buttons[blade].disabled,"slot disabled while knife exists")
+	check(q.magic_hud.buttons[blade].disabled,"cooldown active")
+	p._advance_cooldowns(p.cooldown_left(blade))
+	q.magic_hud._process(0)
+	check(not q.magic_hud.buttons[blade].disabled,"one knife leaves one slot")
+	cast(blade)
+	check(p.magic_knife_count()==2 and p.blade_uses_left()==4,"second cast adds an independent knife")
+	p._advance_cooldowns(p.cooldown_left(blade))
+	q.magic_hud._process(0)
+	mana = p.mana
+	check(q.magic_hud.buttons[blade].disabled and p.cast_spell(blade)==p.Spell.Result.INTERRUPTED and p.mana==mana,"third cast blocked without payment")
 	p.body.equip_binding(&"wrist")
 	var target = p.body.binding_at(&"wrist")
 	var before = target.max_durability
@@ -143,8 +152,7 @@ func knife():
 	p.escape.advance(12.0)
 	check(target.max_durability < before,"cut lowered durability")
 	check(knife.remaining_uses==1,"spend held durability")
-	stage.reset_after_custody()
-	check(stage.containers.filter(func(b):return b.loot.has(knife)).size()==1 and knife.remaining_uses==1,"restock keeps wear")
+	check(p.blade_uses_left()==3,"only the held knife was used")
 
 func reload_snapshot(snapshot):
 	var slots = load("res://factory/save_slots.gd")
@@ -153,8 +161,13 @@ func reload_snapshot(snapshot):
 	invalid.shift.units[0].sensed_cargo = invalid.shift.units[0].cargo.size()+1
 	check(not slots._can_restore(invalid),"reject excess sensed cargo")
 	invalid = snapshot.duplicate(true)
+	invalid.items.erase("knives")
 	invalid.items.knife = invalid.items.records.size()+1
 	check(not slots._can_restore(invalid),"reject missing magic knife")
+	invalid = snapshot.duplicate(true)
+	for ids in [[1,1],[1,2,3],["1"],[0],[snapshot.items.records.size()+1]]:
+		invalid.items.knives = ids
+		check(not slots._can_restore(invalid),"reject duplicate, excessive or invalid knife IDs")
 	invalid = snapshot.duplicate(true)
 	invalid.build.exchanged = 6
 	check(not slots._can_restore(invalid),"reject excess talent exchange")
@@ -174,6 +187,7 @@ func run():
 	stage = load(ProjectSettings.get_setting_with_override("application/run/play_scene")).instantiate()
 	p = stage.get_node("Player")
 	p.build.exchanged = 0
+	p.build.skills.clear()
 	p.build.points = Vector3i(2,4,6)
 	p.build.loadout.clear()
 	p.build.equip(p.Talents.BLADE,true)
@@ -190,28 +204,63 @@ func run():
 	p.build.adjust_sensitivity(&"sole",1)
 	await reload_snapshot(stage.RunState.capture(stage))
 	check(p.build.exchanged==1 and p.build.sensitivity_remaining()==0,"exchange restored")
-	var knife_item = p.magic_knife
-	check(knife_item != null and knife_item.remaining_uses==1 and knife_item.use_method == stage.Loot.Knife.use_method,"restore knife type")
+	var hand = p.Inventory.Slot.LEFT_HAND
+	var knife_item = p.inventory.item_at(hand)
+	check(knife_item in p.magic_knives and knife_item.remaining_uses==1 and knife_item.use_method == stage.Loot.Knife.use_method,"restore held knife")
 	check(guard.sensed_cargo == 3 and q.sensed_cargo(guard).items.size()==2,"persist sensed stacks")
-	var owner = stage.containers.filter(func(b):return b.loot.has(knife_item))[0]
-	owner.loot.erase(knife_item)
-	guard.cargo.append(knife_item)
+	var ground = stage.get_node("GroundItems").get_children().filter(func(g):return g.item in p.magic_knives)[0]
+	var second = ground.item
+	check(second!=knife_item and second.remaining_uses==2 and p.blade_full(),"restore independent floor knife")
+	var original = guard.cargo.duplicate()
+	guard.global_position = ground.global_position
+	guard.collect_drop(ground)
+	guard._advance_collection(0.1)
+	check(not second.usable() and not ground.item and guard.cargo==original,"patrol pickup dispels only the floor knife")
+	q.magic_hud._process(0)
+	check(not q.magic_hud.buttons[p.Talents.BLADE].disabled and p.magic_knife==knife_item,"pickup immediately frees capacity")
 	var old_knife = stage.RunState.capture(stage)
+	old_knife.items.knife = old_knife.items.knives[0]
+	old_knife.items.erase("knives")
 	old_knife.items.erase("knife_limit")
 	old_knife.items.records[old_knife.items.knife-1][0] = 2
+	var seized_save = old_knife.duplicate(true)
+	seized_save.items.held[hand] = 0
+	var unit = seized_save.shift.units[0]
+	var original_size = unit.cargo.size()
+	unit.cargo.push_front(seized_save.items.knife)
+	unit.sensed_cargo += 1
+	await reload_snapshot(seized_save)
+	check(not p.has_magic_knife() and guard.cargo.size()==original_size and guard.sensed_cargo==3,"migrate seized knife out of legacy cargo")
 	await reload_snapshot(old_knife)
 	check(p.magic_knife.remaining_uses == 1, "old three-use knife keeps its last use")
-	check(guard.cargo.has(p.magic_knife) and p.has_magic_knife(),"knife in cargo")
-	guard.take_hit(guard.health,false)
-	var loot = stage.get_node("GroundItems").get_children().filter(func(g):return g.item==p.magic_knife)
-	check(loot.size()==1 and q.sensed_cargo(guard).items.is_empty(),"drop exact knife")
-	var hand = p.Inventory.Slot.LEFT_HAND
-	p.inventory._contents[hand]=p.magic_knife
-	loot[0].finish_remote_pickup()
+	cast(p.Talents.BLADE)
 	p.inventory.use_held(hand)
-	check(not p.has_magic_knife() and not p.inventory.item_at(hand),"depleted knife removed")
+	check(p.magic_knife_count()==1 and not p.inventory.item_at(hand),"depleted knife removed independently")
 	q.magic_hud._process(0)
-	check(q.magic_hud.buttons[p.Talents.BLADE].disabled and p.cooldown_left(p.Talents.BLADE)>0, "cooldown saved independently of knife")
+	check(q.magic_hud.buttons[p.Talents.BLADE].disabled and p.cooldown_left(p.Talents.BLADE)>0,"cooldown independent of knife count")
+	await reload_snapshot(stage.RunState.capture(stage))
+	check(p.magic_knife_count()==1 and p.cooldown_left(p.Talents.BLADE)>0,"save excludes spent knife and keeps cooldown")
+	cast(p.Talents.BLADE)
+	var dropped = stage.get_node("GroundItems").get_children().filter(func(g):return g.item in p.magic_knives)
+	check(p.inventory.receive(dropped[0].item,hand,p.held_height(hand),p.held_height(hand)),"take one before inspection")
+	dropped[0].finish_remote_pickup()
+	var cargo_size = guard.cargo.size()
+	var removed = p.magic_knives.duplicate()
+	check(stage.confiscate_items(guard)==2 and guard.cargo.size()==cargo_size,"inspection counts both but carries neither")
+	check(not p.has_magic_knife() and not p.inventory.item_at(hand),"seized knives vanish")
+	cast(p.Talents.BLADE)
+	var kept = p.magic_knife
+	var node = stage.get_node("GroundItems").get_children().filter(func(g):return g.item==kept)[0]
+	node.finish_remote_pickup()
+	p.inventory.pockets[0] = kept
+	cast(p.Talents.BLADE)
+	var seized = p.magic_knives[1]
+	stage.reset_after_custody()
+	check(p.magic_knife_count()==1 and not seized.usable() and not stage.containers.any(func(b):return b.loot.has(seized)),"no restock on custody")
+	check(p.inventory.pockets[0]==kept and p.magic_knife==kept,"custody preserves protected knife")
+	check(stage.confiscate_items(guard)==1 and not p.has_magic_knife(),"patrol also dispels pocket knife")
+	guard.take_hit(guard.health,false)
+	check(not stage.get_node("GroundItems").get_children().any(func(g):return g.item==seized or g.item in removed or g.item==kept),"no enemy knife drops")
 	p._advance_cooldowns(p.cooldown_left(p.Talents.BLADE))
 	q.magic_hud._process(0)
 	check(not q.magic_hud.buttons[p.Talents.BLADE].disabled,"spell re-enabled")

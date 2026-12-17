@@ -1,6 +1,8 @@
 extends "res://factory/factory.gd"
 
 const SceneFurnishing:=preload("res://pixel_top/furnishing.gd")
+const Stool := preload("res://pixel_top/stool.gd")
+var stools: Array[Stool] = []
 const FloorTraps := preload("res://factory/floor_traps.gd")
 var traps: FloorTraps
 const ThinHook := preload("res://pixel_top/thin_hook.gd")
@@ -38,7 +40,7 @@ const RunState := preload("res://factory/run_state.gd")
 var run_seed: int
 var initial_alert := 0
 var drop_rng := RandomNumberGenerator.new()
-var layout_revision := Loot.GARTER_REVISION
+var layout_revision := Loot.ROOM_STOCK_REVISION
 var _pickup_scan := 0.0
 var prior_duct: Array
 var resume_data := {}
@@ -349,7 +351,10 @@ func _roll_tool_duct() -> Array[WallVent]:
 	return _mount_duct(entry, exit)
 
 func _drop_enemy_loot(unit:Patrol)->void:
-	unit.cargo.append(Loot.enemy_key(drop_rng))
+	if not unit.bonus_claimed:
+		unit.cargo.append(Loot.enemy_key(drop_rng))
+		unit.bonus_claimed=true
+	if unit.cargo.is_empty():return
 	var names:=PackedStringArray()
 	var landings:=PackedVector2Array()
 	for item in unit.cargo:
@@ -401,11 +406,15 @@ func confiscate_items(inspector:Patrol)->int:
 	var count:=0
 	for item in _seize(false):
 		count+=item.quantity
+		if player.dispel_magic_knife(item):continue
 		if inspector:inspector.cargo.append(item)
 		else:_drop_item(item,true)
 	return count
 
 func reset_after_custody()->void:
+	for stool in stools:
+		stool.relocate(stool.home)
+	$PatrolEncounter.security.redeploy()
 	_duct_arrival = null
 	_blocked_duct = null
 	_duct_motion = Vector2.ZERO
@@ -414,9 +423,11 @@ func reset_after_custody()->void:
 	if traps:traps.reset_layout()
 	_cancel_hold()
 	var keep:=player.inventory.custody_protection(player.build.skill(&"pyramid"),drop_rng)
-	var loose:=_seize(true,keep)
-	for item in loose:
+	var loose:Array[Actor.Item]=[]
+	for item in _seize(true,keep):
+		if player.dispel_magic_knife(item):continue
 		if item.is_room_key():_drop_item(item,true)
+		else:loose.append(item)
 	var retained:=player.inventory.pockets.duplicate()
 	if player.inventory.garter:retained.append(player.inventory.garter)
 	for slot in keep:retained.append(player.inventory.item_at(slot))
@@ -586,6 +597,8 @@ func make_ui(plan:Dictionary)->void:
 	$PatrolEncounter.enemy_disabled.connect(_drop_enemy_loot)
 	$PatrolEncounter.start_shift(player.position,initial_alert,debug_factory,not resume_data.is_empty())
 	_refresh_counter()
+	minimap.security=$PatrolEncounter.security
+	overview.security=$PatrolEncounter.security
 	ui.add_child(overview)
 	overview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overview.configure(plan,$RoomSight.memory,debug_factory,false,$InputDevice,landmarks)
@@ -626,7 +639,10 @@ func describe_fixture(subject:Variant,inspect_contents:=true)->Array:
 		return [String(subject),room_summary(subject),-1]
 	if subject is Node and subject.get_parent() is Fixture:subject=subject.get_parent()
 	if subject is SceneFurnishing:
-		return subject.detail()
+		var detail:Array=subject.detail()
+		if subject.kind=="monitor-console" and $PatrolEncounter.security.command>=0:
+			detail[1]="终端已锁定。下次收押后可再次使用。"
+		return detail
 	if subject is Fixture:
 		var model:String="res://models/"+subject.kind+".glb"
 		if subject.searchable:
@@ -685,6 +701,8 @@ func _cells_in(bounds:Rect2)->Array[Nearby]:
 # Store candidates in map order for ties. Exact reach, sight and door state stay live.
 func _index_nearby()->void:
 	$RoomSight.index_cover(containers, scenery, $Equipment/CellOneBed)
+	for stool in stools:
+		stool.shifted.connect(_stool_shifted.bind(stool))
 	# Cover the full swing and one contact radius each for the body and its motion.
 	var contact:=maxf(INFO_RANGE,2.0*Openable.HAND_REACH)
 	for fixture in openables:
@@ -717,8 +735,46 @@ func _index_nearby()->void:
 			for cell in _cells_in(reach):
 				cell.readers.append(reader)
 
+func _push_doors(motion: Vector2) -> void:
+	super(motion)
+	if motion.is_zero_approx(): return
+	var hit: KinematicCollision2D
+	for prop in _nearby().scenery:
+		if not prop is Stool or prop == player.seat: continue
+		if not hit:
+			hit = player.move_and_collide(motion, true)
+			if not hit: return
+			if hit.get_collider() is Stool:
+				if motion.dot(hit.get_normal()) < 0.0:
+					hit.get_collider().push(hit.get_remainder())
+				return
+			if hit.get_collider() != $Floor and not door_names.has(hit.get_collider()): return
+		# A wedged seat is narrower than the player. Allow the last nudge past the jamb.
+		var offset: Vector2 = prop.global_position - player.global_position
+		if offset.length() <= player.RIM_RADIUS + prop.radius + 3.0 and offset.normalized().dot(motion.normalized()) > 0.95:
+			prop.push(motion)
+			return
+
+func _stool_shifted(previous: Rect2, stool: Stool) -> void:
+	if stool == player.seat: player.sync_seat()
+	var bounds := stool.survey_bounds()
+	var before := MapFloor.cells_in(previous.grow(INFO_RANGE))
+	var after := MapFloor.cells_in(bounds.grow(INFO_RANGE))
+	for cell in before:
+		if cell not in after:
+			_nearby_cells[cell].scenery.erase(stool)
+	if before != after:
+		for cell in _cells_in(bounds.grow(INFO_RANGE)):
+			if stool not in cell.scenery: cell.scenery.append(stool)
+	perception.fixture_moved(stool, bounds)
+	if previous.intersects(bounds):
+		$PatrolEncounter._panel_moved(previous.merge(bounds), stool.collision_layer)
+	else:
+		$PatrolEncounter._panel_moved(previous, stool.collision_layer)
+		$PatrolEncounter._panel_moved(bounds, stool.collision_layer)
+
 func _nearby_fixture(action_target:Node2D)->Variant:
-	if action_target is ThinHook:return action_target
+	if action_target is ThinHook or action_target is SceneFurnishing:return action_target
 	if action_target and action_target.get_parent() is Fixture:return action_target.get_parent()
 	if action_target is Fixture:return action_target
 	var nearby:=_nearby()
@@ -778,6 +834,11 @@ func _handle_name(fixture:Openable)->String:
 	return super(fixture)
 
 func _nearest_interaction(pointer_world:Vector2,precise:bool)->Node2D:
+	# Release the player's latch before considering a pickup at the same spot.
+	for prop in _nearby().scenery:
+		if not prop is ThinHook or not prop.attached_to(player):continue
+		if pointer_world!=Vector2.INF and not prop.survey_bounds().grow(2).has_point(pointer_world):continue
+		if interaction_slot(prop)==ThinHook.RELEASE_SLOT:return prop
 	var native:=super(pointer_world,precise)
 	if player.restraint_controls:return native
 	var preferred:=native.get_parent() if native else null
@@ -788,7 +849,7 @@ func _nearest_interaction(pointer_world:Vector2,precise:bool)->Node2D:
 		if not preferred or _chosen_loot not in preferred.loot:return native
 	if not native:
 		for prop in _nearby().scenery:
-			if not prop is ThinHook:continue
+			if not prop is ThinHook and not prop is Stool and not (prop is SceneFurnishing and prop.kind=="monitor-console"):continue
 			if pointer_world!=Vector2.INF and not prop.survey_bounds().grow(2).has_point(pointer_world):continue
 			if interaction_slot(prop)>=0:return prop
 	var best:Fixture
@@ -866,8 +927,22 @@ func accessible_slot(prop:Fixture,at:Vector2,item:Actor.Item=null)->int:
 	return slot if prop.clear_to(player,at) else -1
 
 func interaction_slot(target:Node2D,nudge:=false)->int:
+	if target is SceneFurnishing:
+		if nudge or player.locked or player.restraint_controls:return -1
+		if target is Stool:
+			if get_tree().paused or not player.can_sit_on(target):return -1
+			for door in _local_openables():
+				if door in door_names and door.blocks_seat(target.global_position, target.radius):return -1
+			return 0
+		if target.kind!="monitor-console":return -1
+		if $PatrolEncounter.security.command>=0 or get_tree().paused:return -1
+		var bounds:Rect2=target.survey_bounds()
+		var at:=player.global_position.clamp(bounds.position,bounds.end)
+		return 0 if player.global_position.distance_to(at)<=INFO_RANGE and $RoomSight.clear_between(player.global_position,at) else -1
 	if target is ThinHook:
 		if nudge or player.locked or player.restraint_controls or target.is_queued_for_deletion():return -1
+		if player.posture_target>=0 or get_tree().paused:return -1
+		if target.can_release(player):return ThinHook.RELEASE_SLOT
 		return 0 if target.can_use(player) else -1
 	if target is Fixture:
 		var at:Vector2=target.interaction_point()
@@ -876,7 +951,7 @@ func interaction_slot(target:Node2D,nudge:=false)->int:
 	return super(target,nudge)
 
 func _hold_duration(target:Node2D,slot:int,nudge:=false)->float:
-	if target is ThinHook:return 0.0
+	if target is ThinHook or target is SceneFurnishing:return 0.0
 	if target is Fixture:return 1.05*player.action_time_factor()
 	return super(target,slot,nudge)
 
@@ -887,8 +962,22 @@ func _interaction_line(target:Node2D,slot:int,cue:StringName,done:bool)->String:
 	return super(target,slot,cue,done)
 
 func _finish_interaction(target:Node2D,slot:int,source:StringName,displacement:=Vector2.ZERO,nudge:=false)->bool:
+	if target is SceneFurnishing:
+		if slot!=0 or interaction_slot(target,nudge)!=slot:return false
+		if target is Stool:
+			player.sit_on(target)
+			return true
+		var terminal:=preload("res://factory/security_terminal.gd").new()
+		terminal.security=$PatrolEncounter.security
+		ui.add_child(terminal)
+		return true
 	if target is ThinHook:
 		if slot<0 or interaction_slot(target,nudge)!=slot:return false
+		if slot==ThinHook.RELEASE_SLOT:
+			target.release()
+			player.action_reported.emit("已脱钩",&"release")
+			player.action_resolved.emit(true)
+			return true
 		var trial:=preload("res://factory/hook_trial.gd").new()
 		if trial.begin(player,target):return true
 		trial.free()
@@ -898,14 +987,20 @@ func _finish_interaction(target:Node2D,slot:int,source:StringName,displacement:=
 	if not target is Fixture:return super(target,slot,source,displacement,nudge)
 	if slot<0 or interaction_slot(target,nudge)!=slot:return false
 	if target.loot.is_empty():return false
-	return _receive_from_box(target,_box_item(target),slot)
+	var item:=_box_item(target)
+	# A row tap is a one-off choice. Keyboard searches advance along the list.
+	if source==&"":_chosen_loot=null
+	return _receive_from_box(target,item,slot)
 
-func _listed_slot(box:Fixture,item:Actor.Item)->int:
+func _listed_slot(box:Fixture,item:Actor.Item,select_contact:=false)->int:
 	var slot:=-1
-	for contact:Vector2 in Fixture.CONTACTS[box.kind]:
-		var candidate:=accessible_slot(box,box.to_global(contact),item)
-		if candidate==player.inventory.selected:return candidate
-		if slot<0:slot=candidate
+	var contacts:Array=Fixture.CONTACTS[box.kind]
+	for i in contacts.size():
+		var candidate:=accessible_slot(box,box.to_global(contacts[i]),item)
+		if candidate<0 or (slot>=0 and candidate!=player.inventory.selected):continue
+		slot=candidate
+		if select_contact:box.selected_contact=i
+		if slot==player.inventory.selected:break
 	return slot
 
 func _present_box_items(box:Fixture)->int:
@@ -941,11 +1036,9 @@ func _take_listed_item(box:Fixture,item:Actor.Item)->void:
 	if bag.handle_slot>=0:reason="先松开把手"
 	elif not bag.has_empty_slot() and bag.stack_slot(item)<0:reason="道具栏已满"
 	else:
-		var slot:=_listed_slot(box,item)
-		if slot>=0:
-			if _receive_from_box(box,item,slot):
-				_stop_absorption()
-				player.voluntary_action.emit()
+		if _listed_slot(box,item,true)>=0:
+			_chosen_loot=item
+			try_interact(box,&"")
 			return
 		reason="先蹲下或坐下" if box.contact_height()==Actor.Item.Height.LOW and player.posture==Actor.Posture.STANDING else "够不到，调整位置或姿势"
 	_blocked(reason)

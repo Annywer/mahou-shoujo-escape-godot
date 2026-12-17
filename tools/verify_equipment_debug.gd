@@ -108,17 +108,17 @@ func _crotch_rope() -> void:
 		await _click(menu.sample_grades[grade])
 		check(item.level == grade + 2 and item.display_name.ends_with("股绳") and panel.belt.texture is AtlasTexture and
 				panel.belt.texture == Portrait.UpperRope.crotch_frame(item.level), "crotch: grade matches portrait")
-		check(panel.belt.surface.get_instance_shader_parameter(&"waist_y_only") == true, "crotch: standalone Y")
+		check(panel.belt.surface.material.get_shader_parameter(&"waist_y_only") == true, "crotch: standalone Y")
 	var saved := State.capture(current_scene)
 	check(State.Slots._can_restore(saved) and saved.actor.wear.keys() == [Site] and
 			saved.actor.wear[Site].kind == Kind.CROTCH_ROPE, "crotch: single saved piece")
 	await _capture("crotch-console")
 	check(body.equip_upper_rope(0, 0, item.level, 1.0, true), "crotch: add upper rope")
-	check(panel.belt.surface.get_instance_shader_parameter(&"waist_y_only") == false, "crotch: restore upper anchor")
+	check(panel.belt.surface.material.get_shader_parameter(&"waist_y_only") == false, "crotch: restore upper anchor")
 	body.remove_upper_rope()
-	check(panel.belt.surface.get_instance_shader_parameter(&"waist_y_only") == true, "crotch: return to standalone Y")
+	check(panel.belt.surface.material.get_shader_parameter(&"waist_y_only") == true, "crotch: return to standalone Y")
 	await _click(belt)
-	check(panel.belt.surface.get_instance_shader_parameter(&"waist_y_only") == false, "crotch: no clipping on belt")
+	check(panel.belt.surface.material.get_shader_parameter(&"waist_y_only") == false, "crotch: no clipping on belt")
 	check(not rope.button_pressed and belt.button_pressed and body.binding_at(&"anus").kind == Kind.CROTCH_BELT and
 			body.active_gear.size() == 1, "crotch: belt replaces rope once")
 	await _click(rope)
@@ -194,7 +194,8 @@ func _tape() -> void:
 	await _click(sheet.struggle)
 	var trial = console.practice
 	check(trial.live and trial.target_slot == Outer and trial.mode_buttons[1].disabled and
-			trial.portrait.still.rope_back.is_visible_in_tree(), "tape: real action uses current rear, cannot switch to slip")
+			trial.portrait.figure.is_visible_in_tree() and trial.portrait.figure.texture == trial.portrait.ArmAtlas and
+			not (trial.portrait.still and trial.portrait.still.visible), "tape: arm action only, cannot switch to slip")
 	await create_timer(0.25).timeout
 	await _click(trial.close_button)
 	await _click(trial.close_button)

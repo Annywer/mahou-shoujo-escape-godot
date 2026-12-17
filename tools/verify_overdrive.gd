@@ -8,7 +8,7 @@ const Motor := Binding.Motor
 func _rolls(traps, size: int) -> void:
 	var counts := PackedInt32Array()
 	counts.resize(traps.Kind.size())
-	traps.rng.seed = 303
+	traps.contact_rng.seed = 303
 	for i in 30000: counts[traps._roll_kind()] += 1
 	print("SAMPLE ", size, " ", counts)
 	for i in counts.size():
@@ -45,10 +45,28 @@ func _step(stage, kind: int) -> void:
 	stage.player.global_position = Vector2(key)*traps.GRID
 	traps._physics_process(0.0)
 	check(traps.spent.has(key) and traps._flash_kind == kind, "contact resolves once")
-	var after: int = traps.rng.state
+	var after: int = traps.contact_rng.state
 	traps._physics_process(0.0)
-	check(after == traps.rng.state, "no reroll while standing")
+	check(after == traps.contact_rng.state, "no reroll while standing")
 	stage.player.global_position = start
+
+func _scan_plates(stage) -> Vector2i:
+	var traps = stage.traps
+	var survey = stage.perception
+	var sight = survey.sight
+	var near_key := Vector2i((stage.player.global_position / traps.GRID).round())
+	var used := near_key + Vector2i.DOWN
+	var far_key = traps.plates.keys().filter(func(k):return not traps.spent.has(k) and not sight.view().has_point(Vector2(k)*traps.GRID))[0]
+	traps.plates[near_key] = traps.UNROLLED
+	traps.plates[used] = traps.UNROLLED
+	traps.spent[used] = true
+	var state: int = traps.contact_rng.state
+	survey.on_spell_cast(stage.player.PERCEPTION,survey.Spell.Result.FAILED,survey.Spell.Method.HANDS)
+	check(traps.revealed.is_empty(), "failed perception keeps traps hidden")
+	survey.on_spell_cast(stage.player.PERCEPTION,survey.Spell.Result.SUCCESS,survey.Spell.Method.HANDS)
+	check(traps.revealed.has(near_key) and not traps.revealed.has(used) and not traps.revealed.has(far_key), "only exposed live plates revealed")
+	check(traps.reveal(sight) == 0 and traps.contact_rng.state == state, "scan neither repeats discoveries nor rolls effects")
+	return near_key
 
 func _attack_seed(success: bool) -> int:
 	var rng := RandomNumberGenerator.new()
@@ -150,11 +168,15 @@ func run() -> void:
 	_step(stage,traps.Kind.VIBRATION)
 	check(ring.running and egg.running and ring.drive_tier == 2 and ring.charge == ring.capacity, "override empty and disabled devices")
 	p._advance_vibration(2.5)
-	check(p.overdrive_left == 57.5 and egg.charge == egg.capacity and ring.clip >= 28, "high clips without drain")
+	check(p.overdrive_left == 57.5 and egg.charge == egg.capacity and ring.charge == ring.capacity, "overdrive without drain")
+	for device in [ring, egg]:
+		check(device.clip >= Motor.Mode.HIGH * Motor.clips_per_tier() and device.clip < Motor.Library.CLIPS.size(), "overdrive high clip")
 	_step(stage,traps.Kind.VIBRATION)
 	check(p.overdrive_left == 60, "refresh instead of stacking")
 	p._advance_vibration(0.5)
+	var revealed := _scan_plates(stage)
 	var data := State.capture(stage)
+	var playing := [ring.clip, egg.clip]
 	var untouched = traps.plates.keys().filter(func(k):return not traps.spent.has(k))[0]
 	data.world.traps[untouched] = traps.Kind.HEELS
 	check(Slots.load_run(self,bytes_to_var(var_to_bytes(data))), "load overdrive")
@@ -162,13 +184,18 @@ func run() -> void:
 	await physics_frame
 	stage = current_scene
 	p = stage.player
+	check(stage.traps.revealed.has(revealed), "retain scanned plate on reload")
 	ring = p.body.motor
 	egg = p.body.binding_at(&"egg_1").motor
+	check([ring.clip, egg.clip] == playing, "same overdrive clips after load")
 	check(absf(p.overdrive_left-59.5)<0.1 and ring.running and egg.running and ring.elapsed>=500, "saved duration and clip")
 	check(not p.apply_remote(true,stage.drop_rng) and ring.running, "no remote shutdown during overdrive")
 	var strip = stage.get_node("Overlay/Location/BodyInspector").effects
 	strip._refresh()
 	check(strip.buttons[strip.Id.OVERDRIVE].visible, "overdrive status shown after load")
+	strip._hover(strip.Id.OVERDRIVE, true)
+	check(strip.caption.text.contains("震动装备") and strip.caption.text.contains("不耗电"), "overdrive caption names affected equipment")
+	strip._hover(strip.Id.OVERDRIVE, false)
 	p._advance_vibration(p.overdrive_left-0.05)
 	check(ring.running and egg.running and ring.charge == ring.capacity and egg.charge == egg.capacity, "full final second")
 	p._advance_vibration(0.05)

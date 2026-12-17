@@ -27,6 +27,7 @@ const HEIGHT_NAMES := {Height.HIGH: "高", Height.MEDIUM: "中", Height.LOW: "�
 @export var rarity := Rarity.COMMON
 @export var tier := 1
 @export var recording_id: StringName
+var stock_rooms: Array = []
 @export var document_id: StringName
 @export var quantity := 1
 # Preserve source identities when custody restocks the original containers.

@@ -2,6 +2,7 @@ extends SceneTree
 
 const Loot := preload("res://factory_loot.gd")
 const Item := Loot.Item
+const Style := preload("res://factory/interface_finish.gd")
 const Progress := preload("res://player/escape_progress.gd")
 const Inventory := Progress.Inventory
 const Slots := preload("res://factory/save_slots.gd")
@@ -60,6 +61,61 @@ func inventory() -> void:
 				var base := lucky if luck else counts
 				check(outcomes==[100*base[0]-6*alert,100*base[1]+4*alert,100*base[2]+2*alert],"media odds per initial alert")
 
+func check_stock(box) -> void:
+	check(Loot.ROOM_STOCK.has(box.room),"missing room profile "+box.room)
+	if box.room=="档案室":
+		check(box.loot.any(func(it):return it.document_id!=&""),"archive without paperwork")
+	if box.room=="监控室" and box.kind=="safe":
+		check(box.loot.any(func(it):return it.recording_id!=&""),"monitor safe without a tape")
+
+func presentation() -> void:
+	var seen := {}
+	var list := ItemList.new()
+	for grade in range(1,4):
+		var skill = [Loot.Skills.COMMON,Loot.Skills.UNCOMMON,Loot.Skills.RARE][grade-1][0]
+		var tape := Loot.recording(skill,1)
+		var file := Loot.document(2*(grade-1))
+		for item: Item in [tape,file]:
+			check(item.rarity==grade and item.icon and not seen.has(item.icon),"distinct document and recording art per grade")
+			seen[item.icon]=true
+			var row := list.add_item(item.display_name,item.icon)
+			Style.quality_list(list,row,grade)
+			check(list.get_item_custom_fg_color(row)==Style.QualityInk[grade],"item list ink")
+			for compact in [true,false]:
+				var line := preload("res://container_contents.gd").item_row(item.display_name,item.icon,grade,compact)
+				check(line.get_child(1).get_theme_color("font_color")==Style.QualityInk[grade],"matching box and survey colors")
+				line.free()
+	list.free()
+	for pair in [[1,6],[2,7],[3,5]]:
+		check(Loot.tool(pair[0]).icon!=Loot.tool(pair[1]).icon,"distinct tool variants")
+	var stack := Loot.document(0)
+	var rare := Loot.document(4)
+	stack.stack_members.append(rare)
+	check(Style.stack_face(stack)==rare and stack.rarity==Item.Rarity.COMMON,"show top grade without changing score")
+	stack.stack_members.clear()
+	check(Style.stack_face(stack)==stack,"restore ordinary cover after split")
+
+func themes() -> void:
+	for i in Loot.FILES.size():
+		var paper := Loot.document(i)
+		check(paper.inspect_model!=null and "档案室" in paper.stock_rooms,"file catalog "+paper.display_name)
+	for room in Loot.ROOM_STOCK:
+		for tier in [1,2,3]:
+			if Loot.ROOM_STOCK[room].y:
+				var paper := Loot._reward(room,tier,12,Loot.ROOM_STOCK_REVISION)
+				check(paper.tier==tier and room in paper.stock_rooms,"local document "+room+str(tier))
+			var tool := Loot._reward(room,tier,99,Loot.ROOM_STOCK_REVISION)
+			check(tool.tier==tier and room in tool.stock_rooms,"local tool "+room+str(tier))
+	var box := Loot.Fixture.new()
+	box.room="档案室"
+	var first := Loot.document(0)
+	var second := Loot.document(2)
+	first.stack_members.append(second)
+	first.quantity=2
+	Loot.redistribute({box:[first,second]},[],[first],RandomNumberGenerator.new())
+	check(box.loot.is_empty() and first.quantity==2 and first.stack_members==[second],"no duplicate archive stack on reset")
+	box.free()
+
 func sweep(stage, revision: int) -> void:
 	var expected := {}
 	for id in Loot.Skills.COMMON: expected[id] = Item.Rarity.COMMON
@@ -70,6 +126,7 @@ func sweep(stage, revision: int) -> void:
 		check(expected.size()==Loot.RECORDINGS.size() and expected.has_all(Loot.RECORDINGS.keys()),"all skills assigned a recording rarity")
 	var totals := [[0,0,0],[0,0,0],[0,0,0]]
 	var no_rare := 0
+	var empty_archives := 0
 	var videos := {}
 	var required := {}
 	for gate in stage.new_doors:
@@ -85,11 +142,14 @@ func sweep(stage, revision: int) -> void:
 		var rolled_rare := false
 		for box in stage.containers:
 			lengths[box]=box.loot.size()
+			if revision>=Loot.ROOM_STOCK_REVISION:check_stock(box)
 			for item in box.loot:
 				if item.rarity==Item.Rarity.RARE: rolled_rare=true
 			box.loot.clear()
 		seed(i)
 		var safe := Loot.populate(stage.containers,stage.card_rooms,revision)
+		if not stage.containers.any(func(box):return box.room=="档案室" and box.loot.any(func(it):return it.document_id!=&"")):
+			empty_archives+=1
 		var devices := [0,0,0]
 		var bonus := 0
 		for box in stage.containers:
@@ -148,12 +208,14 @@ func sweep(stage, revision: int) -> void:
 		for j in 3:
 			var p:float=Loot.ODDS[i][j]/100.0
 			check(absf(totals[i][j]-count*p)<6*sqrt(count*p*(1-p)),"sample distribution")
-	print("Layout ",revision,": 500 rolls on ",stage.containers.size()," containers: ",totals," bonus runs: ",no_rare)
+	print("Layout ",revision,": 500 rolls on ",stage.containers.size()," containers: ",totals," bonus runs: ",no_rare," empty archives: ",empty_archives)
 
 func run() -> void:
 	inventory()
+	presentation()
+	themes()
 	var play: String = ProjectSettings.get_setting_with_override("application/run/play_scene")
-	for revision in [7,Loot.RARITY_REVISION,Loot.REMOTE_REVISION,Loot.SKILL_REVISION,Loot.UNCOMMON_REVISION,Loot.RARE_REVISION]:
+	for revision in [7,Loot.RARITY_REVISION,Loot.REMOTE_REVISION,Loot.SKILL_REVISION,Loot.UNCOMMON_REVISION,Loot.RARE_REVISION,Loot.GARTER_REVISION,Loot.ROOM_STOCK_REVISION]:
 		var stage = load(play).instantiate()
 		stage.layout_revision = revision
 		seed(893)
@@ -179,12 +241,14 @@ func run() -> void:
 		stage = current_scene
 		check(not has_meta(&"load_error") and stage.layout_revision==revision,"layout version")
 		var copy: Item = stage.player.inventory.pockets[0]
+		check(copy.icon==Loot.Tapes[1],"tape cover after load")
 		check(copy.recording_id==&"kick" and copy.tier==2 and copy.quantity==2 and copy.stack_members[0].recording_id==copy.recording_id,"tape load")
 		for i in stage.containers.size():
 			check(fingerprint[i]==stage.containers[i].loot.map(func(item):return item.display_name),"stock replay")
 		stage.reset_after_custody()
 		check(copy.quantity==2 and stage.player.inventory.pockets[0]==copy,"custody retains recording stack")
 		for box in stage.containers:
+			if revision>=Loot.ROOM_STOCK_REVISION: check_stock(box)
 			check(not box.loot.has(copy) and not box.loot.has(copy.stack_members[0]),"no duplicated recording")
 		if revision>=Loot.SKILL_REVISION: sweep(stage,revision)
 		unload_current_scene()

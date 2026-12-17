@@ -135,9 +135,9 @@ func run() -> void:
 		check(trial.round_state.strength == 20 and not p.escape.can_untie(&"sole"), "rope: sitting reach doubles base strength only, got %s" % [[family,p.body._worn.keys(),p.body.arm_grade,p.posture,trial.round_state.strength,p.struggle_strength_at(&"sole"),p.escape.can_untie(&"sole")]])
 		for step in 5:
 			_score(trial)
-		var rope: bool = family == Binding.Family.ROPE
 		check(not p.body.is_worn(&"sole") and trial.round_state.result_damage == 72.0, "rope: full round removes fine binding")
-		check(trial.portrait.figure.visible != rope, "rope: released target keeps original portrait mode")
+		check(trial.portrait.figure.is_visible_in_tree() and trial.portrait.figure.texture == trial.portrait.LegAtlas,
+				"rope: released target keeps leg action")
 		saved = State.capture(current_scene)
 		if not saved.trial.has("removed") or not Slots._can_restore(saved) or not Slots.load_run(self, saved):
 			check(false, "rope: removed target summary loads")
@@ -148,10 +148,8 @@ func run() -> void:
 		trial = current_scene.get_node("Overlay/Location/StruggleTrial")
 		check(not p.body.is_worn(&"sole") and trial.binding.family == family and not p.escape.balance, "rope: saved summary keeps target separate from worn items")
 		check(trial.round_state.scored_steps() == 5 and trial.round_state.result_damage == 72.0, "rope: released summary retains progress and damage")
-		if rope:
-			check(not trial.portrait.figure.visible and trial.portrait.still and trial.portrait.still.is_visible_in_tree() and trial.portrait.still.leg_material.get_shader_parameter(&"rope_slots") == 0, "rope: removed rope reloads without baked leather or stale rope")
-		else:
-			check(trial.portrait.figure.is_visible_in_tree() and trial.portrait.figure.texture == trial.portrait.LegAtlas, "rope: removed leather keeps baked leg action")
+		check(trial.portrait.figure.is_visible_in_tree() and trial.portrait.figure.texture == trial.portrait.LegAtlas and
+				not (trial.portrait.still and trial.portrait.still.visible), "rope: reloaded summary retains leg action alone")
 		trial._close()
 	current_scene.get_node("Overlay/Location/PauseMenu")._return_to_title()
 	await scene_changed

@@ -317,6 +317,9 @@ func verify() -> void:
 	var rolls := _next_world_rolls(stage)
 	check(slots.load_run(self, record.data), "normal load")
 	await scene_changed
+	var field: Rect2 = current_scene.Playfield.rect(root.get_visible_rect().size)
+	var on_screen: Vector2 = current_scene.get_canvas_transform() * current_scene.player.global_position
+	check(on_screen.distance_to(field.get_center()) < 1.0, "load centers the player in the playfield")
 	var resumed: Dictionary = state.capture(current_scene)
 	check(resumed.run_seconds == data.run_seconds, "run clock restored with fractional seconds")
 	check(current_scene.player.step.active and current_scene.player.step.phase == phase, "resume mid-step")

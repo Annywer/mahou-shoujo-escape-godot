@@ -54,7 +54,7 @@ func check_geometry(plan: Dictionary) -> void:
 	check(doors.size()==17 and plan.branches.size()==4,"room count")
 	for room in plan.branches:
 		check(doors[room]==1,"branch access "+room)
-	check(plan.crevices.size()==4 and plan.circuits.size()==10,"wall and patrol counts")
+	check(plan.crevices.size()==4 and plan.circuits.size()==12,"wall and patrol counts")
 	for path in plan.circuits:
 		for i in path.size():
 			for f in plan.cover:

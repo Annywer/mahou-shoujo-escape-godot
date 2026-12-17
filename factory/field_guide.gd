@@ -33,10 +33,7 @@ var back: Button
 func _ready() -> void:
 	name = "FieldGuide"
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	theme = Theme.new()
-	theme.default_font = BodyFont
-	theme.default_font_size = 20
-	Style.configure(theme)
+	theme = Style.make_theme(BodyFont, 20)
 	var masthead := Style.label("基地手册",34,Style.Paper,true)
 	_place(masthead,119,34,217,58)
 	var nav := HBoxContainer.new()
@@ -166,6 +163,7 @@ func _filter(query: String) -> void:
 		var icon: Texture2D = entry.get("icon")
 		var caption: String = entry.title if icon else "%02d    %s" % [i+1,entry.title]
 		var row := index.add_item(caption,icon)
+		if entry.has("item"): Style.quality_list(index,row,entry.item.rarity)
 		index.set_item_tooltip_enabled(row,false)
 	var unit := " 个问题" if page == Page.HELP else " 个条目"
 	count.text = ("共 " if term.is_empty() else "找到 ") + str(results.size()) + unit
@@ -173,7 +171,7 @@ func _filter(query: String) -> void:
 	if results.is_empty():
 		_clear_reader()
 		_read_label("没有找到匹配项",34,Style.Paper,true)
-		_read_label("换个关键词，或清空搜索框查看本分类的全部内容。",22,Style.Quiet)
+		_read_label("试试其他关键词，或清空搜索。",22,Style.Quiet)
 	else:
 		index.select(0)
 		_select(0)
@@ -206,7 +204,8 @@ func _select(row: int) -> void:
 	_clear_reader()
 	active = results[row]
 	_read_label(active.group,20,Style.Highlight)
-	heading = _read_label(active.title,40,Style.Paper,true)
+	var tint: Color = Style.QualityInk[active.item.rarity] if active.has("item") else Style.Paper
+	heading = _read_label(active.title,40,tint,true)
 	if page != Page.HELP:
 		_exhibit()
 	else:
@@ -278,11 +277,12 @@ func _exhibit() -> void:
 
 func _draw_medallion(art: Control) -> void:
 	var center := art.size * 0.5
-	art.draw_circle(center,101,Style.Inset)
-	art.draw_arc(center,100,0,TAU,96,Style.Edge,1.4,true)
+	var grade: int = active.item.rarity if active.has("item") else 0
+	art.draw_circle(center,101,Style.QualityBase[grade])
+	art.draw_arc(center,100,0,TAU,96,Style.QualityEdge[grade],1.4,true)
 	for i in 4:
 		var dir := Vector2.from_angle(i * PI / 2)
-		art.draw_line(center + dir*92,center + dir*108,Style.Highlight,2,true)
+		art.draw_line(center + dir*92,center + dir*108,Style.QualityInk[grade],2,true)
 
 func _grade(choice: int) -> void:
 	for i in grades.size():

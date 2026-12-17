@@ -129,6 +129,7 @@ func _ready() -> void:
 	stick.changed.connect(func(axis: Vector2):
 		if axis != Vector2.ZERO: strike())
 	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	feedback.bus = preload("res://factory/audio_mix.gd").route(&"Effects")
 	feedback.volume_db = -10.0
 	add_child(feedback)
 	resized.connect(_place_face)

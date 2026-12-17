@@ -27,7 +27,7 @@ const BASE := [
 		Vector2(694,742), Vector2(800,742), Vector2(800,776), Vector2(373,776)]],
 ]
 
-# One additional post per alert tier.
+# The final two posts open at 90 and 100.
 const EXTRA := [
 	[BOX, [Vector2(317,538), Vector2(317,505), Vector2(339,505), Vector2(351,520),
 		Vector2(400,520), Vector2(421,505), Vector2(460,505), Vector2(460,538)]],
@@ -35,6 +35,8 @@ const EXTRA := [
 	[BOX, [Vector2(891,523), Vector2(1019,523), Vector2(1019,488), Vector2(1050,488),
 		Vector2(1050,557), Vector2(1013,557), Vector2(1009,526), Vector2(976,526),
 		Vector2(969,557), Vector2(891,557)]],
+	[DRONE, [Vector2(405,538), Vector2(405,505), Vector2(459,505), Vector2(459,538)]],
+	[BOX, [Vector2(695,742), Vector2(800,742), Vector2(800,776), Vector2(695,776)]],
 ]
 
 static func posts(floor_plan: Node2D) -> Array:
@@ -42,7 +44,12 @@ static func posts(floor_plan: Node2D) -> Array:
 	for spec in BASE + EXTRA:
 		var points := PackedVector2Array()
 		var circuits: Array = floor_plan.active_plan.get("circuits",[])
-		var circuit: Array = spec[1] if circuits.is_empty() else circuits[routes.size()]
+		var circuit: Array = spec[1]
+		if not circuits.is_empty():
+			circuit = circuits[routes.size() % circuits.size()]
+			if routes.size() >= circuits.size():
+				# Legacy plans may have fewer aisles. Start at the opposite end.
+				circuit = circuit.slice(2) + circuit.slice(0,2)
 		for point: Vector2 in circuit:
 			points.append(floor_plan.world(point.x, point.y))
 		routes.append({"kind": spec[0], "points": points})

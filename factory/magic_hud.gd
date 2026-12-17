@@ -298,19 +298,15 @@ func _spell_hint(spell: Spell, readout: Readout) -> void:
 		elif spell == Actor.BOLT:
 			key += " / View" if device.using_gamepad else " / L"
 		lines[0] += "　[" + key + "]"
-	lines.append("耗蓝 · 成功率 · 施法时间")
 	lines.append(readout.summary_text)
-	if spell != Actor.Talents.INVISIBLE:
-		lines.append("冷却 " + Readout.time_text(actor.skill_cooldown(spell.cooldown)))
+	var cooldown := Readout.time_text(actor.skill_cooldown(spell.cooldown))
+	lines.append(("现身后冷却 " if spell == Actor.Talents.INVISIBLE else "冷却 ") + cooldown)
 	if spell.slot_cost > 0:
-		var hint: String = Actor.Talents.HINTS[Actor.Talents.OPTIONS.find(spell)]
-		if spell == Actor.Talents.INVISIBLE:
-			hint = "隐身 15 秒，可穿过敌人。现身后冷却 %s 秒。" % str(actor.skill_cooldown(spell.cooldown))
-		lines.append(hint)
+		lines.append(actor.build.spell_hint(spell))
 	lines.append(readout.parts_hint(spell))
 	if spell == Actor.BOLT:
-		lines.append("按住图标蓄力，松开发射。")
-	lines.append("从左上角拖到另一个法术上换位" if device.using_touch else "拖到其他法术上换位")
+		lines.append("按住蓄力，松开发射。")
+	lines.append("拖动左上角换位" if device.using_touch else "拖动图标换位")
 	button.tooltip_text = "\n".join(lines)
 	button.accessibility_description = button.tooltip_text
 	if _shown == spell: _update_context(spell)
@@ -320,7 +316,7 @@ func _update_context(spell: Spell) -> void:
 	context.visible = spell != null
 	if not spell: return
 	var readout := readouts[spell]
-	var parts := spell.required_parts_text()
+	var parts := readout.parts_text(spell)
 	if readout.method == Spell.Method.NONE: parts += "受限"
 	var label := "%s  %s" % [spell.resource_name, parts]
 	var font := context.get_theme_font("font")
@@ -376,7 +372,7 @@ func _process(_delta: float) -> void:
 	var locked := actor.locked
 	var has_target := not locked and actor.mana >= Actor.UNLOCK.mana_cost and buttons.has(Actor.UNLOCK) and _unlock_target() != null
 	# Costs are whole numbers. Equipment and durability changes invalidate this snapshot in _labels.
-	var state := Vector4i(floori(actor.mana), int(locked), int(has_target), int(actor.has_magic_knife()))
+	var state := Vector4i(floori(actor.mana), int(locked), int(has_target), actor.magic_knife_count())
 	var invisibility_blocked := not actor.recast_block(Actor.Talents.INVISIBLE).is_empty()
 	if state != last_availability or active != last_cast or invisibility_blocked != last_invisibility_blocked or last_cooldown_revision != actor.cooldown_revision:
 		last_cooldown_revision = actor.cooldown_revision

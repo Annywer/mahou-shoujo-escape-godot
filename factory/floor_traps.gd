@@ -11,6 +11,9 @@ const UNROLLED := -1
 const FLASH := [Color("#ffbb64"), Color("#f980ac"), Color("#d693ff"), Color("#ff5749"), Color("#ff8568"), Color("#ba98ff")]
 
 var rng := RandomNumberGenerator.new()
+# Save the layout sequence, but draw each effect at contact, including after a reload.
+var contact_rng := RandomNumberGenerator.new()
+var revealed: Dictionary[Vector2i, bool] = {}
 var actor: Actor
 var encounter: Encounter
 var sites: Array[Vector2] = []
@@ -56,6 +59,7 @@ func reset_layout() -> void:
 	_previous = plates
 	plates = {}
 	spent.clear()
+	revealed.clear()
 	_pulse = 0.0
 	_flash.hide()
 	set_process(false)
@@ -85,9 +89,19 @@ func _place(candidates: Array[Vector2]) -> bool:
 		return true
 	return false
 
+func reveal(sight: Node) -> int:
+	var count := 0
+	for key in plates:
+		if spent.has(key) or revealed.has(key): continue
+		if not sight.can_see(Vector2(key) * GRID, true, true): continue
+		revealed[key] = true
+		count += 1
+	if count: queue_redraw()
+	return count
+
 # Only the position is fixed. Ignore preset kinds stored by older saves.
 func _roll_kind() -> int:
-	return rng.randi_range(0, Kind.VIBRATION if actor.has_motors() else Kind.HEELS)
+	return contact_rng.randi_range(0, Kind.VIBRATION if actor.has_motors() else Kind.HEELS)
 
 func _physics_process(_delta: float) -> void:
 	if actor.being_escorted or (actor.bed and actor.bed.transferring): return
@@ -99,6 +113,7 @@ func _physics_process(_delta: float) -> void:
 	var offset := (at-center).abs()
 	if maxf(offset.x,offset.y) > HALF: return
 	spent[key] = true
+	revealed.erase(key)
 	var kind := _roll_kind()
 	_flash.position = center
 	_flash.show()
@@ -129,6 +144,13 @@ func _draw() -> void:
 		var at := Vector2(key)*GRID
 		var used := spent.has(key)
 		var panel := Rect2(at-Vector2.ONE*HALF,Vector2.ONE*(HALF*2))
+		if revealed.has(key):
+			var accent := Color("#ffcb60")
+			draw_rect(panel, Color("#321d11da"))
+			draw_rect(panel, accent, false, 1.0)
+			draw_rect(Rect2(at - Vector2(1.25, 5.5), Vector2(2.5, 7)), accent)
+			draw_circle(at + Vector2(0, 4.5), 1.4, accent)
+			continue
 		# Live plates borrow the floor seams. The stamped cross stays visible after activation.
 		draw_rect(panel, Color("#131b2736") if used else Color("#11192408"))
 		draw_rect(panel, Color("#17212d80") if used else Color("#1119242e"), false, 0.5 if used else 0.32)

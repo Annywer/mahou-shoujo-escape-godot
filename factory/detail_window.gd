@@ -164,14 +164,16 @@ static func mount_lens(heading: Control, action: Callable, inline := false) -> B
 
 func _item_note(summary: String) -> String:
 	if summary: return summary
-	if item.document_id: return "撤离时每份获得 %d 点经验。" % item.tier
+	if item.document_id: return "每份资料撤离经验 +%d。" % item.tier
 	if item.inspection_note: return item.inspection_note
-	if item.recording_id: return "带出工厂后可学习或升级对应技能。"
+	if item.recording_id: return "带出录像带可学习或升级同名技能。"
 	match item.use_method:
-		Item.Binding.Method.CUT: return "切割可降低挣扎耐久上限。"
-		Item.Binding.Method.OIL: return "降低滑脱耐久上限。接下来 3 次有效滑脱的伤害翻倍。"
-		Item.Binding.Method.PICK: return "可撬开机械锁。成功或失败都消耗 1 点耐久。"
-		Item.Binding.Method.KEY: return "用于对应的门禁。" if String(item.key_for).begins_with("access_") else "用于对应的门锁或保险柜。"
+		Item.Binding.Method.CUT: return "切割降低拘束具的挣扎耐久上限。"
+		Item.Binding.Method.OIL: return "润滑油降低滑脱耐久上限，随后 3 次有效滑脱的伤害翻倍。"
+		Item.Binding.Method.PICK: return "撬机械锁每次消耗 1 点耐久。"
+		Item.Binding.Method.KEY:
+			if String(item.key_for).begins_with("access_"): return "将钥匙卡贴近对应门禁的读卡器。"
+			return "这把钥匙只能打开对应的保险柜。" if String(item.key_for).begins_with("safe_") else "这把钥匙只能打开对应的房门。"
 	return ""
 
 func show_items(thing: Item, locations: Dictionary[Item, String], launcher: Control, height := 0) -> void:
@@ -196,7 +198,9 @@ func _browse(index: int) -> void:
 			tile.visible = at < _items.size()
 			if not tile.visible: continue
 			var other := _items[at]
-			tile.icon = other.icon
+			var face := Style.stack_face(other)
+			tile.icon = face.icon
+			tile.add_theme_stylebox_override("normal",Style.quality_tile(face.rarity))
 			tile.tooltip_text = other.inventory_label()
 			if not other.reusable and not other.stackable(): tile.tooltip_text += "　" + other.wear_label()
 			tile.queue_redraw()
@@ -208,6 +212,10 @@ func _browse(index: int) -> void:
 	var summary := item.document_summary()
 	section.text = "%s　%s" % [_locations[item],item.category_label()]
 	if not summary: section.text += " · "+item.rarity_label()
+	var cover := Style.stack_face(item)
+	var grade := cover.rarity
+	title.add_theme_color_override("font_color",Style.QualityInk[grade])
+	photo_frame.add_theme_stylebox_override("panel",Style.box(Style.QualityBase[grade],Style.QualityEdge[grade],6,6))
 	title.text = item.stack_name()
 	description.text = _item_note(summary)
 	value.text = ("数量　%d" % item.quantity) if item.stackable() else "耐久　" + item.wear_label()
@@ -226,13 +234,15 @@ func _browse(index: int) -> void:
 		close_button.grab_focus()
 		photo.size_flags_horizontal = Control.SIZE_FILL
 		photo.size_flags_vertical = Control.SIZE_FILL
-		photo.texture = item.icon
+		photo.texture = cover.icon
 		photo.custom_minimum_size = Vector2(110,110)
 
 func show_facility(info: Array, show_contents: bool, launcher: Control, site: Node2D) -> void:
 	if info.is_empty() or not _begin(launcher):
 		return
 	item = null
+	title.add_theme_color_override("font_color",Style.Paper)
+	photo_frame.add_theme_stylebox_override("panel",Style.box(Style.Inset,Color("#576582"),6,6))
 	section.text = hud.room
 	title.text = info[0]
 	description.text = info[1]

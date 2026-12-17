@@ -1,7 +1,6 @@
 extends VBoxContainer
 
 const Style := preload("res://factory/interface_finish.gd")
-const Grades := [Style.Quiet, Style.Mint, Color("#91c6ff"), Color("#f2c579")]
 const Gold := Color("#ffcc82")
 const States := {&"locked":"已上锁", &"closed":"未上锁", &"held":"已握住", &"card":"需要钥匙卡",
 	&"open":"已打开", &"empty":"已搜空", &"closer":"再靠近些", &"turn":"调整姿势或朝向", &"around":"绕到正面"}
@@ -68,7 +67,7 @@ func _show_items(stacks: Array) -> void:
 		row.focus_entered.connect(row.queue_redraw)
 		row.focus_exited.connect(row.queue_redraw)
 		row.draw.connect(func():
-			if row.has_focus(): row.draw_rect(Rect2(Vector2.ZERO,row.size), Style.Plate)
+			if row.has_focus(): row.draw_rect(Rect2(Vector2.ZERO,row.size).grow(-1),Style.Mint,false,2)
 		)
 		sensed.add_child(row)
 	if not stacks.is_empty():
@@ -146,7 +145,7 @@ func _paint(c: Control, glyph: String, value: int) -> void:
 	match glyph:
 		"tier":
 			for i in 3:
-				c.draw_colored_polygon(PackedVector2Array([Vector2(5,21),Vector2(9,9),Vector2(14,9),Vector2(10,21)]), Grades[value] if i < value else Style.Plate)
+				c.draw_colored_polygon(PackedVector2Array([Vector2(5,21),Vector2(9,9),Vector2(14,9),Vector2(10,21)]), Style.QualityEdge[value] if i < value else Style.Plate)
 				c.draw_set_transform(Vector2(1+8.4*(i+1),0), 0.0, Vector2(1.2,1.2))
 		"toolbox":
 			_line(c,[6,15,6,5,26,5,26,15],ink)

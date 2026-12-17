@@ -3,16 +3,20 @@ extends TextureRect
 const CANVAS := Vector2(662, 2410)
 const Options := preload("res://factory/display_options.gd")
 static var meshes: Dictionary = {}
-static var variants: Dictionary[Shader, Shader] = {}
+static var variants: Dictionary[Shader, Dictionary] = {}
 
 # The main menu changes the profile before any portrait panels are created.
-static func shader_for(source: Shader) -> Shader:
-	if not Options.portrait_compat: return source
-	if not variants.has(source):
+static func shader_for(source: Shader, feature := "") -> Shader:
+	var defines := "#define PORTRAIT_COMPAT\n" if Options.portrait_compat else ""
+	if not feature.is_empty():
+		defines += "#define " + feature + "\n"
+	if defines.is_empty(): return source
+	var by_feature: Dictionary = variants.get_or_add(source, {})
+	if not by_feature.has(defines):
 		var variant := Shader.new()
-		variant.code = "#define PORTRAIT_COMPAT\n" + source.code
-		variants[source] = variant
-	return variants[source]
+		variant.code = defines + source.code
+		by_feature[defines] = variant
+	return by_feature[defines]
 
 var surface := MeshInstance2D.new()
 var current: Texture2D

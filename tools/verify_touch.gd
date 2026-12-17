@@ -9,9 +9,9 @@ var errors := 0
 # Rewind one draw so the real contact path consumes the requested outcome.
 func next_plate(traps, kind: int) -> Variant:
 	for i in 256:
-		var state: int = traps.rng.state
+		var state: int = traps.contact_rng.state
 		if traps._roll_kind() == kind:
-			traps.rng.state = state
+			traps.contact_rng.state = state
 			for key in traps.plates:
 				if not traps.spent.has(key): return key
 			break

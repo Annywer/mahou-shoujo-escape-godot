@@ -8,6 +8,8 @@ const Style := preload("res://factory/interface_finish.gd")
 const TARGET_COLOR := Color("#9fe3cc")
 const WARNING := Color("#ffb9a4")
 const SLOTS := Actor.Inventory.Slot
+const PREVIEW_OFFSET := Vector2(0, -33)
+const PREVIEW_SIZE := Vector2(38, 38)
 
 var actor: Actor
 var source: Variant
@@ -19,6 +21,9 @@ var slots: Array[Button]
 var hover_target := INVALID
 var hover_valid := false
 var drop_label := Label.new()
+var touch := false
+var touch_at := Vector2.INF
+var icon: TextureRect
 
 func _init(player: Actor, slot: Variant, bounds: Control, buttons: Array[Button], controlled: Actor.Item = null) -> void:
 	actor = player
@@ -35,13 +40,13 @@ func _ready() -> void:
 func make_preview() -> Control:
 	var preview := Control.new()
 	preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var icon := TextureRect.new()
+	icon = TextureRect.new()
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	icon.texture = item.icon
+	icon.texture = Style.stack_face(item).icon
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon.size = Vector2(38, 38)
-	icon.position = Vector2(-19, -52)
+	icon.size = PREVIEW_SIZE
+	icon.position = PREVIEW_OFFSET - icon.size * 0.5
 	preview.add_child(icon)
 	add_child(drop_label)
 	drop_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -51,10 +56,31 @@ func make_preview() -> Control:
 	return preview
 
 func _slot_at(point: Vector2) -> int:
+	var slot := INVALID
 	for i in slots.size():
 		if slots[i].is_visible_in_tree() and slots[i].get_global_rect().has_point(point):
-			return i
-	return INVALID
+			slot = i
+			break
+	# A raised touch preview can overlap the pockets while the finger is on
+	# the row below. Direct hits win except for thighs, which reject telekinesis.
+	if not touch or not source is int or source >= SLOTS.size(): return slot
+	if slot != INVALID and not (magic and Actor.Inventory.is_thigh(slot)): return slot
+	var preview := Rect2(point + PREVIEW_OFFSET - PREVIEW_SIZE * 0.5, PREVIEW_SIZE)
+	var best_area := PREVIEW_SIZE.x * PREVIEW_SIZE.y * 0.1
+	for i in range(SLOTS.size(), Actor.Inventory.THIGH_START):
+		if not slots[i].is_visible_in_tree(): continue
+		var area := slots[i].get_global_rect().intersection(preview).get_area()
+		if area > best_area and actor.can_move_pocket(source, i):
+			slot = i
+			best_area = area
+	return slot
+
+func _align_preview(point: Vector2, slot: int) -> void:
+	if not touch or not icon: return
+	var offset := PREVIEW_OFFSET
+	if slot >= 0 and (not source is int or slot != source):
+		offset = slots[slot].get_global_rect().get_center() - point
+	icon.position = offset - icon.size * 0.5
 
 func _on_ground(point: Vector2) -> bool:
 	# This full-screen drag layer receives drops over the HUD as well as the map.
@@ -113,6 +139,7 @@ func _magic_destination(at: Vector2) -> Variant:
 	var sheet = hud.get_node("BodyInspector")
 	var screen := get_global_transform() * at
 	var slot := _slot_at(screen)
+	_align_preview(screen, slot)
 	if slot >= 0:
 		hover_rect = slots[slot].get_global_rect()
 		return slot
@@ -141,6 +168,7 @@ func _magic_destination(at: Vector2) -> Variant:
 	return null
 
 func _can_drop_data(at_position: Vector2, data: Variant) -> bool:
+	if touch_at.is_finite(): at_position = touch_at
 	if magic:
 		if data != item or get_tree().paused: return false
 		var previous := hover_rect
@@ -154,6 +182,7 @@ func _can_drop_data(at_position: Vector2, data: Variant) -> bool:
 		return valid
 	var point := get_global_transform() * at_position
 	var slot := _slot_at(point)
+	_align_preview(point, slot)
 	var target := _destination(point, data, slot)
 	var valid := target != INVALID
 	var highlight := slot if slot != source else INVALID
@@ -165,6 +194,7 @@ func _can_drop_data(at_position: Vector2, data: Variant) -> bool:
 	return valid
 
 func _drop_data(at_position: Vector2, data: Variant) -> void:
+	if touch_at.is_finite(): at_position = touch_at
 	if magic:
 		if data == item and not get_tree().paused:
 			actor.escape.telekinesis.use(source, item, _magic_destination(at_position))
@@ -194,6 +224,9 @@ func _draw() -> void:
 			draw_rect(bounds, tint, false, 2)
 
 func _input(event: InputEvent) -> void:
+	# Godot may query the desktop cursor for drops even when a finger owns the drag.
+	if touch and event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
+		touch_at = get_global_transform().affine_inverse() * event.position
 	if visible and event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
 		_cancel()

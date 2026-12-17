@@ -54,12 +54,12 @@ func _check_uniform(body: Body, rules: Alert, start: bool) -> void:
 			check(piece.has_lock and piece.durability == 999.0, "uniform: metal uses original durability")
 			if part == &"ankle": check(piece.kind == (Kind.SHORT_ANKLE_SHACKLES if rules.value < 70 else Kind.ANKLE_SHACKLES), "uniform: ankle variant by alert")
 		else:
-			var ratio := 1.0 if part == &"ankle" and rules.value < 70 else 1.5
-			check(piece.remaining_ratio(Method.STRUGGLE) == ratio and piece.state() == Binding.State.TIGHT, "uniform: alternative fit " + part)
+			var ratio := rules.fit
+			check(is_equal_approx(piece.remaining_ratio(Method.STRUGGLE), ratio) and piece.state() == (Binding.State.FITTED if rules.value < 40 else Binding.State.TIGHT), "uniform: alternative fit " + part)
 	var low_start := start and rules.tier == 1
 	var needs_set := body.primary_family == Family.ROPE and (low_start or rules.tier >= 2)
 	var wrist := body.binding_at(&"wrist")
-	var needs_chest := rules.tier == 3 or (rules.tier == 1 and (start or body.primary_family == Family.LEATHER))
+	var needs_chest := rules.tier >= 2 or (rules.tier == 1 and (start or body.primary_family == Family.LEATHER))
 	check(body.is_worn(Outer) == needs_chest, "chest: low recapture requires a supporting front tie")
 	if needs_set:
 		check(not wrist or wrist.kind == Kind.HANDCUFFS, "uniform: only cuffs coexist with a wrist rope")
@@ -71,7 +71,7 @@ func _check_uniform(body: Body, rules: Alert, start: bool) -> void:
 		if rules.value >= 70: check(body.upper_rope.back == Upper.Back.STRAIGHT, "uniform: straight inside sleeve")
 		for point in Upper.slots_for(body.upper_rope.back, body.is_worn(&"armbinder")):
 			var item := body.binding_at(point)
-			check(item != null and item.upper_rope == body.upper_rope and is_equal_approx(item.durability, 120.0 * (1.5 if point == Upper.WRIST_SLOT and not wrist else rules.fit)), "uniform set piece " + point)
+			check(item != null and item.upper_rope == body.upper_rope and is_equal_approx(item.durability, 120.0 * rules.fit), "uniform set piece " + point)
 
 func _generation(family: Binding.Family) -> void:
 	var rope := family == Family.ROPE
@@ -106,14 +106,14 @@ func _generation(family: Binding.Family) -> void:
 				var supported := body.can_equip_chest_rope()
 				var point := rules.add_random(body, rng, drone, true)
 				if not point: break
-				if rope and point in Binding.CHEST_SLOTS:
+				if rope and point in Binding.CHEST_SLOTS and body.binding_at(point).kind not in Binding.RINGS:
 					check(supported and body.binding_at(point).is_chest_rope, "chest: random rope follows the front tie")
 			check(body.is_worn(&"vagina_outer") == (points >= 40), "random: shared gear threshold")
 			if Binding.has_separate_tape(body._worn):
 				check(not Binding.PALM_AND_FINGERS.any(body.is_worn), "random: no hand pieces under separate tape")
 			check(body.is_worn(&"armbinder") == (not drone and points >= 70), "inspection: sleeve threshold")
 			check(body.is_worn(Binding.SUIT_FRONT) == (not drone and points == 100), "inspection: outer suit threshold")
-			if rope: check(body.is_worn(Chest) == (points >= 40), "chest: random rope pool threshold")
+			if rope: check(body.is_worn(body.chest_belt_slot()) == (points >= 40), "chest: random rope pool threshold")
 			check(body.is_worn(&"ankle") and body.is_worn(&"toes"), "random candidates fill legs")
 			check((body.upper_rope != null) == rope, "patrol or drone fills complete upper set")
 			_check_worn(body)

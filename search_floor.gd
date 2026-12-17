@@ -98,6 +98,13 @@ func location_at(point:Vector2)->String:
 
 func _draw()->void:
 	if patches.is_empty():return
+	_draw_surface()
+	for d in active_plan.doors:_paint_threshold(self,d)
+	draw_set_transform(Vector2.ZERO)
+	if wall_casts_shadow:_paint_shadows(self)
+	for wall in walls:_draw_wall(wall)
+
+func _draw_surface()->void:
 	texture_repeat=CanvasItem.TEXTURE_REPEAT_ENABLED
 	var bounds:=Rect2(view_bounds())
 	draw_texture_rect(VoidArt,bounds,true,Color("#8b91ab"))
@@ -108,18 +115,17 @@ func _draw()->void:
 	for site in service_sites():
 		var center:=world(site[0],site[1])
 		draw_texture_rect_region(ROOMS[0][3],Rect2(center-Vector2(20.8,12.2)*PLAN_SCALE/2.5,Vector2(41.6,24.4)*PLAN_SCALE/2.5),Rect2(759,491,250,147))
-	for d in active_plan.doors:
-		var where:=world(d[0],d[1])
-		draw_set_transform(where,PI/2 if d[2] else 0.0)
-		draw_rect(Rect2(-24,-5,48,10),Color("#4e5d65"))
-		for y in [-2,2]:draw_line(Vector2(-24,y),Vector2(24,y),Color("#96a6a8"),.65)
-		for i in range(4):
-			draw_line(Vector2(-14+i*7,7),Vector2(-12+i*7,10),Color("#d9ac66"),1.6,true)
-	draw_set_transform(Vector2.ZERO)
-	if wall_casts_shadow:
-		for wall in walls:Shadow.paint(self,wall,1)
-	for wall in walls:_draw_wall(wall)
 
+func _paint_threshold(canvas:Node2D,d:Array)->void:
+	var where:=world(d[0],d[1])
+	canvas.draw_set_transform(where,PI/2 if d[2] else 0.0)
+	canvas.draw_rect(Rect2(-24,-5,48,10),Color("#4e5d65"))
+	for y in [-2,2]:canvas.draw_line(Vector2(-24,y),Vector2(24,y),Color("#96a6a8"),.65)
+	for i in range(4):
+		canvas.draw_line(Vector2(-14+i*7,7),Vector2(-12+i*7,10),Color("#d9ac66"),1.6,true)
+
+func _paint_shadows(canvas:Node2D)->void:
+	for wall in walls:Shadow.paint(canvas,wall,1)
 
 func _draw_floor_patch(area:Rect2,sheet:Texture2D,period:Vector2)->void:
 	var uv:=sheet.get_size()/period

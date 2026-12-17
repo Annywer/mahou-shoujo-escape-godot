@@ -79,6 +79,7 @@ func bind(player: Actor, menu: Control) -> void:
 	actor.voluntary_action.connect(_interrupt_breath)
 	last_voice_tier = actor.voice_tier()
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	bus = preload("res://factory/audio_mix.gd").route(&"Voice")
 	volume_db = -5.0
 	# The same recordings can serve as either an indexed line or a wordless reaction.
 	for family in ["gag_effort", "gag_murmur", "gag_tense", "impact", "impact_muffled"]:

@@ -9,8 +9,8 @@ const Oil = preload("res://items/squeeze_oil.tres")
 const Card = preload("res://items/exit_keycard.tres")
 const Key = preload("res://items/cell_door_key.tres")
 const BindingKey = preload("res://items/restraint_key.tres")
-const Paper = preload("res://items/paper.svg")
-const RecordingIcon = preload("res://items/recording.svg")
+const Papers := [preload("res://items/file_silver.svg"), preload("res://items/file_azure.svg"), preload("res://items/file_gold.svg")]
+const Tapes := [preload("res://items/tape_silver.svg"), preload("res://items/tape_azure.svg"), preload("res://items/tape_gold.svg")]
 const Capsule = preload("res://items/shock_capsule.tres")
 const Remote := preload("res://items/remote.gd")
 const RARITY_REVISION := 8
@@ -19,13 +19,30 @@ const SKILL_REVISION := 10
 const UNCOMMON_REVISION := 11
 const RARE_REVISION := 12
 const GARTER_REVISION := 13
+const ROOM_STOCK_REVISION := 14
 const Skills := preload("res://player/skills.gd")
 const RECORDINGS := Skills.NAMES
 const LEGACY_RECORDINGS := {&"punch":"近身打", &"kick":"飞踢"}
 # Per random slot, in percent. Mandatory credentials and the starting wire are separate.
-const MEDIA_END := 35 # First 12% recordings, next 23% documents.
+const VIDEO_END := 12
+const MEDIA_END := 35
+const TOOL_START := 84
+# Percentages for recordings, documents and dedicated tools. The remainder
+# uses the shared utility pool (including keys and equipment at uncommon).
+const ROOM_STOCK := {
+	"档案室": Vector3i(15,70,0), "监控室": Vector3i(40,25,0),
+	"旧工具间": Vector3i(5,5,55), "零件库": Vector3i(5,10,50),
+	"清洁杂物间": Vector3i(4,6,55), "旧件间": Vector3i(5,20,40),
+	"束具加工间": Vector3i(5,20,45), "机体装配间": Vector3i(8,22,35),
+	"机体测试间": Vector3i(20,40,5), "整机测试间": Vector3i(20,40,5),
+	"试制间": Vector3i(12,35,20), "员工休息室": Vector3i(35,0,10),
+	"退件库": Vector3i(5,40,15), "暂存间": Vector3i(5,30,15),
+	"包装杂物间": Vector3i(5,35,20), "发货间": Vector3i(5,40,15)
+}
 const ODDS := [[80,19,1], [55,40,5], [30,55,15]]
-const Shears = preload("res://items/shears.svg")
+const TOOL_ICONS := {
+	1:preload("res://items/shears.svg"), 3:preload("res://items/oil_pack.svg"),
+	6:preload("res://items/tailor_shears.svg"), 7:preload("res://items/pick_set.svg")}
 
 # Template, name, uses, effect, time, eligible rooms.
 const TOOLS = [
@@ -37,6 +54,18 @@ const TOOLS = [
 	[Oil,"挤压型润滑油",3,.1,1.,["机体装配间","机体测试间","束具加工间"]],
 	[Knife,"裁皮剪",8,.15,1.,["束具加工间","试制间"]],
 	[Wire,"开锁工具组",3,0.,2.,["试制间","整机测试间"]]]
+# Extra matches for tiers without a local tool in the original table.
+const EXTRA_TOOL_ROOMS := [
+	["机体装配间"], ["束具加工间","监控室","档案室","试制间","暂存间"],
+	["零件库","整机测试间","机体测试间"], ["机体装配间"],
+	["退件库","旧件间","包装杂物间","发货间","员工休息室","暂存间","监控室","档案室"],
+	["试制间","整机测试间","清洁杂物间"],
+	["包装杂物间","发货间","暂存间","员工休息室"],
+	["旧工具间","零件库","退件库","旧件间","机体测试间","机体装配间","监控室","档案室","清洁杂物间"]]
+
+static func tool_rooms(index:int)->Array:
+	return TOOLS[index][5]+EXTRA_TOOL_ROOMS[index]
+
 const VARIANT_MODELS = {
 	1: preload("res://pixel_top/models/scissors.glb"),
 	3: preload("res://pixel_top/models/oil-pouch.glb"),
@@ -49,7 +78,26 @@ const FILES = [
 	[&"test","机体测试记录",["机体测试间","整机测试间"]],
 	[&"inspection","锁扣检验单",["束具加工间","试制间"]],
 	[&"drone","无人机装配图",["机体装配间","档案室"]],
-	[&"latch","锁扣设计图",["试制间","档案室"]]]
+	[&"latch","锁扣设计图",["试制间","档案室"]],
+	# Additional forms share the tier and inspection model of the indicated original.
+	[&"work_order","生产工单",["机体装配间","束具加工间","试制间","零件库"],0],
+	[&"test_order","试机单",["机体测试间","整机测试间"],1],
+	[&"shift","交接班记录",["监控室","旧工具间","清洁杂物间"],1],
+	[&"ledger","出入库台账",["退件库","暂存间","包装杂物间","发货间","旧件间","零件库"],3],
+	[&"service","设备检修记录",["监控室","机体装配间","旧工具间","清洁杂物间"],2],
+	[&"shipping","出货计划表",["退件库","暂存间","包装杂物间","发货间"],5],
+	[&"overhaul","大修方案",["旧工具间","清洁杂物间","旧件间","零件库","监控室"],4]]
+const ORIGINAL_FILES := 6
+
+static func _form(index:int)->int:
+	return index if index<ORIGINAL_FILES else FILES[index][3]
+
+static func file_rooms(index:int)->Array:
+	var rooms:Array=FILES[index][2]
+	match FILES[index][0]:
+		&"drone": rooms=rooms+["机体测试间","整机测试间"]
+		&"latch": rooms=rooms+["束具加工间"]
+	return rooms if "档案室" in rooms else rooms+["档案室"]
 
 static func garter()->Item:
 	var item:=Item.new()
@@ -60,7 +108,7 @@ static func garter()->Item:
 	item.icon=preload("res://items/garter.svg")
 	item.installable=false
 	item.reusable=true
-	item.inspection_note="手持时可戴在空着的大腿根，提供两格收纳。被替换时，腿环和存放的物品会掉在脚边。"
+	item.inspection_note="大腿根空着时，可用手戴上腿环，增加两格收纳。腿环被替换时，环和物品一起落地。"
 	return item
 
 static func tool(index:int)->Item:
@@ -70,23 +118,26 @@ static func tool(index:int)->Item:
 		item.inspection_note=""
 		item.inspect_model=VARIANT_MODELS[index]
 		item.pixel_inspection=true
+	item.stock_rooms=tool_rooms(index)
 	item.display_name=spec[1]
 	item.tier=1 if index<4 else (2 if index<6 else 3)
 	item.rarity=item.tier as Item.Rarity
 	item.maximum_uses=spec[2]
 	item.effect_fraction=spec[3]
 	item.use_time_factor=spec[4]
-	if index in [1,6]: item.icon=Shears
+	if TOOL_ICONS.has(index): item.icon=TOOL_ICONS[index]
 	return item
 
 static func document(index:int)->Item:
 	var item:=Item.new()
-	item.tier=1+floori(index/2.)
+	var form:=_form(index)
+	item.tier=1+floori(form/2.)
 	item.rarity=item.tier as Item.Rarity
+	item.stock_rooms=file_rooms(index)
 	item.document_id=FILES[index][0]
 	item.display_name=FILES[index][1]
-	item.icon=Paper
-	item.inspect_model=load("res://pixel_top/models/doc-%s.glb" % item.document_id)
+	item.icon=Papers[item.rarity-1]
+	item.inspect_model=load("res://pixel_top/models/doc-%s.glb" % FILES[form][0])
 	item.pixel_inspection=true
 	item.installable=false
 	return item
@@ -99,10 +150,10 @@ static func recording(skill:StringName,level:int)->Item:
 	item.rarity=level as Item.Rarity
 	if RECORDINGS.has(skill):
 		item.display_name="%s录像带" % RECORDINGS[skill]
-		item.inspection_note="带出工厂后，学习或升级「%s」。" % RECORDINGS[skill]
+		item.inspection_note="带出这盘录像带可学习或升级「%s」。" % RECORDINGS[skill]
 	else:
 		item.display_name="%s录像带·%d级" % [LEGACY_RECORDINGS[skill],level]
-	item.icon=RecordingIcon
+	item.icon=Tapes[item.rarity-1]
 	item.installable=false
 	return item
 
@@ -123,10 +174,11 @@ static func restraint_key()->Item:
 static func master_key()->Item:
 	var key:=restraint_key()
 	key.display_name="万能钥匙"
+	key.icon=preload("res://items/master_key.svg")
 	key.key_for=&""
 	key.tier=3
 	key.rarity=Item.Rarity.RARE
-	key.inspection_note="可打开一把门锁、保险柜锁或拘束具锁。"
+	key.inspection_note="万能钥匙能开一把普通门锁、保险柜锁或拘束具锁。刷卡门仍需钥匙卡。"
 	return key
 
 static func enemy_key(rng:RandomNumberGenerator)->Item:
@@ -153,29 +205,49 @@ static func roll_rarity(box_tier:int, roll:float, lucky:=false, media_alert:=0)-
 	return Item.Rarity.RARE
 
 # Prefer local stock within the chosen rarity. Never reroll the rarity for an empty local pool.
-static func _local_index(room:String, specs:Array, first:int, end:int)->int:
+static func _local_index(room:String, specs:Array, first:int, end:int, themed_tools:=false)->int:
 	var local:=[]
 	for i in range(first,end):
-		if room in specs[i].back(): local.append(i)
+		var rooms:Array=tool_rooms(i) if themed_tools else specs[i].back()
+		if room in rooms: local.append(i)
 	return randi_range(first,end-1) if local.is_empty() else local.pick_random()
 
+static func _paperwork(room:String, rarity:Item.Rarity, revision:int)->Item:
+	if revision>=ROOM_STOCK_REVISION:
+		var forms:=[]
+		for i in FILES.size():
+			if 1+floori(_form(i)/2.)==rarity and room in file_rooms(i): forms.append(i)
+		if not forms.is_empty(): return document(forms.pick_random())
+	return document(_local_index(room,FILES,2*rarity-2,2*rarity))
+
+# Map room weights into the existing reward bands before applying the alert bonus.
+static func _room_roll(box:Fixture, slot:int, roll:int)->int:
+	if box.room=="档案室" and slot==0: return VIDEO_END
+	if box.room=="监控室" and box.kind=="safe" and slot==0: return 0
+	if not ROOM_STOCK.has(box.room): return roll
+	var weights:Vector3i=ROOM_STOCK[box.room]
+	if roll<weights.x: return 0
+	if roll<weights.x+weights.y: return VIDEO_END
+	if roll<weights.x+weights.y+weights.z: return TOOL_START
+	return randi_range(MEDIA_END,TOOL_START-1)
+
 static func _reward(room:String, rarity:Item.Rarity, roll:int, revision:int)->Item:
-	if roll<12:
+	if roll<VIDEO_END:
 		if revision<SKILL_REVISION: return recording(LEGACY_RECORDINGS.keys().pick_random(),rarity)
 		if revision>=RARE_REVISION and rarity==Item.Rarity.RARE: return recording(Skills.RARE.pick_random(),rarity)
 		if rarity==Item.Rarity.COMMON: return recording(Skills.COMMON.pick_random(),rarity)
 		if revision>=UNCOMMON_REVISION and rarity==Item.Rarity.UNCOMMON:
 			return recording(Skills.UNCOMMON.pick_random(),rarity)
-	if roll<MEDIA_END: return document(_local_index(room,FILES,2*rarity-2,2*rarity))
+	if roll<MEDIA_END: return _paperwork(room,rarity,revision)
 	if rarity==Item.Rarity.UNCOMMON:
 		if roll<57: return Capsule.duplicate()
 		if roll<74: return restraint_key()
-		if revision>=GARTER_REVISION and roll<84: return garter()
+		if revision>=GARTER_REVISION and roll<TOOL_START: return garter()
 	var start:int=[0,4,6][rarity-1]
 	var end:int=[4,6,8][rarity-1]
-	return tool(_local_index(room,TOOLS,start,end))
+	return tool(_local_index(room,TOOLS,start,end,revision>=ROOM_STOCK_REVISION))
 
-static func populate(bins:Array, gates:Dictionary, revision:=GARTER_REVISION, debug_card:=false, lucky:=false, initial_alert:=0)->Fixture:
+static func populate(bins:Array, gates:Dictionary, revision:=ROOM_STOCK_REVISION, debug_card:=false, lucky:=false, initial_alert:=0)->Fixture:
 	if revision<RARITY_REVISION:
 		return _legacy_stock(bins,gates,revision<4,debug_card)
 	var stock:=_fill_boxes(bins,gates,revision,debug_card,lucky,initial_alert)
@@ -188,7 +260,7 @@ static func populate(bins:Array, gates:Dictionary, revision:=GARTER_REVISION, de
 				var options:Array=Skills.RARE if revision>=RARE_REVISION else LEGACY_RECORDINGS.keys()
 				box.loot.append(recording(options.pick_random(),3))
 			else:
-				box.loot.append(document(_local_index(box.room,FILES,4,6)))
+				box.loot.append(_paperwork(box.room,Item.Rarity.RARE,revision))
 		var candidates:=shuffled.duplicate()
 		for i in 4:
 			var remote:=Remote.new(i==0)
@@ -210,6 +282,7 @@ static func _fill_boxes(bins:Array,gates:Dictionary,revision:int,debug_card:bool
 			# Keep the original draw order and integer rolls for old saves.
 			var roll:=randi_range(0,9999)/100.0 if initial_alert>0 else float(randi_range(0,99))
 			var category:=randi_range(0,99)
+			if revision>=ROOM_STOCK_REVISION: category=_room_roll(box,i,category)
 			var rarity:=roll_rarity(box.tier,roll,lucky and revision>=RARE_REVISION,initial_alert if category<MEDIA_END else 0)
 			has_rare=has_rare or rarity==Item.Rarity.RARE
 			box.loot.append(_reward(box.room,rarity,category,revision))
@@ -274,7 +347,7 @@ static func _legacy_stock(bins:Array, gates:Dictionary, legacy:bool, debug_card:
 		if choices.is_empty():
 			# Local paperwork also fills archive and laboratory shelves.
 			var local:Array=[]
-			for i in FILES.size():
+			for i in ORIGINAL_FILES:
 				if best.room in FILES[i][2]:local.append(i)
 			if local.is_empty():best.loot.append(tool(2))
 			else:best.loot.append(document(local.pick_random()))
@@ -287,6 +360,27 @@ static func _legacy_stock(bins:Array, gates:Dictionary, legacy:bool, debug_card:
 		bin.loot.append(preload("res://items/shock_capsule.tres").duplicate())
 	return exit_safe
 
+static func _restock_weight(item:Item, room:String)->float:
+	if item.recording_id:
+		var weights:Vector3i=ROOM_STOCK.get(room,Vector3i(12,23,0))
+		return weights.x/12.0
+	if item.stock_rooms.is_empty():return 1.0
+	return 12.0 if room in item.stock_rooms else 0.25
+
+# Reserve real copies before distributing the rest. Never duplicate protected stacks.
+static func _reserve_media(bins:Array, items:Array, keep:Dictionary)->Dictionary:
+	var reserved:={}
+	for box:Fixture in bins:
+		var archive:=box.room=="档案室"
+		if not archive and not (box.room=="监控室" and box.kind=="safe"):continue
+		var best:Item
+		for item:Item in items:
+			if keep.has(item) or reserved.has(item):continue
+			if not (item.document_id if archive else item.recording_id):continue
+			if not best or absi(item.rarity-box.tier)<absi(best.rarity-box.tier):best=item
+		if best:reserved[best]=box
+	return reserved
+
 # Room credentials stay where they were left. Each other item has one owner,
 # even when a stack member belongs to both the initial stock and a carried stack.
 static func redistribute(stock:Dictionary, loose:Array, retained:Array, rng:RandomNumberGenerator)->void:
@@ -298,7 +392,7 @@ static func redistribute(stock:Dictionary, loose:Array, retained:Array, rng:Rand
 	var bins:=stock.keys()
 	var pool:Dictionary={}
 	for box:Fixture in bins:
-		# Only the original stock is replenished. A summoned tool keeps its wear.
+		# Only the original stock is replenished.
 		for item:Item in stock[box]:
 			if not keep.has(item):item.uses_spent=0
 		for item:Item in stock[box]+box.loot:
@@ -307,6 +401,7 @@ static func redistribute(stock:Dictionary, loose:Array, retained:Array, rng:Rand
 	for item:Item in loose:
 		if not item.is_room_key():pool[item]=true
 	var items:=pool.keys()
+	var reserved:=_reserve_media(bins,items,keep)
 	var starter:=false
 	for i in range(items.size()-1,-1,-1):
 		var j:=rng.randi_range(0,i)
@@ -316,6 +411,9 @@ static func redistribute(stock:Dictionary, loose:Array, retained:Array, rng:Rand
 		item.stack_members.clear()
 		item.quantity=1
 		item.height=Item.Height.LOW
+		if reserved.has(item):
+			reserved[item].loot.append(item)
+			continue
 		# Keep an escape tool accessible after the cell is locked again.
 		var wire:=not starter and item.use_method==Item.Binding.Method.PICK and item.maximum_uses==1
 		var safe_key:=String(item.key_for).begins_with("safe_")
@@ -325,7 +423,7 @@ static func redistribute(stock:Dictionary, loose:Array, retained:Array, rng:Rand
 			if wire and (box.room!="旧工具间" or box.kind=="safe"):continue
 			if safe_key and box.kind=="safe":continue
 			var affinity:float=[8.0,2.0,1.0][absi(box.tier-item.rarity)]
-			var weight:=affinity/pow(1.0+box.loot.size(),2)
+			var weight:=_restock_weight(item,box.room)*affinity/pow(1.0+box.loot.size(),2)
 			total+=weight
 			if rng.randf()*total<weight:chosen=box
 		chosen.loot.append(item)

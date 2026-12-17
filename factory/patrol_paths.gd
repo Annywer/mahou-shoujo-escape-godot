@@ -12,6 +12,7 @@ class Grid extends AStarGrid2D:
 	var space: PhysicsDirectSpaceState2D
 	var dirty: Dictionary[Rect2i, bool] = {}
 	var revision := 0
+	var changed_areas: Array[Rect2] = []
 	var next_row: int
 
 	func _init(world: World2D, bounds: Rect2i, radius: float, mask: int) -> void:
@@ -23,6 +24,8 @@ class Grid extends AStarGrid2D:
 		region = Rect2i(bounds.position / STEP, bounds.size / STEP + Vector2i.ONE)
 		cell_size = Vector2.ONE * STEP
 		diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+		# Reserve the grid during stage setup, before the first live physics tick.
+		update()
 		next_row = region.position.y
 
 	func door_moved(sweep: Rect2, layers: int) -> void:
@@ -91,18 +94,29 @@ class Grid extends AStarGrid2D:
 				or outer != _cells(reach.grow(-EDGE_EPSILON)).intersection(area)):
 			_scan(outer)
 			return
-		# Only the four corners of the expanded rectangle can miss the circle.
-		fill_solid_region(outer, true)
+		# Mark the full-width middle first. Only points past both edges need a distance test.
 		var inner := _cells(box)
 		var low := inner.position.clamp(outer.position, outer.end)
 		var high := inner.end.clamp(outer.position, outer.end)
-		for xs: Vector2i in [Vector2i(outer.position.x, low.x), Vector2i(high.x, outer.end.x)]:
-			if xs.y <= xs.x:
-				continue
-			if low.y > outer.position.y:
-				_scan(Rect2i(xs.x, outer.position.y, xs.y - xs.x, low.y - outer.position.y))
-			if high.y < outer.end.y:
-				_scan(Rect2i(xs.x, high.y, xs.y - xs.x, outer.end.y - high.y))
+		if high.y > low.y:
+			fill_solid_region(Rect2i(outer.position.x, low.y, outer.size.x, high.y - low.y), true)
+		for band: Vector2i in [Vector2i(outer.position.y, low.y), Vector2i(high.y, outer.end.y)]:
+			if band.x == band.y: continue
+			if high.x > low.x:
+				fill_solid_region(Rect2i(low.x, band.x, high.x - low.x, band.y - band.x), true)
+			for y in range(band.x, band.y):
+				for x in range(outer.position.x, low.x):
+					_mark_corner(Vector2i(x, y), box, radius)
+				for x in range(high.x, outer.end.x):
+					_mark_corner(Vector2i(x, y), box, radius)
+
+	func _mark_corner(id: Vector2i, box: Rect2, radius: float) -> void:
+		var point := get_point_position(id)
+		var distance := point.distance_to(point.clamp(box.position, box.end))
+		if absf(distance - radius) <= EDGE_EPSILON:
+			_scan(Rect2i(id, Vector2i.ONE))
+		elif distance < radius:
+			set_point_solid(id, true)
 
 	func _axis_aligned(pose: Transform2D, size: Vector2) -> bool:
 		# Measure drift in world units so a quarter-turn tolerates float rounding.
@@ -113,8 +127,6 @@ class Grid extends AStarGrid2D:
 	func build_rows(count: int) -> bool:
 		if next_row == region.end.y:
 			return true
-		if is_dirty():
-			update()
 		var rows := mini(count, region.end.y - next_row)
 		_populate(Rect2i(region.position.x, next_row, region.size.x, rows))
 		next_row += rows
@@ -124,10 +136,13 @@ class Grid extends AStarGrid2D:
 		build_rows(region.size.y)
 		if dirty.is_empty():
 			return
+		changed_areas.clear()
 		for area: Rect2i in dirty:
 			# Rebuild the sweep like a fresh strip, including space vacated by the leaf.
 			fill_solid_region(area, false)
 			_populate(area)
+			# A changed cell can also block the adjacent diagonal step.
+			changed_areas.append(Rect2(get_point_position(area.position), Vector2(area.size) * STEP).grow(STEP))
 		dirty.clear()
 		revision += 1
 
@@ -161,6 +176,25 @@ var goal := Vector2.INF
 var _allow_partial := false
 var retry := 0.0
 
+func invalidate() -> void:
+	_grid = null
+
+func _route_affected(origin: Vector2) -> bool:
+	if _revision == _grid.revision:
+		return false
+	# Only the latest edit is retained. A dormant unit can miss several edits.
+	if _revision + 1 != _grid.revision or _next >= path.size():
+		return true
+	# The first leg can skip many cells. The remaining path uses adjacent cells.
+	var first := Rect2(origin, path[_next] - origin).abs()
+	for area in _grid.changed_areas:
+		if first.intersects(area, true):
+			return true
+		for i in range(_next + 1, path.size()):
+			if area.has_point(path[i]):
+				return true
+	return false
+
 func waypoint(origin: Vector2, target: Vector2, grid: Grid, delta: float, approach_only := false) -> Vector2:
 	if grid.clear_between(origin, target):
 		path.clear()
@@ -170,7 +204,7 @@ func waypoint(origin: Vector2, target: Vector2, grid: Grid, delta: float, approa
 	grid.sync()
 	retry -= delta
 	var changed := _allow_partial != approach_only or goal.distance_squared_to(target) > STEP * STEP
-	if grid != _grid or _revision != grid.revision or changed or (_next == path.size() and retry <= 0.0):
+	if grid != _grid or changed or (_next == path.size() and retry <= 0.0) or _route_affected(origin):
 		var start := grid.nearest(origin)
 		var end := grid.nearest(target)
 		# A sound can come from the solid face of a cabinet or vent.
@@ -181,11 +215,11 @@ func waypoint(origin: Vector2, target: Vector2, grid: Grid, delta: float, approa
 		else:
 			path.clear()
 		_grid = grid
-		_revision = grid.revision
 		_next = 0
 		goal = target
 		_allow_partial = approach_only
 		retry = 0.5
+	_revision = grid.revision
 	while _next < path.size() and origin.distance_squared_to(path[_next]) < 0.25:
 		_next += 1
 	while _next + 1 < path.size() and grid.clear_between(origin, path[_next + 1]):

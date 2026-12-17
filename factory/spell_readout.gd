@@ -127,9 +127,12 @@ func refresh_parts(spell: Spell, body: Actor.Body) -> void:
 	mouth.display(bool(spell.conditions & Spell.Method.MOUTH), spell.part_chance(Spell.Method.MOUTH, body) > 0.0)
 	hands.display(bool(spell.conditions & Spell.Method.HANDS), spell.part_chance(Spell.Method.HANDS, body) > 0.0)
 
+func parts_text(spell: Spell) -> String:
+	var parts := spell.required_parts_text()
+	return parts.replace("手部","脚趾") if using_toes else parts
+
 func parts_hint(spell: Spell) -> String:
-	var requirement := "施法部位　" + spell.required_parts_text()
-	if using_toes: requirement = requirement.replace("手部","脚趾")
+	var requirement := "施法部位　" + parts_text(spell)
 	if spell.require_both:
 		if mouth.blocked and hands.blocked: return requirement + "（均受限）"
 		if mouth.blocked: return requirement + "（口部受限）"
@@ -138,10 +141,10 @@ func parts_hint(spell: Spell) -> String:
 	if method == Spell.Method.NONE:
 		return requirement + "（均受限）" if mouth.visible and hands.visible else requirement + "（受限）"
 	if mouth.visible and hands.visible:
-		var using_part := ("当前用脚趾" if using_toes else "当前用手部") if method == Spell.Method.HANDS else "当前用口部"
+		var using_part := "施法部位　" + (("脚趾" if using_toes else "手部") if method == Spell.Method.HANDS else "口部")
 		if mouth.blocked or hands.blocked:
 			using_part += " · " + ("口部受限" if mouth.blocked else "手部受限")
-		return requirement + "\n" + using_part
+		return using_part if mouth.blocked or hands.blocked else requirement
 	return requirement
 
 static func chance_text(per_mille: int) -> String:

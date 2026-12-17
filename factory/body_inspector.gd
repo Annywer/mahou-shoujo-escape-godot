@@ -69,6 +69,7 @@ var effects := preload("res://factory/status_strip.gd").new()
 var points: Dictionary[StringName, Button] = {}
 var point_heights: Dictionary[StringName, int] = {}
 var last_support := 0
+var last_on_stool := false
 var sensitivity_labels: Dictionary[StringName, Label] = {}
 var full_names_by_point: Dictionary[StringName, String] = {}
 var names_by_point: Dictionary[StringName, String] = {}
@@ -553,6 +554,7 @@ func _refresh_equipment() -> void:
 
 func _refresh_heights() -> void:
 	last_support = actor.support_height()
+	last_on_stool = actor.on_stool
 	last_reach_dexterity = actor.dexterity
 	var occupied := 0
 	var removable := 0
@@ -788,8 +790,8 @@ func _refresh_selected() -> void:
 	var slip_factor := body.upper_slip_factor(item)
 	var wrist_blocked := body.cuffed_wrist(item)
 	const CUFF_HINT := "先解开手铐，才能挣脱腕绳"
-	const HOOK_HINT := "\n能滑脱时，可正对或背对挂钩借力。"
-	const HOOK_ACTIVE := "\n已勾住，滑脱伤害 ×2。离开挂钩后失效。"
+	const HOOK_HINT := "\n滑脱时，正对或背对挂钩都能借力。"
+	const HOOK_ACTIVE := "\n挂钩借力中，滑脱伤害 ×2。"
 	const SHOULDER_HINT := "先卸下一侧肩绳，才能滑脱"
 	const HALF_HINT := "还剩一侧肩绳，滑脱伤害减半"
 	if item or show_sample:
@@ -810,26 +812,26 @@ func _refresh_selected() -> void:
 				notes.text += HOOK_ACTIVE if item.hook_assisted else HOOK_HINT
 			if selected in Body.Upper.CHEST_ANCHORS:
 				var chest := body.binding_at(body.chest_belt_slot())
-				if chest and chest.is_chest_rope: notes.text += "这段绳脱落时，胸绳也会脱落。"
+				if chest and chest.is_chest_rope: notes.text += "这段绳脱落时，胸绳一同脱落。"
 			if actor.prayer_bound:
 				notes.text += "\n后手观音缚 · " + Body.Upper.prayer_effect_text()
 		elif Binding.is_chest_rope_at(selected, kind):
-			notes.text = "无法挣脱或滑脱。可以切割，手够得到时也能解开。大臂上侧或手肘上方的绳段脱落时，胸绳随之脱落。"
+			notes.text = "胸绳只能切割或徒手解开。大臂上侧或手肘上方的绳段脱落时，胸绳一同脱落。"
 		elif kind == Binding.Kind.TAPE_SEPARATE:
-			notes.text = "每只手的手掌和手指共用一条耐久。"
+			notes.text = "每只手的掌、指共用耐久。"
 			var single := item != null and not Binding.TAPE_HANDS.all(body.is_worn)
 			if single: notes.text += "只剩%s。" % names_by_point[selected]
 			if not item or body.hand_capacity == 1:
-				notes.text += "双手共用一个道具栏，两侧都挣脱后恢复两个。"
+				notes.text += "双手共用一个道具栏，解开双手后恢复两格。"
 		elif kind == Binding.Kind.TAPE_TOGETHER:
-			notes.text = "双手的手掌和手指共用一条耐久。双手无法持物。先挣脱这层胶带。"
+			notes.text = "双手共用耐久，无法持物。先挣脱外层胶带。"
 		elif kind in [Binding.Kind.ARMBINDER, Binding.Kind.REINFORCED_ARMBINDER]:
-			notes.text += "\n从大臂上侧包到指尖。滑脱前先卸下肩带。肩带或单手套即将失效时可跳过这一步。"
-			notes.text += "\n拉链已拉开，卸下大臂加固带即可取下。" if item and item.zipper_open else "\n背对挂钩，蹲下勾中位，坐下勾低位。"
+			notes.text += "\n滑脱单手套前先卸肩带。肩带或单手套即将失效时可直接滑脱。"
+			notes.text += "\n拉链已开，卸下大臂加固带就能取下单手套。" if item and item.zipper_open else "\n背对挂钩，蹲下勾中位，坐下勾低位。"
 			if kind == Binding.Kind.REINFORCED_ARMBINDER:
-				notes.text += "\n受加固带限制，滑脱耐久最低为 %s%%" % String.num(100 * item.slip_floor_ratio(), 1).trim_suffix(".0") if item else "\n大臂和手腕各有一条加固带。"
+				notes.text += "\n加固带将单手套的滑脱耐久下限锁在 %s%%" % String.num(100 * item.slip_floor_ratio(), 1).trim_suffix(".0") if item else "\n大臂和手腕各有一条加固带。"
 		elif kind == Binding.Kind.REINFORCEMENT_BELT:
-			notes.text += "\n大臂加固带无法滑脱。此处挣扎伤害减半。" if selected == &"armbinder_upper_band" else "\n腕带滑脱时灵巧按 0 计算。此处挣扎伤害减半。"
+			notes.text += "\n大臂加固带无法滑脱，挣扎伤害减半。" if selected == &"armbinder_upper_band" else "\n腕带的挣扎伤害减半，滑脱时灵巧按 0 计算。"
 		elif kind == Binding.Kind.SHOULDER_STRAP:
 			notes.text += "\n滑脱或切断一侧肩带，另一侧也会脱落。"
 			notes.text += HOOK_ACTIVE if item and item.hook_assisted else HOOK_HINT
@@ -837,26 +839,26 @@ func _refresh_selected() -> void:
 			if kind == Binding.Kind.HANDCUFFS and body.is_worn(Body.Upper.WRIST_SLOT):
 				notes.text += "戴着手铐时，无法直接挣脱腕绳。"
 			elif kind == Binding.Kind.SHORT_ANKLE_SHACKLES:
-				notes.text += "仅施加「腿部束缚2级」。"
+				notes.text += "踝短镣使腿部束缚升至 2 级。"
 			elif kind == Binding.Kind.ANKLE_SHACKLES:
 				notes.text += "脚踝紧并。"
-			notes.text += "用钥匙、撬具或开锁术开锁后自动脱落。"
+			notes.text += "镣铐开锁后自动脱落。"
 		elif kind == Binding.Kind.HIGH_HEELS:
-			notes.text += "\n无法用脚拿道具。跳跃距离减半，换姿势的时间和每跳积累的摔倒值翻倍。"
+			notes.text += "\n高跟鞋禁用足部栏。跳距减半，换姿耗时和每跳摔倒值翻倍。"
 		elif kind == Binding.Kind.VIBRATION_EGG:
-			notes.text = "先解开%s。" % body.binding_at(&"vagina_outer").display_name if body.egg_blocked(selected) else "双手自由时可以取下。取下不增加快感。"
+			notes.text = "先解开%s。" % body.binding_at(&"vagina_outer").display_name if body.egg_blocked(selected) else "双手自由时可取下，快感不变。"
 		elif kind == Binding.Kind.GARTER:
-			notes.text = "大腿根有两格收纳。用手存取，取下时物品掉在脚边。"
+			notes.text = "腿环提供两格收纳，需用手存取。取下腿环时物品掉在脚边。"
 		elif kind == Binding.Kind.TENSION_RING:
-			notes.text += "佩戴时获得「麻痒难耐」。双手自由时可解开，取下时基础快感 +%d。" % Binding.RING_RELEASE_GAIN[kind]
+			notes.text += "乳环触发「麻痒难耐」。双手自由时可取下，基础快感 +%d。" % Binding.RING_RELEASE_GAIN[kind]
 		elif kind == Binding.Kind.VIBRATION_RING:
-			notes.text += "双手自由时可解开。取下时基础快感 +%d，受倍率影响。每轮 90 秒，随机模式每轮重新选档。" % int(Binding.Motor.RELEASE_GAIN)
+			notes.text += "双手自由时可取下震动乳环，基础快感 +%d。随机模式每 90 秒重新选档。" % int(Binding.Motor.RELEASE_GAIN)
 		elif kind == Binding.Kind.BIT_GAG:
-			notes.text += "\n施法成功率 -%d%%（口部和手部）" % Binding.BIT_GAG_PENALTY_PERCENT
+			notes.text += "\n口衔使口部和手部施法成功率 -%d%%" % Binding.BIT_GAG_PENALTY_PERCENT
 		elif kind == Binding.Kind.HARNESS_GAG:
-			notes.text += "\n戴上后，主动滑脱眼罩的效果减半。"
+			notes.text += "\n马具口球使眼罩的主动滑脱效果减半。"
 		elif item and body.harness_secures_blindfold(item):
-			notes.text += "\n马具口球固定了眼罩，主动滑脱效果减半。"
+			notes.text += "\n马具口球使眼罩的主动滑脱效果减半。"
 		elif item and item.family == Binding.Family.COLLAR:
 			notes.text += "\n%s · 行动消耗的体力 +%d%%" % [Binding.STATE_NAMES[item.state()], roundi((body.stamina_cost_factor - 1.0) * 100)]
 		if selected in Binding.FOOT_HOOKS and item and item.has_slip_track:
@@ -866,7 +868,7 @@ func _refresh_selected() -> void:
 	if body.covered_by_suit(selected):
 		notes.text = "先脱下拘束衣。"
 	elif selected in Binding.SUIT_ZIPS and (item or show_sample):
-		notes.text = "前后颈的拉链可分别上锁。任选未上锁的一侧朝向挂钩，勾住拉片后起身。"
+		notes.text = "前后拉链可分别上锁。让未上锁的拉片勾住挂钩，再起身。"
 		if not item and not body.can_wear_suit(): notes.text = "后背只能用直臂缚。"
 	elif body.covered_by_tape(selected):
 		notes.text = "先挣脱外层胶带。"
@@ -874,7 +876,7 @@ func _refresh_selected() -> void:
 		if selected in Binding.TAPE_SLOTS:
 			notes.text += "\n单手套封住了手部道具栏，无法借力。"
 		else:
-			notes.text += "\n单手套遮住了这里，无法使用道具或借力。"
+			notes.text += "\n单手套覆盖的部位无法使用道具或借力。"
 	detail.modulate = Highlight if item and item.locked_at(selected) else Color.WHITE
 	if selected in Binding.EGG_SITES and not item:
 		notes.text = ""
@@ -1078,7 +1080,7 @@ func _physics_process(delta: float) -> void:
 	if motor_label.visible: _motor_readout()
 	if not is_visible_in_tree():
 		return
-	if last_support != actor.support_height() or last_reach_dexterity != actor.dexterity:
+	if last_on_stool != actor.on_stool or last_support != actor.support_height() or last_reach_dexterity != actor.dexterity:
 		_refresh_heights()
 	if actor.strength_at(selected) != displayed_strength or actor.dexterity_at(selected) != displayed_dexterity:
 		_refresh_selected()

@@ -48,6 +48,7 @@ const PORTRAIT_ASPECT := 0.30
 var strength_readout := preload("res://factory/strength_readout.gd").new()
 var dexterity_value := Label.new()
 var _shown_dexterity := -1
+var _layout_pending := false
 var proficiency_value := Label.new()
 var room_plate := PanelContainer.new()
 var shift_home := MarginContainer.new()
@@ -94,7 +95,9 @@ func _surface(node: Panel, bg: Color) -> void:
 	node.add_theme_stylebox_override("panel", style)
 
 func _place(node: Control, x: float, y: float, w: float, h: float) -> void:
-	node.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	# Keep the final offsets when a second layout pass places an unchanged control.
+	if node.anchors_preset != Control.PRESET_TOP_LEFT:
+		node.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	node.position = Vector2(x, y)
 	node.size = Vector2(w, h)
 
@@ -136,7 +139,6 @@ func _ready() -> void:
 	region_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	region_scroll.follow_focus = true
 	anatomy_list.add_child(region_scroll)
-	sheet.part_index.minimum_size_changed.connect(_layout, CONNECT_DEFERRED)
 	sheet.selection_changed.connect(_reveal_selection, CONNECT_DEFERRED)
 	region_scroll.resized.connect(_reveal_selection, CONNECT_DEFERRED)
 	sheet.part_index.resized.connect(_reveal_selection, CONNECT_DEFERRED)
@@ -220,7 +222,6 @@ func _ready() -> void:
 	sheet.backdrop.visibility_changed.connect(_actions_location)
 	practice.shade.visibility_changed.connect(_modal_changed)
 	add_child(scene_info)
-	room_plate.minimum_size_changed.connect(_layout, CONNECT_DEFERRED)
 	room_plate.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	room_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	room_plate.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
@@ -292,13 +293,8 @@ func _ready() -> void:
 	bag.get_child(1).alignment = BoxContainer.ALIGNMENT_BEGIN
 	bag.alignment = BoxContainer.ALIGNMENT_CENTER
 	moves.add_theme_constant_override("separation", 5)
-	spells.actions.minimum_size_changed.connect(_layout, CONNECT_DEFERRED)
-	moves.minimum_size_changed.connect(_layout, CONNECT_DEFERRED)
-	attrs.minimum_size_changed.connect(_layout, CONNECT_DEFERRED)
-	meters.minimum_size_changed.connect(_layout, CONNECT_DEFERRED)
-	bag.minimum_size_changed.connect(_layout, CONNECT_DEFERRED)
-	anatomy_list.minimum_size_changed.connect(_layout, CONNECT_DEFERRED)
-	operations.minimum_size_changed.connect(_layout, CONNECT_DEFERRED)
+	for control: Control in [sheet.part_index, room_plate, spells.actions, moves, attrs, meters, bag, anatomy_list, operations]:
+		control.minimum_size_changed.connect(_queue_layout)
 	resized.connect(_layout)
 	_layout()
 	_actions_location()
@@ -460,7 +456,7 @@ func _sync_equipment_label() -> void:
 		reach_hint.text = sheet.hand_hint(sheet.selected)
 		reach_hint.add_theme_color_override("font_color", reach_tint)
 		gear_surface.queue_redraw()
-	if changed: _layout()
+	if changed: _queue_layout()
 
 func _refresh_actions() -> void:
 	if not sheet.backdrop.visible and not practice.shade.visible:
@@ -475,7 +471,17 @@ func _draw_map_header() -> void:
 		map_header.draw_line(center + Vector2.UP * 14, center + Vector2.DOWN * 14, Style.Rim)
 		Style.spark(map_header, center, 4, Style.Edge)
 
+# A single equipment change can resize several trays in the same frame.
+func _queue_layout() -> void:
+	if _layout_pending: return
+	_layout_pending = true
+	_flush_layout.call_deferred()
+
+func _flush_layout() -> void:
+	if _layout_pending: _layout()
+
 func _layout() -> void:
+	_layout_pending = false
 	var field := Playfield.rect(size)
 	var width := field.size.x
 	var remainder := size.x - width

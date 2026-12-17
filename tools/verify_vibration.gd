@@ -139,7 +139,32 @@ func _check_qte(p, seed_value: int) -> void:
 	p.interrupt_for_defeat()
 	check(attempt.finished and not p.external_qte_release.is_valid(), "QTE defeat still exits hook")
 
-func run() -> void:
+func _resume(v: Motor) -> Motor:
+	var current := v.snapshot()
+	var saved := current.duplicate(true)
+	var local := v.clip % Motor.clips_per_tier()
+	# Old saves had no stride field. Keep the original local number in each tier.
+	if local < 14:
+		saved.erase("clips_per_tier")
+		saved.clip = 14 * (v.clip / Motor.clips_per_tier()) + local
+	var copy := Motor.new(2)
+	copy.restore(bytes_to_var(var_to_bytes(saved)))
+	check(copy.snapshot() == current, "clip and pulse cursor restored " + str(v.clip))
+	copy.restore(copy.snapshot())
+	check(copy.snapshot() == current, "no second migration " + str(v.clip))
+	return copy
+
+func _check_library() -> void:
+	var count := Motor.clips_per_tier()
+	check(Motor.Library.CLIPS.size() == 45 and count == 15 and Motor.REGULAR_COUNT == 10, "three tiers of ten ordinary and five special clips")
+	var old := Motor.new(2).snapshot()
+	old.erase("clips_per_tier")
+	var loaded := Motor.new(2)
+	loaded.restore(old)
+	check(loaded.clip == -1, "legacy idle keeps sentinel")
+	old.clip = 28
+	loaded.restore(old)
+	check(loaded.drive_tier == 0 and loaded.clip == 30, "legacy c1 follows the playing file even across a tier change")
 	for tier in 3:
 		var sampler := Motor.new(2)
 		sampler.rng.seed = 530 + tier
@@ -147,20 +172,80 @@ func run() -> void:
 		var melodies := 0
 		var seen := {}
 		for draw in 100000:
-			var index := sampler._pick_clip() - 14 * tier
-			seen[index] = true
+			var index := sampler._pick_clip() - count * tier
+			seen[index] = seen.get(index, 0) + 1
 			if index >= 10: melodies += 1
-		check(seen.size() == 14 and seen.keys().min() == 0 and seen.keys().max() == 13, "clips stay in tier " + str(tier))
+		check(seen.size() == count and seen.keys().min() == 0 and seen.keys().max() == count - 1, "clips stay in tier " + str(tier))
 		check(abs(melodies - 5000) <= 400, "5%% melodies in tier %d: %d/100000" % [tier, melodies])
-		print("Tier %d melodies: %d/100000" % [tier, melodies])
+		for special in range(10, count):
+			check(absi(seen.get(special, 0) - 1000) <= 160, "1%% per melody %d/%d" % [tier, special])
+		print("Tier %d melodies: %d/100000, clip 15: %d" % [tier, melodies, seen.get(14, 0)])
 	for i in Motor.Library.CLIPS.size():
+		var tier := i / count
+		var audio: AudioStreamWAV = Motor.Library.CLIPS[i][0]
+		var path := "res://player/vibration/%s%d.wav" % ["abc"[tier], i % count + 1]
+		check(audio.resource_path == path and is_equal_approx(audio.get_length(), 6.0), "six-second audio " + path)
 		var v := Motor.new(2)
-		v.switch_mode(i / 14)
+		v.switch_mode(tier)
+		if i == count:
+			v.switch_mode(Motor.Mode.LOW)
+			v.raise_in_combat()
+		elif i == count * 2:
+			v.switch_mode(Motor.Mode.LOW)
+			v.set_overdrive(true)
 		v.clip = i
 		v.offset = 0
 		points = 0
-		for frame in 360: v.advance(1.0/60.0,pulse,start)
-		check(points == 6 * (1+i/14) and v.clip == -1, "six-second total " + str(i))
+		starts = 0
+		for frame in 360:
+			if frame == 165: v = _resume(v)
+			v.advance(1.0/60.0,pulse,start)
+		check(points == 6 * (1 + tier) and starts == 1 and v.tick == Motor.Library.CLIPS[i][2].size() and
+				v.clip == -1 and v.light == 0.0, "six-second total " + str(i))
+	var random := Motor.new(2)
+	random.rng.seed = 530
+	random.switch_mode(Motor.Mode.RANDOM)
+	random.advance(random.offset / 1000.0 + 0.25, pulse, start)
+	_resume(random)
+
+func _check_song(p) -> void:
+	p.body.nipple_rings = true
+	p.body.set_sensitivity(Slot, 0)
+	var motor: Motor = p.body.motor
+	var channel: AudioStreamPlayer = p.motor_channels[Slot]
+	var panel = current_scene.get_node("Overlay/Location").console.portrait
+	check(not motor.special_only, "normal pool without luck")
+	for tier in 3:
+		motor.rng.seed = 715 + tier
+		motor.switch_mode(tier)
+		motor.offset = 0.0
+		var index := tier * Motor.clips_per_tier() + 14
+		# Replay an actual rare draw, including the player's channel startup.
+		for draw in 4096:
+			var before := motor.rng.state
+			if motor._pick_clip() == index:
+				motor.rng.state = before
+				break
+		var song: Array = Motor.Library.CLIPS[index]
+		var initial: float = p.pleasure.value
+		for span in song[1]:
+			p._advance_vibration((span[0] + 1.0 - motor.elapsed) / 1000.0)
+			panel._process(0.0)
+			check(motor.clip == index and channel.playing and channel.stream == song[0], "clip 15 channel " + str(tier))
+			check(motor.band == span[2] and is_equal_approx(panel.ring_material.get_shader_parameter(&"ring_light"),
+					[0.0, 0.28, 0.62, 1.0][span[2]]), "clip 15 light " + str(span))
+			p._advance_vibration((span[1] + 1.0 - motor.elapsed) / 1000.0)
+			panel._process(0.0)
+			check(channel.playing and motor.band == 0 and panel.ring_material.get_shader_parameter(&"ring_light") == 0.0,
+					"clip 15 dark between notes " + str(span))
+		p._advance_vibration((6000.0 - motor.elapsed) / 1000.0)
+		panel._process(0.0)
+		check(motor.clip == -1 and not channel.playing and panel.ring_material.get_shader_parameter(&"ring_light") == 0.0,
+				"clip 15 ends with audio and light off")
+		check(is_equal_approx(p.pleasure.value - initial, (tier + 1) * 12 * Motor.RING_BASE), "clip 15 player total " + str(tier))
+
+func run() -> void:
+	_check_library()
 	for mode in 4:
 		var v := Motor.new(5)
 		v.rng.seed = 530
@@ -201,11 +286,15 @@ func run() -> void:
 		root.add_child(b)
 		a.apply_uniform(b)
 		check(b.nipple_rings == (tier>0) and (b.motor != null) == (tier>=2),"uniform ring " + str(tier))
-		check(b.is_worn(b.chest_belt_slot()) == (tier in [1,3]), "uniform belt " + str(tier))
+		check(b.is_worn(b.chest_belt_slot()) == (tier > 0), "uniform belt " + str(tier))
 		if tier >= 2:
 			check(b.motor.mode in ([1,3] if tier == 2 else [2]),"mode by alert")
 			check(b.motor.capacity == 90 * (tier+1),"level by alert")
 		b.free()
+	change_scene_to_file(preload("res://factory/save_slots.gd").DEBUG_MAP)
+	await scene_changed
+	await physics_frame
+	_check_song(current_scene.player)
 	change_scene_to_file(preload("res://factory/save_slots.gd").DEBUG_MAP)
 	await scene_changed
 	await physics_frame

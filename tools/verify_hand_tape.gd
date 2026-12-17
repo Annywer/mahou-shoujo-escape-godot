@@ -18,6 +18,9 @@ func _pool() -> void:
 	root.add_child(body)
 	for point in Alert.Body.LIMBS[0] + Alert.Body.LIMBS[1] + [&"mouth", &"neck", &"eyes", &"vagina_outer", &"nipples"]:
 		if point not in Binding.PALM_AND_FINGERS: body.equip_binding(point)
+	# Isolate the target site from equipment draws.
+	body.equip_binding(&"nipples",Kind.VIBRATION_RING)
+	for i in Alert.Binding.EGG_SLOTS.size(): body.equip_egg(&"anus_inner")
 	for points in [39, 40, 69, 70, 90]:
 		rules.value = points
 		var expected := []
@@ -36,7 +39,7 @@ func _pool() -> void:
 						break
 					for slot in slots:
 						var item := body.binding_at(slot)
-						if item.level != 2 or item.has_lock or item.initial_for(Pull) != 72.0 or item.remaining_ratio(Pull) != 1.5: valid = false
+						if item.level != 2 or item.has_lock or item.initial_for(Pull) != 72.0 or not is_equal_approx(item.remaining_ratio(Pull),rules.fit): valid = false
 						body._remove_binding(slot)
 				elif site != &"":
 					body._remove_binding(site)

@@ -49,6 +49,7 @@ func bind(actor: Actor) -> void:
 	for i in 3:
 		var voice := AudioStreamPlayer.new()
 		voice.volume_db = -10.0
+		voice.bus = preload("res://factory/audio_mix.gd").route(&"Effects")
 		add_child(voice)
 		voices.append(voice)
 	actor.inventory.received.connect(_pickup)

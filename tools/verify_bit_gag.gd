@@ -80,6 +80,9 @@ func _random_gear() -> void:
 	# Leave only the mouth vacant. The candidate pool can then be tested without relying on its order.
 	for point in Alert.Body.LIMBS[0] + Alert.Body.LIMBS[1] + [&"neck", &"eyes", &"vagina_outer", &"nipples"]:
 		body.equip_binding(point)
+	# Isolate the target site from equipment draws.
+	body.equip_binding(&"nipples",Kind.VIBRATION_RING)
+	for i in Alert.Binding.EGG_SLOTS.size(): body.equip_egg(&"anus_inner")
 	var rules := Alert.new()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1215
@@ -137,6 +140,11 @@ func run() -> void:
 	var item = p.body.binding_at(Mouth)
 	check(item and item.kind == Kind.BIT_GAG and item.level == 1 and not item.dildo_gag, "equip level 1 bit")
 	check(not p.inventory.slot_enabled(p.Inventory.Slot.MOUTH), "mouth inventory blocked")
+	var strip = sheet.effects
+	strip._refresh()
+	strip._hover(strip.Id.INTERFERENCE, true)
+	check(strip.caption.text.contains(item.display_name) and strip.caption.text.contains("口部和手部") and strip.caption.text.contains("80%"), "interference names the source and both casting methods")
+	strip._hover(strip.Id.INTERFERENCE, false)
 	check(panel.figure.texture == base and panel.gag.visible and not panel.mouth_expression.visible, "same pose with mouth covered")
 	var bit: Texture2D = panel.BitGag.get_frame_texture(&"bit", 0)
 	check(panel.gag.texture == bit, "bit plate")

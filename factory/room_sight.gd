@@ -1,5 +1,6 @@
 extends Node2D
 
+const Stool := preload("res://pixel_top/stool.gd")
 const Playfield := preload("res://factory/playfield.gd")
 const Shapes := preload("res://factory/sight_geometry.gd")
 const ExploredMap := preload("res://factory/explored_map.gd")
@@ -60,6 +61,8 @@ func index_cover(containers: Array, scenery: Array, bed: Node2D) -> void:
 	for prop in containers + scenery:
 		if not prop is StaticBody2D or not prop.collision_layer:
 			continue
+		if prop is Stool:
+			prop.shifted.connect(_stool_shifted.bind(_solids.size(), prop))
 		_add_solid(Shapes.rectangle(prop.survey_bounds()), prop.collision_layer)
 	for box in containers:
 		if box.door and box.door.has_method("sight_leaf"):
@@ -72,6 +75,21 @@ func index_cover(containers: Array, scenery: Array, bed: Node2D) -> void:
 	_all_indices = range(_solids.size())
 	_solid_regions.clear()
 	cover_revision += 1
+
+func _stool_shifted(_previous: Rect2, index: int, stool: Stool) -> void:
+	var bounds: Rect2 = stool.survey_bounds()
+	_solids[index] = Shapes.rectangle(bounds)
+	_solid_bounds[index] = bounds
+	cover_revision += 1
+	# Keep a conservative envelope for short pushes. Rays still use the exact bounds.
+	if _region_bounds[index].encloses(bounds): return
+	var previous := _region_bounds[index]
+	var region := bounds.grow(REGION_SIZE * 0.25)
+	_region_bounds[index] = region
+	for key: Vector3i in _solid_regions.keys():
+		var area := Rect2(Vector2(key.x, key.y) * key.z, Vector2.ONE * key.z).grow(key.z)
+		if area.intersects(previous, true) != area.intersects(region, true):
+			_solid_regions.erase(key)
 
 func _door_moved(index: int, door: Node2D) -> void:
 	cover_revision += 1
@@ -223,10 +241,11 @@ func refresh_known_walls() -> void:
 
 func _draw() -> void:
 	draw_set_transform_matrix(global_transform.affine_inverse())
+	if _visible_known_walls.is_empty():
+		Shapes.paint_regions(self, _shadows, FOG)
+		return
+	var polygons: Array[PackedVector2Array] = []
 	for shadow in _shadows:
-		if _visible_known_walls.is_empty():
-			Shapes.paint(self, shadow, FOG)
-			continue
 		var parts := Shapes.new([shadow])
 		var bounds := parts.boxes[0]
 		for i in _visible_known_walls:
@@ -234,5 +253,5 @@ func _draw() -> void:
 				parts.subtract(_solids[i], _solid_bounds[i])
 				if parts.pieces.is_empty():
 					break
-		for piece in parts.pieces:
-			Shapes.paint(self,piece,FOG)
+		polygons.append_array(parts.pieces)
+	Shapes.paint_regions(self, polygons, FOG)

@@ -67,7 +67,7 @@ func skill_page() -> void:
 	await process_frame
 	var page = menu.skill_panel
 	check(page != null and menu.skill_button.button_pressed and not menu.allocation.visible, "skills open first")
-	check(page.empty.visible and not page.switches[0].visible and page.progress.text.contains("学会"), "fresh profile previews locked skills without actions")
+	check(page.empty.visible and not page.switches[0].visible and page.progress.text.ends_with("0 / 1") and page.goal.text == "→ 学会", "fresh profile previews locked skills without actions")
 	menu_key(KEY_DOWN)
 	check(page.choice == 1 and page.title.text == Skills.NAMES[&"swift"], "direction updates preview")
 	tap(page.next_button)
@@ -80,12 +80,12 @@ func skill_page() -> void:
 	await process_frame
 	page = menu.skill_panel
 	check(page.choice == 8 and page.rows[8].has_focus() and page.shortcuts[8].visible, "open at equipped uncommon skill")
-	check(page.progress.text.contains("5 盘") and page.status.text.contains("2 级"), "uncommon tape requirement")
+	check(page.progress.text.ends_with("0 / 5") and page.goal.text == "→ 3 级" and page.status.text.contains("2 级"), "uncommon tape requirement")
 	tap(page.tabs[0])
 	await process_frame
-	check(page.choice == 1 and page.progress.text == "已满级", "first learned skill on tab")
+	check(page.choice == 1 and page.progress.text == "已满级" and page.goal.text.is_empty(), "first learned skill on tab")
 	tap(page.switches[2])
-	check(page.choice == 2 and page.progress.text.contains("6 盘") and menu.build.skills.size() == 1, "insufficient slots still allow preview")
+	check(page.choice == 2 and page.progress.text.ends_with("2 / 8") and page.goal.text == "→ 3 级" and menu.build.skills.size() == 1, "insufficient slots still allow preview")
 	tap(page.shortcuts[8])
 	check(page.choice == 8 and page.rows[8].has_focus() and menu.build.skill(&"affinity") == 2, "shortcut changes group without removing skill")
 	tap(page.tabs[0])
@@ -100,7 +100,7 @@ func skill_page() -> void:
 	tap(page.switches[1])
 	check(not menu.build.skill(&"swift") and not page.shortcuts[1].visible, "touch unequip")
 	tap(page.tabs[2])
-	check(page.choice == 20 and page.progress.text.contains("3 盘"), "rare tab starts at learned skill with correct threshold")
+	check(page.choice == 20 and page.progress.text.ends_with("0 / 3") and page.goal.text == "→ 3 级", "rare tab starts at learned skill with correct threshold")
 	tap(menu.allocation_button)
 	await process_frame
 	check(menu.allocation.visible and menu.skill_panel == null and menu.build.skill(&"affinity") == 2, "tab keeps skills")
@@ -144,7 +144,12 @@ func packed_page() -> void:
 		check(page.title.text == Skills.NAMES[id] and page.rows[i].has_focus(), "review skill " + str(id))
 		for n in 3:
 			var label: Label = page.descriptions[n]
-			check(label.size.y <= 108 and label.text == Skills.rank_effect(id,n+1), "rank fits " + str(id))
+			check(label.size.y <= 108 and label.accessibility_name == Skills.rank_effect(id,n+1), "rank fits " + str(id))
+			if id == &"current":
+				check(page.note.text.contains("震动装备") and label.text == "%d%%" % roundi(100 * Skills.CONVERSION[n+1]), "source and conversion rate")
+				check(label.accessibility_name.contains("震动装备") and label.accessibility_name.contains(label.text), "standalone conversion description")
+			else:
+				check(label.text == Skills.rank_effect(id,n+1) and label.horizontal_alignment == HORIZONTAL_ALIGNMENT_LEFT, "restore rank text " + str(id))
 		if Skills.CONTEXT.has(id):
 			check(page.note.text == Skills.CONTEXT[id] and Skills.description(id,1) == page.note.text + page.descriptions[0].text, "shared condition " + str(id))
 	menu.free()

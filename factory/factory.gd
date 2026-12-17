@@ -69,6 +69,7 @@ var channel: ManaSpring:
 var run_seconds := 0.0
 @onready var mana_springs := $ManaSprings.get_children()
 var hold_target: Node2D
+# A list click starts a timed interaction without a physical button to hold.
 var _hold_source: StringName = &""
 var _hold_slot := -1
 var _hold_relocates := false
@@ -698,7 +699,7 @@ func _blocked(reason: String) -> bool:
 	return false
 
 func try_interact(target: Node2D, source: StringName, nudge := false) -> bool:
-	if player.locked or player.restraint_controls or bed.transferring or player.posture_target >= 0 or _hold_source != &"":
+	if player.locked or player.restraint_controls or bed.transferring or player.posture_target >= 0 or _hold_slot >= 0:
 		if source == &"move_to_pointer": return false
 		return _blocked("当前动作尚未结束")
 	if not is_instance_valid(target):
@@ -761,7 +762,7 @@ func try_interact(target: Node2D, source: StringName, nudge := false) -> bool:
 
 func _cancel_hold(completed := false) -> void:
 	_stop_absorption()
-	if _hold_source != &"":
+	if _hold_slot >= 0:
 		hold_notice_changed.emit("")
 		if not completed:
 			player.action_reported.emit("操作中断", &"info")
@@ -798,7 +799,7 @@ func _interrupt_actions() -> void:
 
 func _advance_hold(delta: float) -> void:
 	if (not is_instance_valid(hold_target) or bed.transferring or player.posture_target >= 0
-			or not Input.is_action_pressed(_hold_source)
+			or (_hold_source != &"" and not Input.is_action_pressed(_hold_source))
 			or interaction_slot(hold_target, _nudging) != _hold_slot
 			or (not _nudging and _relocates(hold_target, _hold_slot) != _hold_relocates)
 			or _interaction_item(hold_target, _hold_slot) != _hold_item):
@@ -1133,7 +1134,7 @@ func _physics_process(delta: float) -> void:
 		if _tap_time >= POINTER_HOLD_TIME and walk_stick.contacts.is_empty():
 			_tap_detail = -1
 			player.pointer_steering = true
-	if _hold_source != &"":
+	if _hold_slot >= 0:
 		_advance_hold(delta)
 	if _camera_follow_started or player.velocity == Vector2.ZERO:
 		return

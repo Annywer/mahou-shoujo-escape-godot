@@ -35,6 +35,8 @@ var _source_item: Inventory.Item
 var slot_labels: Array[Label] = []
 var locks: Array[Label] = []
 var icons: Array[TextureRect] = []
+var empty_plates: Array[StyleBox] = []
+var quality_plates := [null,Style.quality_tile(1),Style.quality_tile(2),Style.quality_tile(3)]
 var buttons: Array[Button] = []
 var panel_bounds: Control
 var manipulate := Button.new()
@@ -208,6 +210,7 @@ func _ready() -> void:
 		pocket.custom_minimum_size = Vector2(36,38) if thigh else Vector2(42,32)
 		pocket.add_theme_stylebox_override("normal", _box(Color("#1c303a"),Color("#528e89")) if thigh else Style.box(Color("#272540"), Color("#706c9a"), 4, 2))
 		pocket.add_theme_stylebox_override("hover", Style.box(Color("#39365a"), Highlight, 4, 2))
+		empty_plates.append(pocket.get_theme_stylebox("normal"))
 		pocket.draw.connect(_draw_wear.bind(pocket, slot))
 		pocket.add_theme_constant_override("icon_max_width", 23)
 		if thigh:
@@ -215,7 +218,7 @@ func _ready() -> void:
 			row.add_child(pocket)
 		else:
 			pocket.visible = player.magic_proficiency >= 5
-			pocket.pressed.connect(_inspect.bind(slot,pocket))
+			pocket.pressed.connect(_pocket_pressed.bind(slot))
 			item_row.add_child(pocket)
 		pocket.set_drag_forwarding(_begin_drag.bind(pocket, slot), Callable(), Callable())
 		buttons.append(pocket)
@@ -237,6 +240,7 @@ func _magic_drag(source: Variant, item: Actor.Item, origin: Control) -> Variant:
 	if not manipulate.button_pressed or not item or player.locked or player.restraint_controls or get_tree().paused:
 		return null
 	var drag := ItemDrag.new(player, source, panel_bounds, buttons, item)
+	drag.touch = device.using_touch
 	hud.add_child(drag)
 	if origin:
 		origin.set_drag_preview(drag.make_preview())
@@ -282,6 +286,13 @@ func drag_world_item(screen: Vector2) -> bool:
 	if not pickup or not survey.sight.can_see(pickup.interaction_point(), false, true): return false
 	return _magic_drag(pickup, pickup.item, null) != null
 
+func _pocket_pressed(slot: int) -> void:
+	if inventory.drag_item(slot):
+		_inspect(slot, buttons[slot])
+	elif device.using_touch and inventory.item_at(inventory.selected):
+		if not player.move_pocket(inventory.selected, slot) and player.mana < Actor.POCKET_COST:
+			player.action_reported.emit("魔力不足", &"blocked")
+
 func _thigh_pressed(slot: int) -> void:
 	if inventory.drag_item(slot):
 		player.take_from_thigh(slot)
@@ -305,7 +316,8 @@ func _begin_drag(_at_position: Vector2, origin: Control, slot: int) -> Variant:
 	if manipulate.button_pressed and not Inventory.is_thigh(source):
 		return _magic_drag(source, inventory.drag_item(source), origin)
 	var drag := ItemDrag.new(player, source, panel_bounds, buttons)
-	get_parent().add_child(drag)
+	drag.touch = device.using_touch
+	hud.add_child(drag)
 	origin.set_drag_preview(drag.make_preview())
 	return drag.item
 
@@ -363,7 +375,11 @@ func _refresh() -> void:
 	equip.visible = held_item != null and held_item.is_garter
 	for i in range(Inventory.Slot.size(), buttons.size()):
 		var item := inventory.drag_item(i)
-		buttons[i].icon = item.icon if item else null
+		var face := Style.stack_face(item)
+		buttons[i].icon = face.icon if face else null
+		var plate: StyleBox = quality_plates[face.rarity] if face else empty_plates[i-Inventory.Slot.size()]
+		if buttons[i].get_theme_stylebox("normal") != plate:
+			buttons[i].add_theme_stylebox_override("normal",plate)
 		buttons[i].text = "×%d" % item.quantity if item and item.stackable() else ""
 		buttons[i].icon_alignment = HORIZONTAL_ALIGNMENT_LEFT if not buttons[i].text.is_empty() else HORIZONTAL_ALIGNMENT_CENTER
 		buttons[i].mouse_default_cursor_shape = Control.CURSOR_DRAG if item else Control.CURSOR_ARROW
@@ -388,7 +404,13 @@ func _refresh() -> void:
 		buttons[slot].set_pressed_no_signal(enabled and slot == inventory.selected)
 		var item := inventory.item_at(slot)
 		var held: bool = inventory.handle_slot == slot
-		icons[slot].texture = item.icon if item else (HandleIcon if held else null)
+		var face := Style.stack_face(item)
+		var grade := int(face.rarity) if face else 0
+		for state in [&"normal",&"hover",&"pressed",&"hover_pressed",&"disabled"]:
+			var plate: SlotPlate = buttons[slot].get_theme_stylebox(state)
+			plate.grade = grade
+		buttons[slot].queue_redraw()
+		icons[slot].texture = face.icon if face else (HandleIcon if held else null)
 		icons[slot].offset_top = 8 if held and item else 0
 		icons[slot].get_parent().queue_redraw()
 		var line := item.description() if item else ""
@@ -396,6 +418,7 @@ func _refresh() -> void:
 			line = "握住把手\n" + line if item else "把手"
 		buttons[slot].tooltip_text = line
 		if slot == inventory.selected:
+			caption.add_theme_color_override("font_color",Style.QualityInk[grade])
 			caption.text = item.inventory_label() if item else line
 			if item and item.maximum_uses > 1 and not item.stackable() and not item.reusable:
 				caption.text += "　" + item.wear_label()
@@ -430,6 +453,7 @@ func show_remote(remote: Remote, now: float) -> void:
 	if not remote: return
 	remote_button.disabled = seconds > 0
 	remote_button.icon = remote.icon
+	remote_button.add_theme_color_override("font_color",Style.QualityInk[remote.rarity])
 	remote_button.tooltip_text = remote.display_name + " · " + remote.rarity_label()
 	var action := "使用" if _remote_touch else "U 使用"
 	remote_button.text = remote.rarity_label() + " " + ("%d秒" % seconds if seconds else action)
@@ -477,7 +501,7 @@ func _offer_transfer() -> void:
 		var index := popup.item_count - 1
 		popup.set_item_metadata(index, [item, item.quantity if item else 0])
 		if item:
-			popup.set_item_icon(index, item.icon)
+			popup.set_item_icon(index, Style.stack_face(item).icon)
 			popup.set_item_icon_max_width(index, 36)
 			popup.set_item_tooltip(index, label)
 	if popup.item_count > 0:

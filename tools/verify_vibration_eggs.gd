@@ -16,13 +16,17 @@ func _uniform() -> void:
 	for tier in 4:
 		alert.value = [0,20,40,70][tier]
 		for i in 12:
+			if tier == 3: alert.value = [70,89,90,99,100,90][i%6]
 			var body := Alert.Body.new()
 			root.add_child(body)
 			body.primary_family = Binding.Family.LEATHER if i%2 else Binding.Family.ROPE
 			alert.apply_uniform(body,rng)
 			var slots := body.egg_slots()
 			check(slots.size() in [[0],[0],[1],[2,3]][tier],"egg alert count")
-			if tier == 3: counts[slots.size()] = true
+			if tier == 3:
+				if alert.value < 90: check(slots.size() == 2,"two units before 90")
+				elif alert.value == 100: check(slots.size() == 3,"three units at 100")
+				else: counts[slots.size()] = true
 			for slot in slots:
 				var egg := body.binding_at(slot)
 				sites[egg.egg_site] = true
@@ -79,8 +83,129 @@ func _check_tools(menu, sheet, body) -> void:
 	check(body.egg_slots().is_empty(), "egg fitting removal")
 	sheet._close()
 
+func _check_accessory_face(p, art) -> void:
+	var body = p.body
+	body.nipple_rings = true
+	p.pleasure.gain(67.8)
+	check(art.figure.texture == art.BaseArt and art.expression_tier == 3, "ring alone uses the current pleasure tier")
+	var first = body.equip_egg(B)
+	var second = body.equip_egg(A)
+	p.pleasure.gain(12.2)
+	check(body.restraint_count == 0 and art.expression_tier == 4 and
+			art.eye_expression.current == art.Expressions.get_frame_texture(&"eyes", 3) and
+			art.mouth_expression.current == art.Expressions.get_frame_texture(&"mouth", 3),
+			"80 percent with a ring and two eggs updates both face layers")
+	check(p.voice_tier() == p.pleasure.voice_tier(), "accessories keep the unrestrained voice thresholds")
+	body.nipple_rings = false
+	body.take_off(first)
+	check(body.is_worn(second) and art.expression_tier == 4, "remaining egg keeps the face after slot one clears")
+	p.pleasure.gain(20.0)
+	check(art.expression_tier == 5, "egg alone shows the peak tier")
+	p.pleasure.advance(p.pleasure.lock_left)
+	check(art.expression_tier == 0 and not art.eye_expression.surface.texture and not art.mouth_expression.surface.texture,
+			"face resets after peak")
+	p.pleasure.advance(p.pleasure.after_left)
+	p.pleasure.gain(60.0)
+	check(art.expression_tier == 3, "egg alone reaches the third tier again")
+	body.take_off(second)
+	check(art.figure.texture == art.UnboundArt and art.expression_tier == 0 and p.portrait_expression_tier() == -1,
+			"removing the last accessory restores the unbound portrait")
+	p.pleasure.advance(40.0)
+
+func _enemy_pool() -> void:
+	var rules := Alert.new()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 25481
+	for row in [[0,60,2,0,0],[19,60,2,0,0],[20,75,2,15,0],[39,75,2,15,0],
+			[40,100,3,20,2],[69,100,3,20,2],[70,120,4,25,3],[89,139,4,25,3],
+			[90,140,4,30,3],[99,149,4,30,3],[100,150,4,35,3]]:
+		rules.value = row[0]
+		for drone in [false,true]:
+			var body := Alert.Body.new()
+			root.add_child(body)
+			body.primary_family = Binding.Family.LEATHER
+			rules.fit_uniform_piece(body,&"above_knee",rng)
+			var piece := body.binding_at(&"above_knee")
+			check(piece.level == row[2] and is_equal_approx(piece.remaining_ratio(Method.STRUGGLE),row[1]/100.0),
+					"alert fit and level %d" % rules.value)
+			# Replay the first roll on either side of the threshold with both categories open.
+			var seen := {}
+			for i in 1500:
+				var before := rng.state
+				var roll := rng.randi_range(0,99)
+				if roll not in [maxi(0,row[3]-1),row[3]] or seen.has(roll): continue
+				seen[roll] = true
+				rng.state = before
+				var site := rules._try_accessory(body,rng,true)
+				check((site != &"") == (roll < row[3]),"equipment draw boundary %d / %d" % [rules.value,roll])
+				if site: body._remove_binding(site)
+				if seen.size() == 2 or row[3] == 0: break
+			check(seen.size() == (1 if row[3] == 0 else 2),"both boundary rolls exercised")
+			for i in 48:
+				if not rules.add_random(body,rng,drone,not drone): break
+			check(body.egg_slots().size() == row[4],"enemy egg cap %d / %s" % [rules.value,drone])
+			check(body.nipple_rings == (rules.value >= 20) and (body.motor != null) == (rules.value >= 40),
+					"enemy ring threshold %d / %s" % [rules.value,drone])
+			if body.nipple_rings: check(body.binding_at(&"nipples").level == row[2],"enemy ring level")
+			for slot in body.egg_slots():
+				check(body.binding_at(slot).level == row[2],"enemy egg level")
+			check(not rules.add_random(body,rng,drone),"full loadout cannot be refitted")
+			body.free()
+
+func _enemy_actions() -> void:
+	change_scene_to_file(Slots.DEBUG_MAP)
+	await scene_changed
+	await physics_frame
+	var p = current_scene.player
+	var body: Alert.Body = p.body
+	body.primary_family = Binding.Family.LEATHER
+	var encounter = current_scene.get_node("PatrolEncounter")
+	var rules: Alert = encounter.alert
+	var notices := []
+	var report := func(message, _category): notices.append(message)
+	p.action_reported.connect(report)
+	rules.value = 19
+	for target in [20,21,39,40,69,70,89,90,99,100,100]:
+		encounter.change_alert(target-rules.value)
+	p.action_reported.disconnect(report)
+	check(notices.size() == 5,"one equipment notice per upward threshold crossing")
+	rules.value = 20
+	encounter.rng.seed = 338
+	var drone = encounter._spawn(encounter.Patrol.Kind.DRONE)
+	body.equip_binding(&"nipples")
+	var wrap := body.binding_at(&"nipples")
+	for i in 48:
+		if not rules.add_random(body,encounter.rng,true): break
+	body._remove_binding(&"nipples")
+	var stock: int = drone.stock
+	p.stamina = p.stamina_limit * 0.5
+	drone._drone_action()
+	check(drone.stock == stock and not body.nipple_rings,"no equipment at half stamina")
+	p.stamina = p.stamina_limit * 0.4
+	drone._drone_action()
+	check(drone.stock == stock-1 and body.nipple_rings and not body.motor,"last available ring uses one stock")
+	check(body.binding_at(&"nipples_outer") == wrap,"enemy fitting preserves outer layer")
+	rules.value = 40
+	for i in 48:
+		if not rules.add_random(body,encounter.rng,false,true): break
+	check(body.motor != null and body.binding_at(&"nipples_outer") == wrap,"upgrade keeps outer layer")
+	if not body.motor: return
+	var motor := body.motor
+	motor.charge = 12.0
+	body._remove_binding(Eggs[1])
+	encounter._remember_loadout()
+	body._remove_binding(&"above_knee")
+	encounter._inspection_result()
+	check(rules.value == 43 and body.is_worn(&"above_knee") and body.egg_slots().size() == 2,
+			"inspection restores missing gear then adds an egg")
+	check(body.motor == motor and motor.charge == 12.0,"inspection keeps existing battery")
+	rules.apply_uniform(body,encounter.rng)
+	check(body.motor == motor and motor.charge == 12.0 and body.egg_slots().size() == 2,"recapture preserves existing devices")
+
 func run() -> void:
 	_uniform()
+	_enemy_pool()
+	await _enemy_actions()
 	change_scene_to_file(Slots.DEBUG_MAP)
 	await scene_changed
 	await physics_frame
@@ -91,6 +216,7 @@ func run() -> void:
 	var sheet = hud.get_node("BodyInspector")
 	var art = hud.console.portrait
 	await _check_tools(hud.get_node("PauseMenu"),sheet,b)
+	_check_accessory_face(p, art)
 	b.equip_binding(&"nipples")
 	var belt = b.binding_at(&"nipples")
 	check(b.equip_egg(&"vagina_outer") == &"","outer site excluded")
@@ -115,7 +241,7 @@ func run() -> void:
 		var tier: int = [0,0,1,2][i]
 		m.switch_mode(tier)
 		m.offset = 0
-		m.clip = tier*14
+		m.clip = tier * Binding.Motor.clips_per_tier()
 	p.pleasure.value = 0
 	p._advance_vibration(0.1)
 	check(is_equal_approx(p.pleasure.value,0.4+0.15*1.25+0.3*1.25+0.45*1.5),"combined pulses")

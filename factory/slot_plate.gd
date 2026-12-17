@@ -1,5 +1,7 @@
 extends StyleBox
 
+const Style := preload("res://factory/interface_finish.gd")
+var grade := 0
 var active: bool
 var hover: bool
 var disabled: bool
@@ -12,8 +14,10 @@ func _init(selected := false, hot := false, sealed := false) -> void:
 func _draw(canvas: RID, area: Rect2) -> void:
 	var a := area.position
 	var b := area.end
-	var rim := Color("#f3d39a") if active else (Color("#86d9c9") if hover else Color("#426074"))
-	var fill := Color("#493b32") if active else (Color("#284656") if hover else Color("#1a2d3e"))
+	var rim: Color = Style.QualityEdge[grade] if grade else Color("#426074")
+	var fill: Color = Style.QualityBase[grade] if grade else Color("#1a2d3e")
+	if hover: fill = fill.lerp(rim,0.16)
+	if active: rim = Style.Mint
 	RenderingServer.canvas_item_add_rect(canvas, area.grow(-1), fill)
 	RenderingServer.canvas_item_add_line(canvas,Vector2(a.x+1,b.y-2),b-Vector2(1,2),rim,2 if active else 1,true)
 	if active:

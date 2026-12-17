@@ -1,0 +1,166 @@
+extends RefCounted
+
+const Patrol := preload("res://factory/patrol.gd")
+const CAPS := [9,10,12,13,14,16]
+const REPAIR := [[300,240,180,120,90,60],[360,300,240,180,150,120]]
+const WARNING_RANGE := 96.0
+enum Command { MAINTENANCE, INSPECTION, RECORDS, TRACKING }
+const ACTIONS := ["暂停维修","干扰巡逻","伪造记录","查询部署"]
+const DURATIONS := [180,120,0,60]
+const SAVE_FIELDS := ["command","remaining"]
+var command := -1
+var remaining := 0.0
+var encounter: Node
+
+func _init(owner: Node) -> void:
+	encounter = owner
+
+func active(id: Command) -> bool:
+	return command == id and remaining > 0.0
+
+func reduction() -> int:
+	var value: int = encounter.alert.value
+	return mini(15,value - (70 if value >= 70 else 0))
+
+func execute(id: int) -> bool:
+	if command >= 0 or id < 0 or id >= ACTIONS.size(): return false
+	if id == Command.RECORDS and reduction() == 0: return false
+	command = id
+	remaining = DURATIONS[id]
+	var message := "%s · %d秒" % [ACTIONS[id],remaining]
+	if id == Command.RECORDS:
+		message = "警戒 −%d" % reduction()
+		encounter.change_alert(-15)
+	elif id == Command.INSPECTION:
+		if encounter._visitor:
+			if encounter._visit >= encounter.Visit.REPORT:
+				encounter._inspection_left = encounter.Alert.INSPECTION_SECONDS[encounter.alert.tier]
+			encounter._visitor.disengage()
+			encounter._visitor = null
+			encounter._visit_phase(encounter.Visit.ARRIVING)
+		encounter.alert_changed.emit()
+	encounter.actor.action_reported.emit(message,&"info")
+	return true
+
+func limit() -> int:
+	return CAPS[encounter.alert.security_stage]
+
+func live_count() -> int:
+	var count := 0
+	for unit: Patrol in encounter.units:
+		if unit.health > 0 and not unit.is_queued_for_deletion(): count += 1
+	return count
+
+func disabled(unit: Patrol) -> void:
+	unit.repair_left = REPAIR[unit.kind][encounter.alert.security_stage]
+	unit.boot_left = 0.0
+
+func alarm(at: Vector2) -> String:
+	var drone: Patrol
+	var fresh := live_count() < limit()
+	if fresh:
+		drone = encounter._spawn(Patrol.Kind.DRONE)
+		drone.reinforcement = true
+	else:
+		for unit: Patrol in encounter.units:
+			if unit.kind != Patrol.Kind.DRONE or unit.health <= 0 or unit.down_left > 0.0 or unit.is_queued_for_deletion(): continue
+			if unit.mode not in [Patrol.Mode.PATROL, Patrol.Mode.RETURN]: continue
+			if not drone or unit.global_position.distance_squared_to(at) < drone.global_position.distance_squared_to(at):
+				drone = unit
+	if not drone: return "警报响起"
+	drone.investigate(at)
+	return "无人机增援" if fresh else "附近无人机前往调查"
+
+func retire(unit: Patrol) -> void:
+	# Preserve confiscated items even if their temporary carrier leaves the map.
+	if not unit.cargo.is_empty():
+		for other: Patrol in encounter.units:
+			if other == unit or other.reinforcement or other.is_queued_for_deletion(): continue
+			if other.kind != Patrol.Kind.BOX or other in encounter._reserve: continue
+			other.cargo.append_array(unit.cargo)
+			unit.cargo.clear()
+			break
+		if not unit.cargo.is_empty(): return
+	encounter.actor.remove_collision_exception_with(unit)
+	if encounter._carrier and encounter._carrier != unit:
+		encounter._carrier.remove_collision_exception_with(unit)
+	encounter._former_combatants.erase(unit)
+	encounter._pending_defeat.erase(unit)
+	unit.queue_free()
+
+func make_space_for_box() -> bool:
+	if live_count() < limit(): return true
+	# A full alarm wave must not block a required escort indefinitely.
+	for unit: Patrol in encounter.units:
+		if unit.reinforcement and unit.kind == Patrol.Kind.DRONE and unit.health > 0 and not unit.is_queued_for_deletion():
+			retire(unit)
+			return unit.is_queued_for_deletion()
+	return false
+
+func advance(delta: float) -> void:
+	var repair_delta := delta
+	if remaining > 0.0:
+		if active(Command.MAINTENANCE): repair_delta = maxf(0.0,delta-remaining)
+		remaining = maxf(0.0,remaining-delta)
+		if remaining == 0.0: encounter.actor.action_reported.emit(ACTIONS[command]+"已结束",&"info")
+	var count := live_count()
+	# Re-evaluate the cap when a terminal or a clean inspection lowers the alert.
+	if count > limit():
+		for unit: Patrol in encounter.units:
+			if count <= limit(): break
+			if not unit.reinforcement or unit.health <= 0 or unit.is_queued_for_deletion(): continue
+			if encounter.on_assignment(unit) or unit == encounter._carrier: continue
+			retire(unit)
+			if unit.is_queued_for_deletion(): count -= 1
+	for unit: Patrol in encounter.units:
+		if unit.is_queued_for_deletion(): continue
+		if unit.reinforcement and unit.kind == Patrol.Kind.DRONE:
+			if unit.mode == Patrol.Mode.CHASE:
+				unit.retire_left = 120.0
+			elif unit.mode not in [Patrol.Mode.INVESTIGATE,Patrol.Mode.SEARCH]:
+				unit.retire_left -= delta
+				if unit.retire_left <= 0.0:
+					retire(unit)
+					if unit.is_queued_for_deletion() and unit.health > 0: count -= 1
+					continue
+		if unit.health > 0 or repair_delta <= 0.0: continue
+		if unit.boot_left > 0.0:
+			unit.boot_left = maxf(0.0,unit.boot_left-repair_delta)
+			if unit.boot_left > 0.0: continue
+		else:
+			unit.repair_left = maxf(0.0,unit.repair_left-repair_delta)
+			if unit.repair_left > 0.0 or count >= limit(): continue
+			if unit.global_position.distance_to(encounter.actor.global_position) <= WARNING_RANGE:
+				unit.boot_left = 3.0
+				unit.status_changed.emit()
+				continue
+		if count >= limit(): continue
+		unit.restore_service()
+		count += 1
+
+func redeploy() -> void:
+	command = -1
+	remaining = 0.0
+	encounter._summon_left = 0.0
+	encounter._former_combatants.clear()
+	# Rotate assignments within each type. Never move the escort mid-transfer.
+	for kind in [Patrol.Kind.DRONE,Patrol.Kind.BOX]:
+		var regular: Array[Patrol] = []
+		var routes := []
+		for unit: Patrol in encounter.units:
+			if unit.kind != kind or unit.is_queued_for_deletion(): continue
+			if unit.reinforcement:
+				if unit != encounter._carrier: retire(unit)
+				continue
+			unit.bonus_claimed = false
+			if unit == encounter._carrier:
+				unit.health = unit.max_health
+				unit.sight_cooldown = 0.0
+				continue
+			regular.append(unit)
+			routes.append(unit.circuit)
+		for i in regular.size():
+			var unit := regular[i]
+			unit.restore_service()
+			unit.assign_circuit(routes[(i+1)%routes.size()],0)
+			unit.mode = Patrol.Mode.PATROL

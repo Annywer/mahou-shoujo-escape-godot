@@ -10,7 +10,8 @@ func back() -> void:
 	await process_frame
 
 func check_menu() -> void:
-	Options.settings_path = "user://test_mobile_display.cfg"
+	# The missing parent simulates a settings directory that cannot be written.
+	Options.settings_path = "user://test_display_%d/display.cfg" % OS.get_process_id()
 	Options.portrait_compat = false
 	change_scene_to_file("res://factory/title_screen.tscn")
 	await scene_changed
@@ -19,11 +20,19 @@ func check_menu() -> void:
 		title.get_node("Menu/Resolution").hide()
 		title._add_compat_switch()
 	await process_frame
+	var marker := title.get_node("Menu/MapMarker") as Button
+	tap(marker)
+	check(marker.text == "原版箭头" and not Options.pixel_enabled() and not FileAccess.file_exists(Options.settings_path), "map switch applies without storage")
+	check(marker.get_tooltip().contains("尚未保存"), "temporary change indicated in tooltip")
 	var button: CheckButton = title.get_node("Menu/PortraitCompat")
 	tap(button)
+	check(Options.portrait_compat and button.button_pressed and button.text == "立绘兼容模式", "compatibility switch applies without storage")
+	check(DirAccess.make_dir_absolute(Options.settings_path.get_base_dir()) == OK, "restore settings directory")
+	check(Options.store_option("window","size",Vector2i(1280,800)), "retry pending options on resolution change")
 	var cfg := ConfigFile.new()
 	check(Options.portrait_compat and cfg.load(Options.settings_path) == OK and cfg.get_value("portrait","compatibility",false), "compatibility switch persists")
-	check(not button.get_global_rect().intersects(title.get_node("Menu/MapMarker").get_global_rect()), "portrait option clear of map switch")
+	check(cfg.get_value("map","pixel_actor",true) == false and not marker.get_tooltip().contains("尚未保存"), "pending marker persists with portrait and window")
+	check(not button.get_global_rect().intersects(marker.get_global_rect()), "portrait option clear of map switch")
 	title._open_saves()
 	await back()
 	check(title.get_node("Menu").visible, "back from saves")
@@ -40,6 +49,15 @@ func check_navigation(stage, hud) -> void:
 	check(not stage.overview.visible and not paused, "back closes only map")
 	await back()
 	check(pause.visible and paused, "back pauses play")
+	var marker := pause.home.get_node("MapMarker") as Button
+	check(not stage.player.marker.pixel_mode and marker.text == "原版箭头", "map and pause follow title marker")
+	tap(marker)
+	var cfg := ConfigFile.new()
+	check(stage.player.marker.pixel_mode and marker.text == "像素人物", "pause switch updates actor")
+	check(cfg.load(Options.settings_path) == OK and cfg.get_value("map","pixel_actor",false), "pause marker persists")
+	check(cfg.get_value("portrait","compatibility",false) and cfg.get_value("window","size") == Vector2i(1280,800), "map switch preserves other options")
+	DirAccess.remove_absolute(Options.settings_path)
+	DirAccess.remove_absolute(Options.settings_path.get_base_dir())
 	await back()
 	check(not pause.visible and not paused and stage.get_node("InputDevice").using_touch, "resume without keyboard hints")
 	stage.aimed_spell = stage.player.Talents.BURST

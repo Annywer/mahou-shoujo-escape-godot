@@ -7,7 +7,7 @@ const PERIOD := 90000.0
 const WINDOW := [48000, 60000, 72000]
 const LENGTH := 6000.0
 const MELODY_PERCENT := 5
-# Each tier stores regular clips 1–10 followed by melodies 11–14.
+# Each tier starts with the regular clips. New melodies append to that tier.
 const REGULAR_COUNT := 10
 const POWER_SCALE := 0.75
 const DRAIN := [0.25 * POWER_SCALE, POWER_SCALE, 1.5 * POWER_SCALE, 2.0 * POWER_SCALE]
@@ -113,8 +113,12 @@ func _reset_clip() -> void:
 	tick = 0
 	startup = true
 
+static func clips_per_tier() -> int:
+	return Library.CLIPS.size() / WINDOW.size()
+
 func snapshot() -> Dictionary:
 	var row := {"combat_tier":combat_tier, "overdrive":overdrive, "switched_off":switched_off, "capacity":capacity, "rng":rng.state, "interrupts":[start_interrupt_cd,pulse_interrupt_cd]}
+	row["clips_per_tier"] = clips_per_tier()
 	for key in SAVED: row[key] = get(key)
 	return row
 
@@ -123,6 +127,14 @@ func restore(row: Dictionary) -> void:
 	combat_tier = row.get("combat_tier", -1)
 	overdrive = row.get("overdrive", false)
 	for key in SAVED: set(key,row[key])
+	# Preserve the playing file's own tier, even if the drive setting differs.
+	var old_count: int = row.get("clips_per_tier", 14)
+	var count := clips_per_tier()
+	if clip >= 0 and old_count != count:
+		if old_count <= 0 or clip >= WINDOW.size() * old_count or clip % old_count >= count:
+			clip = -1
+		else:
+			clip = (clip / old_count) * count + clip % old_count
 	# Old snapshots store charge in the original 120 units per level.
 	var old_capacity: float = row.get("capacity", capacity / POWER_SCALE)
 	if old_capacity != capacity and old_capacity > 0.0:
@@ -136,7 +148,7 @@ static func interruption_chance(value: float) -> float:
 	return 0.0 if value < 50.0 else lerpf(0.05,0.35,clampf((value - 50.0)/50.0,0.0,1.0))
 
 func _pick_clip() -> int:
-	var count := Library.CLIPS.size() / WINDOW.size()
+	var count := clips_per_tier()
 	var first := drive_tier * count
 	if special_only or rng.randi_range(1, 100) <= MELODY_PERCENT:
 		return first + rng.randi_range(REGULAR_COUNT, count - 1)

@@ -26,7 +26,11 @@ func display(encounter, debug: bool, found: int, total: int) -> void:
 	var seconds: int = encounter.inspection_seconds
 	_urgent = not debug and seconds <= 30
 	_visit_title = "模式" if debug else ("巡逻" if seconds > 0 else "状态")
-	if debug:
+	if encounter.security.active(encounter.Security.Command.INSPECTION):
+		_visit_title = "巡逻暂停"
+		_visit = "%02d:%02d" % [floori(ceili(encounter.security.remaining)/60.0),ceili(encounter.security.remaining)%60]
+		_urgent = false
+	elif debug:
 		_visit = "调试模式"
 	elif seconds == encounter.HUNT_ACTIVE:
 		_visit = "追捕中"

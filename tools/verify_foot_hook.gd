@@ -112,6 +112,26 @@ func run() -> void:
 		p = current_scene.player
 		body = p.body
 		check(body.binding_at(Toes).hook_assisted and p.posture == p.Posture.SUPINE, "restore cart attachment")
+		await physics_frame
+		var drop = current_scene.GroundPickup.new()
+		current_scene.get_node("GroundItems").add_child(drop)
+		drop.global_position = p.global_position
+		drop.stock(Knife, p.support_height_at)
+		current_scene._register_ground(drop)
+		cart = p.hook_sources[3]
+		var toes = body.binding_at(Toes)
+		check(current_scene.interaction_target() == cart and current_scene.interaction_target(drop.global_position) == drop,
+				"cart release takes priority without stealing a direct item click")
+		var pad := InputEventJoypadButton.new()
+		pad.button_index = JOY_BUTTON_X
+		for down in [true, false]:
+			pad.pressed = down
+			root.push_input(pad, true)
+		check(not toes.hook_assisted and body._direct_slip_factor(toes) == 1.0 and p.posture == p.Posture.SUPINE and
+				current_scene.interaction_target() == drop, "X: release restored foot hook before picking up the drop")
+		check(not State.capture(current_scene).actor.wear[Toes].has("hook_index"), "released foot stays free in save")
+		drop.free()
+		check(cart.attach(p, Toes), "reattach foot after cancel")
 		p.marker.global_rotation += PI
 		p.hook_sources[3]._physics_process(0.01)
 		check(not body.binding_at(Toes).hook_assisted, "turn releases assist")

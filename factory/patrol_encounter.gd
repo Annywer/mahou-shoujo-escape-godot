@@ -22,6 +22,8 @@ const Alert := preload("res://factory/alert_rules.gd")
 signal alert_changed
 signal enemy_disabled(unit: Patrol)
 var alert := Alert.new()
+const Security := preload("res://factory/security.gd")
+var security := Security.new(self)
 var _factory_shift := false
 var _scheduled_patrols := false
 var _return_point: Vector2
@@ -38,6 +40,7 @@ const FITTING_ACTIVE := -3
 var inspection_seconds: int:
 	get:
 		if _hunt_active: return HUNT_ACTIVE
+		if security.active(Security.Command.INSPECTION): return ceili(security.remaining)
 		if _carrier and _stage == Transfer.FITTING: return FITTING_ACTIVE
 		return INSPECTION_ACTIVE if _visitor else ceili(_inspection_left)
 enum Visit { ARRIVING, SEARCHING, APPROACH, SCANNING, REPORT, LEAVING }
@@ -116,7 +119,7 @@ func _on_noise_made(cue: Actor.NoiseCue, origin: Vector2) -> void:
 		var gag := actor.body.binding_at(&"mouth")
 		loud = gag == null or not gag.dildo_gag
 	var areas := _sound_zones.reach(room, loud, $"../Sight".view())
-	if loud and room == "旧工具间" and _factory_shift and not _visitor and not _hunt_active:
+	if loud and room == "旧工具间" and _factory_shift and not _visitor and not _hunt_active and not security.active(Security.Command.INSPECTION):
 		_inspection_left = maxf(0.0, _inspection_left - LOUD_INSPECTION_ADVANCE)
 	for unit: Patrol in units:
 		if unit == _dispatch or (unit == _visitor and _visit != Visit.SEARCHING):
@@ -209,11 +212,10 @@ func _record_custody() -> void:
 func trigger_alarm(at: Vector2) -> void:
 	var before := alert.value
 	change_alert(10)
-	var drone := _spawn(Patrol.Kind.DRONE)
-	drone.investigate(at)
+	var response := security.alarm(at)
 	actor.noise_made.emit(Actor.NoiseCue.ALARM,at)
 	var notice := "警戒 +%d" % (alert.value-before) if alert.value>before else "警戒已满"
-	actor.action_reported.emit(notice+" · 无人机增援", &"enemy")
+	actor.action_reported.emit(notice+" · "+response, &"enemy")
 
 func safe_opened(box: Node) -> void:
 	if box.door.opened and not _opened_safes.has(box):
@@ -222,33 +224,38 @@ func safe_opened(box: Node) -> void:
 
 func disabled_enemy(unit: Patrol) -> void:
 	change_alert(4 if unit.kind == Patrol.Kind.DRONE else 6)
+	security.disabled(unit)
 	enemy_disabled.emit(unit)
 
 func change_alert(delta: int) -> void:
 	var previous := alert.tier
+	var previous_stage := alert.security_stage
 	alert.change(delta)
 	if previous != alert.tier:
 		if not _hunt_active:
 			_inspection_left = maxf(0.0,_inspection_left + Alert.INSPECTION_SECONDS[alert.tier] - Alert.INSPECTION_SECONDS[previous])
+	if previous_stage != alert.security_stage:
 		_update_roster()
+	if delta > 0 and previous_stage != alert.security_stage:
+		actor.action_reported.emit("警戒 %d · 敌人可追加%s" % [alert.value,alert.loadout.notice], &"enemy")
 	alert_changed.emit()
 
 func _update_roster() -> void:
 	for unit: Patrol in units:
 		unit.apply_alert(alert.tier)
 	if not _scheduled_patrols: return
-	while _reserve.size() < alert.tier:
+	while _reserve.size() < alert.security_stage:
 		var index := Routes.BASE.size() + _reserve.size()
 		_reserve.append(_spawn(_posts[index].kind, index))
 
 func _withdraw_reserves() -> void:
-	while _reserve.size() > alert.tier:
+	while _reserve.size() > alert.security_stage:
 		var unit: Patrol = _reserve.back()
 		if unit == _carrier or unit == _visitor or unit == _dispatch or unit.mode == Patrol.Mode.CHASE: break
 		# A carrier stays on its circuit until the player can recover its cargo.
 		if not unit.cargo.is_empty(): break
 		_reserve.pop_back()
-		unit.queue_free()
+		security.retire(unit)
 
 func _spawn(kind: Patrol.Kind, post := -1) -> Patrol:
 	var unit := _create_unit(kind)
@@ -363,7 +370,14 @@ func _advance_dispatch(delta: float) -> void:
 	if _summon_left > 0.0:
 		_summon_left = maxf(0.0,_summon_left-delta)
 		if _summon_left > 0.0: return
+		if _nearest_box(actor.global_position):
+			call_box()
+			return
+		if not security.make_space_for_box():
+			_summon_left = 1.0
+			return
 		_dispatch = _spawn(Patrol.Kind.BOX)
+		_dispatch.reinforcement = true
 		_dispatch.mode = Patrol.Mode.RETURN
 	if not _dispatch: return
 	if _dispatch.health <= 0:
@@ -381,7 +395,7 @@ func _advance_dispatch(delta: float) -> void:
 func _say(unit: Patrol, words: String, seconds := 2.0, warning := false) -> void:
 	if unit and _radio:
 		_radio.say(unit, words, seconds, warning)
-	actor.action_reported.emit("机械盒 · " + words, &"enemy" if warning else &"machine")
+	actor.action_reported.emit("拘束盒 · " + words, &"enemy" if warning else &"machine")
 
 func _inspection_result(check_decoy := false) -> void:
 	var count := _decoy_count if check_decoy else actor.body.restraint_total()
@@ -448,7 +462,7 @@ func _visit_phase(phase: Visit) -> void:
 	queue_redraw()
 
 func _advance_inspection(delta: float) -> void:
-	if not _scheduled_patrols: return
+	if not _scheduled_patrols or security.active(Security.Command.INSPECTION): return
 	if not _visitor:
 		if _hunt_active: return
 		_inspection_left = maxf(0.0,_inspection_left-delta)
@@ -474,25 +488,42 @@ func _advance_inspection(delta: float) -> void:
 	_visit_time += delta
 	var side := _inside_side(cell)
 	var inside := cell.to_global(Vector2(_passage_x(cell), side * 27.0))
+	# A second pull during a threshold scan must not restart the visit.
+	var local := cell.to_local(_visitor.global_position)
+	var near_door := absf(local.x) <= SlideDoor.HALF and absf(local.y) <= DOOR_STANDOFF
+	if near_door and cell.is_gripped():
+		_open_passage(cell, _visitor)
+	var copy := is_instance_valid(decoy)
+	var present := copy or (_room_door(actor.global_position) == cell and actor.invisible_left <= 0.0)
+	var target := decoy.global_position if copy else actor.global_position
+	var distance := _visitor.global_position.distance_to(target)
+	var can_break_off := _visit == Visit.LEAVING or (_visit == Visit.ARRIVING and not present)
+	# Outside the room a blocked visitor returns to normal spotting, without
+	# granting an attack or inspecting through the door.
+	if near_door and not copy and can_break_off \
+			and distance <= _visitor.attack_radius and actor.invisible_left <= 0.0 and _visitor.has_line_to(target):
+		_visitor.rotation = _visitor.global_position.angle_to_point(target)
+		_finish_inspection()
+		return
 	if _visit == Visit.REPORT:
 		if _visit_time < 2.3: return
-		if _room_door(_visitor.global_position) != cell:
+		if not near_door and _room_door(_visitor.global_position) != cell:
 			_finish_inspection()
 			return
 		_visit_phase(Visit.LEAVING)
 	if _visit == Visit.LEAVING:
 		var outside := cell.to_global(Vector2(_passage_x(cell), -side * 40.0))
 		_visitor.move_toward_point(door_waypoint(_visitor,outside),delta,ESCORT_SPEED)
-		if _visitor.global_position.distance_to(outside) <= 10.0 and not _occupied_doorway(cell) and cell.close_for_enemy(actor):
+		if _visitor.global_position.distance_to(outside) <= 10.0:
+			# The passage manager retries closing after everyone clears the threshold.
+			_passages[cell] = true
 			_finish_inspection()
 		return
 
-	var copy := is_instance_valid(decoy)
-	var present := copy or (_room_door(actor.global_position) == cell and actor.invisible_left <= 0.0)
-	var target := decoy.global_position if copy else actor.global_position
-	var distance := _visitor.global_position.distance_to(target)
 	var in_room := _room_door(_visitor.global_position) == cell
-	if not copy and (not in_room or (_visit == Visit.ARRIVING and _visitor.global_position.distance_to(inside) > 10.0 and distance > CHECK_DISTANCE)):
+	# A player just inside the door can physically block the inspection point.
+	var reachable := present and distance <= CHECK_DISTANCE and _visitor.has_line_to(target)
+	if not copy and not reachable and (not in_room or (_visit == Visit.ARRIVING and _visitor.global_position.distance_to(inside) > 10.0)):
 		if _visit != Visit.ARRIVING: _visit_phase(Visit.ARRIVING)
 		_visitor.move_toward_point(door_waypoint(_visitor,inside),delta,ESCORT_SPEED)
 		return
@@ -516,7 +547,7 @@ func _advance_inspection(delta: float) -> void:
 		_scan_decoy = copy
 		_visit_phase(Visit.APPROACH)
 		_say(_visitor, "例行检查，请勿移动。")
-	if distance > CHECK_DISTANCE or not _visitor.has_line_to(target):
+	if not reachable:
 		if _visit == Visit.SCANNING: _visit_phase(Visit.APPROACH)
 		_visitor.move_toward_point(door_waypoint(_visitor,target),delta,ESCORT_SPEED)
 		return
@@ -546,8 +577,7 @@ func _visibility_changed(active: bool) -> void:
 		if active:
 			unit.add_collision_exception_with(actor)
 			actor.add_collision_exception_with(unit)
-			if unit.mode != Patrol.Mode.INVESTIGATE:
-				unit.disengage()
+			unit.lose_actor()
 		elif unit != _carrier:
 			unit.remove_collision_exception_with(actor)
 			actor.remove_collision_exception_with(unit)
@@ -603,6 +633,8 @@ func _on_voluntary_action() -> void:
 	_former_combatants.clear()
 
 func _physics_process(delta: float) -> void:
+	if _reserve.size() > alert.security_stage: _withdraw_reserves()
+	if _factory_shift: security.advance(delta)
 	# Spread the initial collision scan over frames. An early detour finishes it on demand.
 	if not _building.is_empty() and not units.is_empty():
 		if _building[0].build_rows(24):
@@ -631,7 +663,6 @@ func _physics_process(delta: float) -> void:
 		_advance_dispatch(delta)
 	else:
 		_advance_inspection(delta)
-	if _reserve.size() > alert.tier: _withdraw_reserves()
 	for door in _passages.keys():
 		if door in _escort_passages:
 			continue
@@ -652,7 +683,7 @@ func set_branch(area: Rect2, main: Node2D, side: Node2D, closet: Node2D, doors: 
 			_doors_by_room[room] = []
 		_doors_by_room[room].append(door)
 
-func _room_door(point: Vector2) -> Node2D:
+func _room_door(point: Vector2, approach_from := Vector2.INF) -> Node2D:
 	if not _doors_by_room.is_empty():
 		if _branch_area.has_point(point): return _branch_exit
 		var room := _floor_plan.location_at(point)
@@ -660,7 +691,11 @@ func _room_door(point: Vector2) -> Node2D:
 		var nearest:Node2D
 		var distance:=INF
 		if not _doors_by_room.has(room): return null
+		# Commit to the entrance already in reach, even if the target is nearer another one.
+		var reach := DOOR_STANDOFF + FloorPlan.WALL
 		for door:Node2D in _doors_by_room[room]:
+			if approach_from != Vector2.INF and door.global_position.distance_squared_to(approach_from) <= reach * reach:
+				return door
 			var d:=door.global_position.distance_squared_to(point)
 			if d<distance:
 				distance=d
@@ -677,8 +712,26 @@ func _occupied_doorway(door: Node2D) -> bool:
 		if unit.health <= 0:
 			continue
 		var pos := door.to_local(unit.global_position)
+		if door is HingedDoor and pos.y > 0.0 and pos.distance_to(door.hinge) <= _swing_radius(door, unit):
+			return true
 		if absf(pos.x) <= SlideDoor.HALF + unit.hull_radius and absf(pos.y) <= unit.hull_radius + FloorPlan.WALL * 0.5:
 			return true
+	return false
+
+# The room changes at the centre line, while the hull is still between the jambs.
+func clear_passage(unit: Patrol, target: Vector2, delta: float) -> bool:
+	for door: Node2D in _passages:
+		if not door.opened or door.is_gripped(): continue
+		var local := door.to_local(unit.global_position)
+		var depth := unit.hull_radius + FloorPlan.WALL * 0.5 + unit.safe_margin
+		if absf(local.y) >= depth or absf(local.x) > SlideDoor.HALF: continue
+		var goal := door.to_local(target)
+		if absf(goal.y) < depth: continue
+		var exit := door.to_global(Vector2(local.x, signf(goal.y) * (depth + 0.5)))
+		var start := unit.global_position
+		if not grid_for(unit).clear_between(start, exit): return false
+		unit.move_toward_point(exit, delta)
+		return start.distance_squared_to(unit.global_position) > 0.0001
 	return false
 
 # Keep the entire hull outside the arc until the leaf has opened.
@@ -693,7 +746,8 @@ func _door_approach(door: Node2D, unit: Patrol, side: float) -> Vector2:
 
 func _open_passage(door: Node2D, unit: Patrol, escorting := false) -> bool:
 	if door.is_gripped():
-		return false
+		if door.is_closed(): return false
+		door.release_grip()
 	if door is HingedDoor and not door.opened:
 		var local := door.to_local(unit.global_position)
 		if local.y > 0.0 and local.distance_to(door.hinge) <= _swing_radius(door, unit):
@@ -703,11 +757,22 @@ func _open_passage(door: Node2D, unit: Patrol, escorting := false) -> bool:
 		_escort_passages.append(door)
 		if door == destination_door and not _factory_shift:
 			door.unlock()
-	return door.open_for_enemy(actor, escorting)
+	var opened: bool = door.open_for_enemy(actor, escorting)
+	if not opened and door is HingedDoor and door.blocked_by:
+		# The opening leaf can knock a stool aside. Closing never clears a wedge.
+		door.blocked_by.kick(Vector2.DOWN.rotated(door.global_rotation - door.angle))
+	if opened and _factory_shift:
+		var side := signf(door.to_local(unit.global_position).y)
+		for stool in get_parent().stools:
+			var at: Vector2 = door.to_local(stool.global_position)
+			if absf(at.x) < SlideDoor.HALF and absf(at.y) < FloorPlan.WALL:
+				var outward := Vector2.LEFT if at.x <= 0.0 else Vector2.RIGHT
+				stool.kick(Vector2(0, -side).rotated(door.global_rotation), outward.rotated(door.global_rotation))
+	return opened
 
 func _door_path(origin: Vector2, target: Vector2) -> Array:
 	var from := _room_door(origin)
-	var to := _room_door(target)
+	var to := _room_door(target, origin)
 	if from == to: return []
 	if from and to and from != _branch_exit and to != _branch_exit and from.has_meta(&"room") and from.get_meta(&"room") == to.get_meta(&"room"):
 		return []
@@ -730,44 +795,15 @@ func door_waypoint(unit: Patrol, target: Vector2) -> Vector2:
 	if route.is_empty(): return target
 	var door: Node2D = route[0][0]
 	var side: float = -route[0][1]
-	if door.is_gripped():
-		return _held_passage_waypoint(door, unit, target, side)
 	var local := door.to_local(unit.global_position)
 	var approach := _door_approach(door, unit, side)
-	if absf(local.x - approach.x) <= 12.0 and side * (local.y - approach.y) <= 4.0 and _open_passage(door, unit):
-		return door.to_global(Vector2(approach.x, -side * DOOR_STANDOFF))
-	return door.to_global(approach)
-
-func _held_passage_waypoint(door: Node2D, unit: Patrol, target: Vector2, side: float) -> Vector2:
-	# Both leaves open away from the left jamb. Their closest physical surfaces
-	# define the opening, including the diagonal gap of a swinging leaf.
-	var jamb := Vector2(-SlideDoor.HALF, -FloorPlan.WALL * 0.5)
-	var end := Vector2(jamb.x, -jamb.y)
-	var panel: PackedVector2Array = door.passage_panel()
-	var gap := INF
-	var center := Vector2.ZERO
-	var normal := Vector2.DOWN
-	for i in panel.size():
-		var pair := Geometry2D.get_closest_points_between_segments(jamb, end, panel[i - 1], panel[i])
-		var width := pair[0].distance_to(pair[1])
-		if width < gap:
-			gap = width
-			center = (pair[0] + pair[1]) * 0.5
-			var across := pair[1] - pair[0]
-			normal = Vector2(-across.y, across.x).normalized()
-	var radius := unit.hull_radius + unit.safe_margin
-	if gap <= 2.0 * radius:
-		return Vector2.INF
-	var local := door.to_local(unit.global_position)
-	var entry := center + normal * side * (radius + FloorPlan.WALL)
-	var along := (local - center).dot(normal) * side
-	if along > radius and (along > radius + FloorPlan.WALL + 0.5 or absf((local - entry).cross(normal)) > 0.5):
-		return door.to_global(entry)
-	if along > 0.5:
-		return door.to_global(center)
-	if along > -radius:
-		return door.to_global(center - normal * side * (radius + FloorPlan.WALL))
-	return target
+	if absf(local.x - approach.x) > 12.0 or side * (local.y - approach.y) > 4.0:
+		return door.to_global(approach)
+	if not _open_passage(door, unit):
+		return Vector2.INF if door.is_gripped() else door.to_global(approach)
+	# The tool room approach is offset for the corner, outside the clear lane.
+	var lane := -3.0 if door == cell and _factory_shift else approach.x
+	return door.to_global(Vector2(lane, -side * DOOR_STANDOFF))
 
 func _route_to(target: Vector2) -> void:
 	_route.clear()
@@ -983,6 +1019,8 @@ func _finish_escort() -> void:
 		if other != _carrier:
 			_carrier.remove_collision_exception_with(other)
 	_carrier.disengage()
+	if _carrier.reinforcement and _stage in [Transfer.FITTING,Transfer.LEAVE_CELL]:
+		security.retire(_carrier)
 	_carrier = null
 	_escort_passages.clear()
 	_handover_left = 0.0

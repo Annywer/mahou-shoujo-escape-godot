@@ -42,9 +42,15 @@ func verify_magic(p, rank: int) -> void:
 	check(spell.best_method(body)==Spell.Method.HANDS,"hands alone")
 	body._remove_binding(&"toes")
 	body.equip_binding(&"nipples",Binding.Kind.VIBRATION_RING)
-	var motor=body.motor
-	for i in 20:
-		check(motor._pick_clip()%(motor.Library.CLIPS.size()/motor.WINDOW.size())>=motor.REGULAR_COUNT,"special frequency")
+	var motor: Binding.Motor = body.motor
+	check(motor.special_only, "luck enables the special pool")
+	motor.rng.seed = 715 + rank
+	for tier in 3:
+		motor.switch_mode(tier)
+		var seen := {}
+		for i in 100:
+			seen[motor._pick_clip() - tier * Binding.Motor.clips_per_tier()] = true
+		check(seen.size() == 5 and seen.keys().min() == 10 and seen.keys().max() == 14, "luck draws only all five melodies in tier " + str(tier))
 	body._remove_binding(&"nipples")
 
 func verify_reach(p, rank: int) -> void:

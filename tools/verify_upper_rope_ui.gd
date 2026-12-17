@@ -301,8 +301,9 @@ func _live() -> void:
 	await _click(sheet.trial)
 	await _click(sheet.struggle)
 	var trial = current_scene.get_node("Overlay/Location/StruggleTrial")
-	check(trial.live and trial.round_state.full_round_only and trial.portrait.still.rope_back.is_visible_in_tree(),
-			"rear target uses the actual rear in a full rope round")
+	check(trial.live and trial.round_state.full_round_only and trial.portrait.figure.is_visible_in_tree() and
+			trial.portrait.figure.texture == trial.portrait.ArmAtlas and not (trial.portrait.still and trial.portrait.still.visible),
+			"rear forearm uses arm motion alone in a full rope round")
 	trial._close()
 
 func _check_heading(slot: StringName, expected: String) -> void:

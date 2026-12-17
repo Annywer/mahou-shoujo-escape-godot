@@ -170,6 +170,7 @@ func _fit_icons() -> void:
 		button.custom_minimum_size = Vector2.ONE * edge
 
 func _equipment_changed() -> void:
+	shown_count = -1
 	equipment_mask = 0
 	for id in actor.body.active_effects:
 		equipment_mask |= 1 << id
@@ -214,7 +215,7 @@ func _refresh() -> void:
 		if _spell_count(spell) > 0 or (spell == Build.MUSCLE and actor.muscle_active):
 			mask |= 1 << (first_spell + i)
 	if mask == active_mask:
-		if named >= first_spell or named in [Id.OIL, Id.THIN_HOOK, Id.MARK, Id.AFTERGLOW, Id.TINGLE, Id.OVERDRIVE]:
+		if named >= first_spell or named in [Id.INTERFERENCE, Id.AROUSAL, Id.CLIMAX, Id.OIL, Id.THIN_HOOK, Id.MARK, Id.AFTERGLOW, Id.TINGLE, Id.OVERDRIVE]:
 			_update_caption()
 		return
 	active_mask = mask
@@ -275,9 +276,15 @@ func _update_caption() -> void:
 		count = actor.build.skill(skill)
 		if skill == &"focus": count = int(actor.dodge_ready)
 		if skill == &"breath": count = roundi(actor.breathing_bonus()*1000)
-		if skill == &"blade": count = actor.magic_knife.remaining_uses if actor.has_magic_knife() else 0
+		if skill == &"blade": count = actor.blade_uses_left()
 	elif named >= first_spell:
 		count = _spell_count(SpellBuffs[named - first_spell])
+	elif named == Id.INTERFERENCE:
+		count = roundi(100 * actor.body.binding_at(&"mouth").gag_cast_chance())
+	elif named == Id.AROUSAL:
+		count = actor.pleasure.penalty()
+	elif named == Id.CLIMAX:
+		count = ceili(actor.pleasure.lock_left)
 	elif named == Id.TINGLE:
 		count = 10 * actor.body.sensitivity(&"nipples")
 	elif named == Id.AFTERGLOW:
@@ -294,32 +301,57 @@ func _update_caption() -> void:
 	if named != Id.THIN_HOOK and count == shown_count:
 		return
 	shown_count = count
-	var detail := ""
+	var detail: String = Catalog.IMPACT.get(named, "")
 	if skill:
 		var rank: int = actor.build.skill(skill)
 		detail = "%d 级 · " % rank
 		if skill == &"breath": detail += "体力恢复 +%s%%" % String.num(count/10.0,1).trim_suffix(".0")
-		elif skill == &"blade" and count: detail += "可切割 %d 次" % count
+		elif skill == &"blade" and count: detail += "魔力切割剩余 %d 次" % count
 		elif skill == &"focus":
-			detail += "力量 +2"
+			detail += "战斗中力量 +2"
 			if rank >= 2: detail += "　灵巧 +2"
 			if rank >= 3: detail += "　闪避 1 次" if count else "　闪避已用"
-		elif skill == &"affinity": detail += ["吸收速度翻倍","吸收速度翻倍，漩涡 +5","吸收速度翻倍，漩涡 +5，回魔 +20%"][rank-1]
-		elif skill == &"toes": detail += ["可用道具","可用道具、辅助挣扎","可用道具、辅助挣扎、施法"][rank-1] + "　脚趾敏感度 +%d" % Skills.TOE_BONUS[rank]
-		elif skill == &"luck": detail += ["特殊频率","特殊频率、成功率高于 75% 必成","特殊频率、成功率高于 75% 必成、稀有掉率 +5 个百分点"][rank-1]
-		elif skill == &"wave": detail += ["可切换远程","可切换远程，近战击退","可切换远程、近战击退和魔力强化"][rank-1]
-		elif skill == &"stride": detail += ["加速消耗 −25%","加速消耗 −50%","加速消耗 −50%，加速时防摔（高潮除外）"][rank-1]
-		elif skill == &"eye": detail += ["挂钩","挂钩、墙缝","挂钩、墙缝、敌人携带物"][rank-1]
-		elif skill == &"sense": detail += ["魔力漩涡","魔力漩涡、敌人","魔力漩涡、敌人、保险箱"][rank-1]
+		elif skill == &"affinity":
+			detail += "魔力漩涡吸收速度 ×2"
+			if rank >= 2: detail += "，漩涡数量 +5"
+			if rank >= 3: detail += "，回魔量 +20%"
+		elif skill == &"toes":
+			detail += "手能碰到脚趾时，脚可用工具解开手部拘束"
+			if rank >= 2: detail += "，挣扎的基础力量和灵巧翻倍"
+			if rank >= 3: detail += "。脚趾自由时可代替手施法"
+			detail += "。脚趾敏感度 +%d" % Skills.TOE_BONUS[rank]
+		elif skill == &"luck" or skill == &"wave":
+			for i in rank: detail += Skills.rank_effect(skill, i + 1)
+		elif skill == &"stride":
+			detail += "加速跑、跳的额外体力消耗 −%d%%" % roundi(100 * (1 - Skills.SPRINT_COST[rank]))
+			if rank >= 3: detail += "，加速时防摔（高潮除外）"
+		elif skill == &"eye":
+			detail += "背后的挂钩可见"
+			if rank >= 2: detail += "，显示视野内的墙缝"
+			if rank >= 3: detail += "和敌人的随身物品"
+		elif skill == &"sense":
+			detail += "感知术指向视野外最近的未知魔力漩涡"
+			if rank >= 3: detail += "和保险柜"
+			if rank >= 2: detail += "，并追踪视野外最近的敌人 10 秒"
 		else: detail += Skills.description(skill,rank)
 	elif named >= first_spell:
 		var spell = SpellBuffs[named - first_spell]
 		if spell == Build.MUSCLE:
-			detail = "挣扎时力量、灵巧 +2" + ("，剩余 %d 次" % count if count > 0 else "，本次生效")
+			detail = "挣扎时力量、灵巧各 +2" + ("，剩余 %d 次" % count if count > 0 else "，本次生效")
+		elif spell == Build.INVISIBLE:
+			detail = "你可穿过敌人，敌人看不见你 · %d 秒" % count
 		else:
-			detail = "剩余 %d 秒" % count
+			detail = "快感停止增长，降至施法时的 20%% · %d 秒" % count
 	elif named >= first_trait:
 		detail = Build.DETAILS[named - first_trait]
+	elif named == Id.INTERFERENCE:
+		var gag = actor.body.binding_at(&"mouth")
+		var parts := "口部和手部" if gag.kind == actor.body.Binding.Kind.BIT_GAG else "口部"
+		detail = "%s · %s施法基础成功率 %d%%" % [gag.display_name, parts, count] if count else "%s阻止口部施法" % gag.display_name
+	elif named == Id.AROUSAL:
+		detail = "力量、灵巧各 −%d，施法成功率下降" % count
+	elif named == Id.CLIMAX:
+		detail = "暂时无法行动 · %d 秒" % count
 	elif named == Id.CORNER:
 		detail = "接触部位挣扎力量 +%d" % actor.CORNER_STRENGTH
 	elif named == Id.SCREW:
@@ -331,15 +363,13 @@ func _update_caption() -> void:
 	elif named == Id.TINGLE:
 		detail = "快感自然消退速度 -%d%%" % count if count else "乳头敏感度每增加 1 点，快感自然消退速度降低 10%。"
 	elif named == Id.AFTERGLOW:
-		detail = "快感获取 -50%%　%02d:%02d" % [count/60,count%60]
+		detail = "快感增量、体力上限、移速和体术伤害 -50%%，体术攻击间隔 +50%%　%02d:%02d" % [count/60,count%60]
 	elif named == Id.MARK:
-		detail = "快感获取 ×1.5　%02d:%02d" % [count/60,count%60]
+		detail = "快感增量 ×1.5　%02d:%02d" % [count/60,count%60]
 	elif named == Id.OVERDRIVE:
-		detail = "持续高档 · 不耗电　%02d:%02d" % [count/60,count%60]
-	elif named == Id.BRACED:
-		detail = "你靠着墙，可以借力起身，不会摔倒。"
+		detail = "所有震动装备高档运行，不耗电　%02d:%02d" % [count/60,count%60]
 	elif named == Id.OIL:
-		detail = "滑脱伤害翻倍，剩余 %d 次" % count
+		detail = "所选拘束具的滑脱伤害 ×2，剩余 %d 次" % count
 	var button := buttons[named]
 	var message: String = detail if named == Id.BRACED else button.accessibility_name + (" · " + detail if detail else "")
 	if caption.text != message:

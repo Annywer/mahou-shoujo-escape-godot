@@ -53,6 +53,7 @@ func _init(player: Actor) -> void:
 	# Keep the previous landing's tail audible during fast hops.
 	for i in 3:
 		var voice := AudioStreamPlayer.new()
+		voice.bus = preload("res://factory/audio_mix.gd").route(&"Effects")
 		add_child(voice)
 		voices.append(voice)
 	actor.action_reported.connect(_on_action)

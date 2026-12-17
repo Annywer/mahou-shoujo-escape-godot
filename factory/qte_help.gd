@@ -46,14 +46,14 @@ func present(slip: bool, touch := false, full_round_only := false) -> void:
 	heading.text = "滑脱操作" if slip else "挣扎操作"
 	if slip:
 		instructions.text = "按住亮起的一侧，让指针停在绿区，直到圆环填满。"
-		details.text = "松开会回弹半程。按错一侧或越过黄边，拘束具会收紧。紧勒会缩窄绿区和黄边，灵巧会拓宽它们。"
+		details.text = "松手后指针回弹一半。按错方向或越过黄边，拘束具会收紧。紧勒缩窄绿区和黄边，灵巧则加宽。"
 	else:
-		instructions.text = "按住亮起的一侧，把握点拉进绿区，等短条填满。最后一段要同时稳住两侧。"
-		var damage := "绳索紧勒时，完成末段双区才会结算整轮伤害。" if full_round_only else "每完成一段就会削减耐久。"
-		details.text = damage + "紧勒会缩窄绿区，灵巧会拓宽两侧边缘。拉到底仍未对准时，继续按住，绿区会慢慢靠近。同组拘束具合计达到 %d 级时，绿区固定。" % Struggle.ZONE_STOP_LEVEL
+		instructions.text = "按住亮起的一侧，把滑块拉进绿区，等短条填满。最后一段同时按住两侧。"
+		var damage := "绳索紧勒时，完成整轮才扣耐久。" if full_round_only else "每完成一段，拘束具扣一次耐久。"
+		details.text = damage + "紧勒缩窄绿区，灵巧加宽边缘。拉到底后继续按住，绿区会靠近滑块。同组拘束具合计满 %d 级后，绿区固定。" % Struggle.ZONE_STOP_LEVEL
 	controls.visible = not touch
 	if touch:
-		instructions.text = "按住亮起的一侧，或在空白处往那一侧拖动。" + ("让指针停在绿区，等圆环填满。" if slip else "把握点拉进绿区，等短条填满。最后一段用双指同时按住两侧。")
+		instructions.text = "按住亮起的一侧，或向亮起的方向滑动。" + ("让指针停在绿区，等圆环填满。" if slip else "把滑块拉进绿区，等短条填满。最后一段用双指按住两侧。")
 	show()
 	back.grab_focus()
 

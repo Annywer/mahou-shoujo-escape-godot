@@ -7,6 +7,7 @@ const WallVent := preload("res://factory/wall_vent.gd")
 const WallCrevice := preload("res://factory/wall_crevice.gd")
 const GroundPickup := preload("res://factory/ground_pickup.gd")
 const Item := preload("res://items/item.gd")
+const Style := preload("res://factory/interface_finish.gd")
 const Openable := preload("res://factory/openable.gd")
 const HingedDoor := preload("res://factory/hinged_door.gd")
 const Patrol := preload("res://factory/patrol.gd")
@@ -103,6 +104,8 @@ func on_spell_cast(spell: Spell, result: Spell.Result, _method: Spell.Method) ->
 	_scanning_spell = true
 	restored_view = factory.player.body.blindfold_level > 0 and sight.restore(view)
 	new_count = 0
+	if factory.get("traps"):
+		new_count += factory.traps.reveal(sight)
 	_scan(view)
 	_scanning_spell = false
 	directions.scan(factory)
@@ -283,7 +286,7 @@ func _record_visible(key: Variant, bounds: Rect2, title: String, detail: String,
 	_cycle_order.clear()
 	if key is StringName:
 		_area_indices.append(index)
-	# Only patrols and swinging panels change their survey bounds after placement.
+	# Poll continuous motion here. Pushed furniture reports its own displacement.
 	if key is Patrol or key is HingedDoor:
 		_moving_indices.append(index)
 	if key is Node:
@@ -321,6 +324,7 @@ func _locate_item(index: int, pickup: Pickup, box: SearchFixture) -> void:
 		entry.detail = box.title() + "内"
 		entry.bounds = box.survey_bounds()
 	var item: Item = entry.key
+	entry.cover = Style.stack_face(item)
 	var title := item.inventory_label()
 	if entry.title != title:
 		entry.title = title
@@ -377,6 +381,23 @@ func _hit_buckets(entry: Dictionary) -> Array:
 		for y in range(first.y, last.y + 1):
 			buckets.append(_fixed_hits.get_or_add(Vector2i(x, y), []))
 	return buckets
+
+func fixture_moved(node: Node2D, bounds: Rect2) -> void:
+	var i: int = indices.get(node, -1)
+	if i < 0:
+		if bounds.intersects(_scan_area) and node not in _scan_fixtures:
+			_scan_fixtures.append(node)
+			_world_dirty = true
+		return
+	var entry := findings[i]
+	var old: Rect2 = entry.bounds
+	entry.bounds = bounds
+	if _hit_cell(old.position) != _hit_cell(bounds.position) or _hit_cell(old.end) != _hit_cell(bounds.end):
+		for bucket: Array in _hit_buckets({"key":node,"bounds":old}):
+			bucket.erase(i)
+		for bucket: Array in _hit_buckets(entry):
+			bucket.insert(bucket.bsearch(i), i)
+	if hovered == i: queue_redraw()
 
 func _forget_fixture(node: Node) -> void:
 	_pickup_area = Rect2()
@@ -803,22 +824,27 @@ func _draw_tags() -> void:
 		var screen := canvas * pos
 		var tag := _tag(entry, screen, layout)
 		var tint := Color("#b7cdf6")
+		var fill := Color("#262839ed")
+		if entry.key is Item:
+			tint = Style.QualityInk[entry.cover.rarity]
+			fill = Style.QualityBase[entry.cover.rarity]
 		_tags.draw_line(screen,screen.clamp(tag.position,tag.end),tint,1.5,true)
 		_tags.draw_circle(screen,3.0,tint,true,-1,true)
 		var a := tag.position
 		var b := tag.end
-		_tags.draw_colored_polygon(PackedVector2Array([a+Vector2(0,5),a+Vector2(5,0),Vector2(b.x,a.y),b-Vector2(0,5),b-Vector2(5,0),Vector2(a.x,b.y)]),Color("#262839ed"))
+		_tags.draw_colored_polygon(PackedVector2Array([a+Vector2(0,5),a+Vector2(5,0),Vector2(b.x,a.y),b-Vector2(0,5),b-Vector2(5,0),Vector2(a.x,b.y)]),fill)
 		_tags.draw_line(Vector2(a.x,b.y),b-Vector2(5,0),tint,1,true)
 		var inset := 8
 		if entry.key is Item:
-			_tags.draw_texture_rect(entry.key.icon,Rect2(a+Vector2(4,2),Vector2(22,21)),false)
+			_tags.draw_texture_rect(entry.cover.icon,Rect2(a+Vector2(4,2),Vector2(22,21)),false)
 			inset = 28
 		_tags.draw_string(hud.ui_font,a+Vector2(inset,18),entry.title,HORIZONTAL_ALIGNMENT_LEFT,-1,15,tint)
 		if entry.key is Patrol and factory.player.build.skill(&"eye") >= 3:
 			var x := a.x
 			for stack in sensed_cargo(entry.key).items:
 				var rect := Rect2(x,b.y+2,24,24)
-				_tags.draw_rect(rect,Color("#11172fed"))
+				_tags.draw_rect(rect,Style.QualityBase[stack.rarity])
+				_tags.draw_rect(rect.grow(-0.5),Style.QualityEdge[stack.rarity],false,1)
 				_tags.draw_texture_rect(stack.icon,rect.grow(-2),false)
 				x+=25
 

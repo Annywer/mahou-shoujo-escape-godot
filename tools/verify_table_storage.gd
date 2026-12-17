@@ -102,6 +102,7 @@ func interact(stage, box) -> void:
 	var item = box.loot.front()
 	check(box.CONTACTS[box.kind].any(func(at): return stage.accessible_slot(box,box.to_global(at),item) == hand), "reach " + box.kind)
 	stage._take_listed_item(box,item)
+	stage._advance_hold(2.0)
 	check(not box.loot.has(item) and p.inventory.item_at(hand) == item, "take " + box.kind)
 
 func check_legacy() -> void:

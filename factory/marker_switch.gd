@@ -25,11 +25,12 @@ func _sync() -> void:
 	accessibility_name = "地图标记　" + text
 	queue_redraw()
 
+func _get_tooltip(_at: Vector2) -> String:
+	return tooltip_text + "\n设置尚未保存" if Options.pixel_pending() else tooltip_text
+
 func _change() -> void:
-	if not Options.store_option("map", "pixel_actor", not pixels):
-		text = "保存失败"
-		return
 	pixels = not pixels
+	Options.store_option("map", "pixel_actor", pixels)
 	_sync()
 	changed.emit(pixels)
 

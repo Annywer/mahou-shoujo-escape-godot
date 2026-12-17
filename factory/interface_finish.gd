@@ -25,6 +25,44 @@ const Item := preload("res://items/item.gd")
 const Height := Item.Height
 const HeightColors := {Height.LOW: Color("#78d2ff"), Height.MEDIUM: Color("#c1a6ff"), Height.HIGH: Color("#ffa6c5")}
 
+# Indexed by Item.Rarity. Selection and wear use mint independently.
+const QualityInk := [Quiet, Color("#f2f6ff"), Color("#8bd5ff"), Color("#ffda80")]
+const QualityBase := [Inset, Color("#303a50"), Color("#16385d"), Color("#473521")]
+const QualityEdge := [Edge, Color("#bac8de"), Color("#46afff"), Color("#ffbf46")]
+
+# Show the best document on top of a mixed stack without changing its contents.
+static func stack_face(item: Item) -> Item:
+	if not item or not item.document_id: return item
+	var face := item
+	for file: Item in item.stack_members:
+		if file.rarity > face.rarity: face = file
+		if face.rarity == Item.Rarity.RARE: break
+	return face
+
+static func quality_band(c: Control, grade: int, compact := false) -> void:
+	var area := Rect2(Vector2.ZERO, c.size)
+	var edge: Color = QualityEdge[grade]
+	var base: Color = QualityBase[grade]
+	var left := base.lerp(edge, 0.21)
+	var right := base.lerp(Ink, 0.36)
+	var b := area.end
+	c.draw_polygon(PackedVector2Array([Vector2.ZERO,Vector2(b.x,0),b,Vector2(0,b.y)]),
+		PackedColorArray([left,right,right,left]))
+	c.draw_rect(area.grow(-0.5), Color(edge,0.38), false, 1)
+	var w := 29.0 if compact else 48.0
+	c.draw_colored_polygon(PackedVector2Array([Vector2.ZERO,Vector2(w+9,0),Vector2(w,b.y),Vector2(0,b.y)]),Color(Ink,0.4))
+	if not compact:
+		for i in grade:
+			var y := roundf((b.y-6*grade)*0.5)+6*i
+			c.draw_rect(Rect2(4,y,3,4),edge)
+
+static func quality_tile(grade: int) -> StyleBoxFlat:
+	return box(QualityBase[grade],QualityEdge[grade],4,2)
+
+static func quality_list(list: ItemList, row: int, grade: int) -> void:
+	list.set_item_custom_fg_color(row,QualityInk[grade])
+	list.set_item_custom_bg_color(row,Color(QualityBase[grade],0.78))
+
 static func merge_hint(stack: Item, incoming: Item, cost: int) -> String:
 	return "魔力 −%d" % cost if cost else "%d → %d" % [stack.quantity, stack.quantity + incoming.quantity]
 
@@ -113,7 +151,11 @@ static func label(caption: String, points: int, color := Paper, heading := false
 	if heading: node.add_theme_font_override("font",Display)
 	return node
 
-static func configure(theme: Theme) -> void:
+# Finish the theme off-tree so its changes do not each invalidate the whole HUD.
+static func make_theme(font: Font, points := 0) -> Theme:
+	var theme := Theme.new()
+	theme.default_font = font
+	if points > 0: theme.default_font_size = points
 	var focus := box(Color.TRANSPARENT,Highlight,1,1)
 	focus.draw_center = false
 	focus.set_border_width_all(2)
@@ -210,7 +252,10 @@ static func configure(theme: Theme) -> void:
 	theme.set_stylebox("grabber","VScrollBar",box(Color("#697495"),Color.TRANSPARENT,3,3))
 	theme.set_stylebox("slider","HSlider",box(Color("#393e57"),Color("#57617e"),3,3))
 	theme.set_stylebox("grabber_area","HSlider",box(Color("#807cc2"),Highlight,3,3))
+	return theme
 
-static func reveal(surface: Control) -> void:
+static func reveal(surface: Control) -> Tween:
 	surface.modulate.a = 0.38
-	surface.create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS).tween_property(surface,"modulate:a",1.0,0.15).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	var tween := surface.create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	tween.tween_property(surface,"modulate:a",1.0,0.15).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	return tween

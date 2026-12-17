@@ -1,6 +1,7 @@
 extends "res://factory/item_pickup.gd"
 
 signal landed
+const Style := preload("res://factory/interface_finish.gd")
 @export var initial_item: Item
 const REACH := Actor.Footprint.CONTACT_REACH
 const TOSS_DISTANCE := 14.0
@@ -249,4 +250,10 @@ func _draw() -> void:
 		draw_circle(Vector2.ZERO, 4.3+lift_ratio*1.4, Color(.10,.13,.15,.30-lift_ratio*.16),true,-1,true)
 		draw_circle(Vector2.ZERO, 2.8-lift_ratio, Color(.10,.13,.15,.22-lift_ratio*.12),true,-1,true)
 		draw_set_transform(Vector2(0,-_lift), -_lift * 0.055)
-		item.icon.draw_rect(get_canvas_item(), Rect2(-CLEARANCE, -CLEARANCE, CLEARANCE * 2, CLEARANCE * 2), false)
+		var face := Style.stack_face(item)
+		var edge: Color = Style.QualityEdge[face.rarity]
+		draw_circle(Vector2.ZERO,CLEARANCE+1,Color(Style.QualityBase[face.rarity],0.76),true,-1,true)
+		draw_arc(Vector2.ZERO,CLEARANCE+1,PI*0.21,PI*0.79,14,edge,0.9,true)
+		face.icon.draw_rect(get_canvas_item(), Rect2(-CLEARANCE, -CLEARANCE, CLEARANCE * 2, CLEARANCE * 2), false)
+		if face.rarity == Item.Rarity.RARE:
+			Style.spark(self,Vector2(5,-5),2.2,Style.QualityInk[face.rarity])

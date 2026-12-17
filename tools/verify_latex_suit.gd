@@ -80,7 +80,7 @@ func check_rules(p, sheet) -> void:
 	sheet._select(Suit)
 	check(sheet.unlock_spell.visible, "locked front slider")
 
-func check_hook(p, hud, rear: bool) -> void:
+func check_hook(p, hud, rear: bool, cancel := false) -> void:
 	var hook = p.hook_sources[0]
 	var original = hook.mount_height
 	hook.mount_height = hook.Height.MEDIUM
@@ -110,7 +110,29 @@ func check_hook(p, hud, rear: bool) -> void:
 		if trial.finished: break
 		trial.advance(0.05,clampf((trial.pin.x - contact.aim.x)/12.0,-1,1),-1)
 	check(p.zipper_hook == hook and p.body.is_worn(Suit), "downstroke catches without unzipping")
+	if cancel:
+		var garment = p.body.binding_at(Suit)
+		var locks: int = garment.suit_locks
+		check(current_scene.try_interact(hook, &"interact") and not hud.hook_trial and not p.zipper_hook and
+				p.body.binding_at(Suit) == garment and garment.suit_locks == locks, "neck: release preserves slider locks " + slot)
+		check(not p.can_request_posture(p.Posture.STANDING) and hook.attach(p, slot), "neck: support lost until reattached " + slot)
 	hook.mount_height = original
+
+func rise_on_hook(p, hud) -> void:
+	var bar = hud.get_node("PostureControls")
+	var stand: Button = bar.buttons[p.Posture.STANDING]
+	bar._refresh_actions()
+	check(p.posture == p.Posture.CROUCHING and not p.has_back_support() and p.body.fully_bound, "neck: crouched beyond wall support")
+	check(not stand.disabled, "neck: latched zipper enables standing")
+	var at: Vector2 = p.global_position
+	var stamina: float = p.stamina
+	tap(stand)
+	check(p.posture_target == p.Posture.STANDING and p.zipper_hook != null, "neck: standing starts a timed rise")
+	for i in 200:
+		if p.posture_target < 0: break
+		p._update_motion(0.05)
+	check(p.posture == p.Posture.STANDING and p.global_position == at and p.stamina < stamina, "neck: rise costs stamina without moving")
+	check(not p.zipper_hook and not p.body.is_worn(Suit), "neck: completed rise opens zipper")
 
 func _guide_frame() -> void:
 	# Let the preview render before the next guide action replaces its viewport.
@@ -137,12 +159,25 @@ func run() -> void:
 	mover.toggle_gait()
 	check(mover.uses_standing_hop() != hopping, "switch gait while suited")
 	mover.toggle_gait()
+	var legs: ShaderMaterial = panel.leg_material
 	for slot in body.ForefootEffects:
 		var effect = body.ForefootEffects[slot]
 		check(effect not in body.active_effects and body.forefoot_binding_count == 0, "no implicit forefoot effect " + str(slot))
 		body.equip_binding(slot)
 		check(body.forefoot_binding_count == 1 and effect in body.active_effects and not mover.can_switch_gait(), "independent foot effect " + str(slot))
+		check(legs.get_shader_parameter(&"worn_slots") == 1 << body.LIMBS[1].find(slot), "suit shows only " + str(slot))
 		check(body.take_off(slot) and body.ankles_only and mover.can_switch_gait(), "foot item removable while suited " + str(slot))
+		check(legs.get_shader_parameter(&"worn_slots") == 0, "suit clears " + str(slot))
+	body.equip_binding(&"sole", State.Binding.Kind.FINE_ROPE, false, false, false, true, 0.0, -1, true)
+	body.equip_binding(&"toes", State.Binding.Kind.TOE_CUFFS)
+	var sole: int = 1 << body.LIMBS[1].find(&"sole")
+	var toes: int = 1 << body.LIMBS[1].find(&"toes")
+	check(legs.get_shader_parameter(&"worn_slots") == (sole | toes) and legs.get_shader_parameter(&"rope_slots") == sole and
+			legs.get_shader_parameter(&"navy_slots") == sole and legs.get_shader_parameter(&"foot_plate") == Portrait.ToeCuffs,
+			"suit shows the sole rope and toe cuffs together")
+	body.equip_binding(&"footwear")
+	check(legs.get_shader_parameter(&"wearing_heels") and legs.get_shader_parameter(&"worn_slots") == 0, "suit shows shoes replacing both bands")
+	check(body.take_off(&"footwear") and not legs.get_shader_parameter(&"wearing_heels"), "suit clears shoes")
 	check(body.open_zipper(Suit) and not body.fully_bound and not body.feet_bound, "suit releases leg and ankle effects")
 	body.equip_binding(&"wrist")
 	body.equip_binding(&"ankle")
@@ -190,7 +225,7 @@ func run() -> void:
 	trial.portrait.present(body, Suit)
 	check(trial.portrait.still.figure.texture == Portrait.SuitArt, "trial portrait")
 	check_rules(current_scene.player, sheet)
-	check_hook(current_scene.player, hud, true)
+	check_hook(current_scene.player, hud, true, true)
 	var saved = State.capture(current_scene)
 	check(slots._can_restore(saved) and slots.load_run(self, saved), "reload suit")
 	await scene_changed
@@ -211,8 +246,7 @@ func run() -> void:
 	var player = current_scene.player
 	var history = hud.event_log.entries
 	var count: int = history.size()
-	player.apply_fitted_posture(player.Posture.STANDING, player.position)
-	if player.zipper_hook: player.zipper_hook.posture_settled()
+	rise_on_hook(player, hud)
 	check(not body.is_worn(Suit) and panel.figure.texture == old_art, "rear release despite front lock")
 	check(history.slice(count).filter(func(entry): return entry.cue in [&"open", &"unequip"]).size() == 1 and
 			history.back().words == "拉开了后颈拉链，乳胶全身拘束衣脱落",
@@ -224,9 +258,14 @@ func run() -> void:
 	var sleeve = body.binding_at(&"armbinder")
 	body.equip_binding(Suit)
 	check(not body.open_zipper(&"armbinder") and body.add_lock(Rear), "inner zipper blocked")
-	check_hook(player, hud, false)
+	check_hook(player, hud, false, true)
 	check(body.add_lock(Suit) and not player.zipper_hook, "locking the latched slider disconnects it")
+	check(not player.can_request_posture(player.Posture.STANDING), "neck: detached zipper supplies no support")
 	check(body.unlock(Suit) and history.back().words == "打开了前颈拉链的锁", "suit: unlock names actual slider")
+	check_hook(player, hud, false)
+	rise_on_hook(player, hud)
+	body.equip_binding(Suit)
+	check(body.add_lock(Rear), "suit: prepare front snap")
 	check_hook(player, hud, false)
 	player.strength = 15
 	count = history.size()

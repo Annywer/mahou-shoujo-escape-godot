@@ -77,12 +77,15 @@ func offer(source: Variant, item: Actor.Item, destination: Variant) -> Dictionar
 		if source is int:
 			if source == destination: return {"reason":"原栏位"}
 			if maxi(source, destination) >= SLOTS.size():
-				if not actor.can_move_pocket(source, destination): reason = "无法换位"
+				if not actor.can_move_pocket(source, destination):
+					reason = "魔力不足" if actor.mana < Actor.POCKET_COST else "无法换位"
 				cost = 0
 				extra = Actor.POCKET_COST
 			elif not bag.slot_enabled(destination) or bag.handle_slot == destination:
 				reason = "栏位不可用"
-			label = "换位"
+			if destination >= SLOTS.size(): label = "存入背包"
+			elif source >= SLOTS.size(): label = "取到" + bag.slot_label(destination)
+			else: label = "换位"
 		elif destination >= SLOTS.size() or not bag.can_receive(destination, item, cost):
 			reason = "栏位不可用"
 		elif bag.stack_slot(item, cost) >= SLOTS.size():

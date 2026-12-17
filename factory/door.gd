@@ -1,6 +1,7 @@
 @tool
 extends "res://factory/openable.gd"
 
+const Stool := preload("res://pixel_top/stool.gd")
 const FloorPlan := preload("res://factory/floor.gd")
 const PanelArt := preload("res://factory/art/slide_panel.webp")
 const Footprints := preload("res://factory/art/prop_footprints.tres")
@@ -63,11 +64,15 @@ func _solid_panel(offset: float) -> Rect2:
 	panel.end = Vector2(minf(panel.end.x, HALF), panel.end.y)
 	return panel
 
+func blocks_seat(point: Vector2, radius: float) -> bool:
+	var at := to_local(point)
+	return at.distance_to(at.clamp(_closed_solid.position, _closed_solid.end)) < radius
+
 func _start_pull() -> void:
 	_start_slide = slide
 
-func passage_panel() -> PackedVector2Array:
-	return SightShapes.rectangle(_solid_panel(slide))
+func is_closed() -> bool:
+	return is_zero_approx(slide)
 
 func open_for_enemy(actor: Actor, _escorting := false) -> bool:
 	if is_gripped():
@@ -79,7 +84,7 @@ func close_for_enemy(actor: Actor) -> bool:
 	if is_gripped():
 		return false
 	_slide_by(-TRAVEL, actor, true)
-	return is_zero_approx(slide)
+	return is_closed()
 
 func _pull(motion: Vector2) -> void:
 	var previous := slide
@@ -128,6 +133,22 @@ func _slide_by(amount: float, actor: Actor, enemy_access := false) -> void:
 			next = slide + hit.get_travel().dot(axis)
 	if is_equal_approx(slide, next):
 		return
+	var stool: Stool
+	var shift := Vector2.ZERO
+	if next < slide:
+		var left := _closed_solid.position.x + next
+		var hits := _closing_contacts(left, _closed_solid.position.x + slide, actor)
+		if not hits.is_empty():
+			if hits.size() != 1 or not hits[0].collider is Stool: return
+			stool = hits[0].collider
+			# The leading edge touches a chord when the seat is off the rail centre.
+			var centre := to_local(stool.global_position)
+			var dy := centre.y - clampf(centre.y, _closed_solid.position.y, _closed_solid.end.y)
+			var edge := centre.x + sqrt(maxf(0.0, stool.radius ** 2 - dy ** 2))
+			var push := clampf(edge - left, 0.0, slide - next)
+			shift = stool.travel(-axis * push)
+			next = minf(slide, next + push - shift.length())
+			if is_equal_approx(next, slide): return
 	var panel := _solid_panel(next)
 	var target := actor.global_position
 	if _holder:
@@ -136,26 +157,26 @@ func _slide_by(amount: float, actor: Actor, enemy_access := false) -> void:
 	var next_transform := global_transform * Transform2D(0.0, panel.get_center())
 	if actor.marker.shape.collide(Transform2D(actor.marker.global_rotation, target), _next_panel, next_transform):
 		return
-	if next < slide and _closing_blocked(panel.position.x, _solid_panel(slide).position.x, actor):
-		return
 	if _holder and not _move_holder(target):
 		return
+	if stool:
+		stool.relocate(stool.position + shift)
 	slide = next
 	opened = slide >= OPEN_TRAVEL
 	_update_panel()
 	queue_redraw()
 
-func _closing_blocked(from_x: float, to_x: float, actor: Actor) -> bool:
+func _closing_contacts(from_x: float, to_x: float, actor: Actor) -> Array[Dictionary]:
 	# Test the newly occupied strip inside the opening, excluding masonry at either jamb.
 	var clear_half := HALF - 0.1
 	var left := maxf(from_x, -clear_half)
 	var right := minf(to_x, clear_half)
 	if right <= left:
-		return false
+		return []
 	_sweep.size = Vector2(right - left, _closed_solid.size.y)
 	_query.transform = global_transform * Transform2D(0.0, Vector2((left + right) * 0.5, _closed_solid.get_center().y))
 	_query.exclude = [get_rid(), actor.get_rid()]
-	return not get_world_2d().direct_space_state.intersect_shape(_query, 1).is_empty()
+	return get_world_2d().direct_space_state.intersect_shape(_query, 2)
 
 func _update_panel() -> void:
 	var panel := _solid_panel(slide)

@@ -124,6 +124,8 @@ func long_list()->void:
 	check(panel.scroll.scroll_vertical>=90 and actor.inventory.item_at(hand)==null,"swipe browses without taking")
 	var visible=box.loot[4]
 	tap(panel.buttons[visible])
+	check(stage._hold_item==visible and box.loot.has(visible),"tap starts search after scroll")
+	stage._advance_hold(2.0)
 	await refresh()
 	check(actor.inventory.remove_at(hand)==visible,"tap takes visible item after scrolling")
 	var next=box.loot[2]
@@ -140,7 +142,38 @@ func long_list()->void:
 	await refresh()
 	check(panel.scroll.scroll_vertical==0 and not panel.scroll.get_v_scroll_bar().visible,"short list clears scroll")
 
+func mouse_search()->void:
+	await open_box()
+	var hand=actor.Inventory.Slot.LEFT_HAND
+	var second=box.loot[1]
+	var click:=InputEventMouseButton.new()
+	click.position=root.get_final_transform()*panel.buttons[second].get_global_rect().get_center()
+	click.button_index=MOUSE_BUTTON_LEFT
+	for down in [true,false]:
+		click.pressed=down
+		Input.parse_input_event(click.duplicate())
+		Input.flush_buffered_events()
+	stage._advance_hold(0.35)
+	await refresh()
+	check(stage._hold_item==second and panel.progress>0 and box.loot.has(second) and not actor.inventory.item_at(hand),"mouse search shows progress after release")
+	var index:int=stage.containers.find(box)
+	var data:=State.capture(stage)
+	actor.position+=Vector2(150,0)
+	stage._advance_hold(2.0)
+	check(not stage.hold_target and box.loot.has(second) and not actor.inventory.item_at(hand),"moving away cancels mouse search")
+	check(State.Slots.load_run(self,bytes_to_var(var_to_bytes(data))),"load mid-search")
+	await scene_changed
+	await physics_frame
+	var restored=current_scene.containers[index]
+	var item=restored.loot[1]
+	check(current_scene._hold_item==item and current_scene._held_seconds>=0.35,"restore row and search progress")
+	current_scene._advance_hold(2.0)
+	check(current_scene.player.inventory.item_at(hand)==item and restored.loot.size()==2,"receive restored selection once")
+	unload_current_scene()
+	await process_frame
+
 func run()->void:
+	await mouse_search()
 	await open_box()
 	var first=box.loot[0]
 	var second=box.loot[1]
@@ -192,6 +225,8 @@ func run()->void:
 	actor.mana=actor.POCKET_COST
 	await refresh()
 	tap(panel.buttons[spare])
+	check(stage._hold_item==spare and actor.mana==actor.POCKET_COST and file.quantity==1,"no merge or payment before search")
+	stage._advance_hold(2.0)
 	check(actor.mana==0 and file.quantity==2 and file.stack_members.has(spare) and not box.loot.has(spare),"pocket merge pays exactly once")
 	actor.mana=old_mana
 	check(hud.acquisition.pickups.back().slot==hud.get_node("InventoryBar").buttons[actor.Inventory.Slot.size()],"pickup feedback targets the pocket")
@@ -229,6 +264,8 @@ func run()->void:
 	press(KEY_E,false)
 	await refresh()
 	check(actor.inventory.item_at(hand)==last and box.loot==[second],"search takes selected item")
+	var plate=hud.get_node("InventoryBar").buttons[hand].get_theme_stylebox("pressed")
+	check(plate.grade==last.rarity,"active slot retains the item grade")
 	check(not panel.shortcut.visible,"no shortcut for a single row")
 	var bar=hud.get_node("InventoryBar")
 	var layer=preload("res://factory/inventory_drag.gd").new(actor,hand,bar.panel_bounds,bar.buttons)
@@ -239,7 +276,9 @@ func run()->void:
 	layer.free()
 	actor.inventory.remove_at(hand)
 	await refresh()
+	check(plate.grade==0,"empty slot clears grade")
 	tap(panel.buttons[second])
+	stage._advance_hold(2.0)
 	await refresh()
 	check(actor.inventory.item_at(hand)==second and box.searched and not panel.visible,"tap takes final item and closes list")
 	unload_current_scene()

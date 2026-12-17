@@ -10,6 +10,11 @@ func check_bands(panel, upper: bool, wrist: bool, label: String) -> void:
 	check(mat.get_shader_parameter(&"hide_upper_band") == (not upper), label + " upper")
 	check(mat.get_shader_parameter(&"hide_wrist_band") == (not wrist), label + " wrist")
 
+func _check_arm(portrait, label: String) -> void:
+	check(portrait.figure.visible and portrait.figure.texture == portrait.ArmAtlas and
+			portrait.figure.mesh == preload("res://factory/art/qte/arm_motion.res") and
+			not (portrait.still and portrait.still.visible), label + ": arm action alone")
+
 func _capture(label: String) -> void:
 	if OS.get_cmdline_user_args().is_empty(): return
 	await RenderingServer.frame_post_draw
@@ -69,8 +74,9 @@ func _check_flip(hud, sheet, body) -> void:
 	sheet._select(&"shoulder_left")
 	check(body.add_lock(Upper), "refresh equipment with reinforcement lock")
 	var trial = hud.get_node("StruggleTrial")
-	trial.portrait.present(body, Upper)
-	check_bands(trial.portrait.still, true, true, "trial ignores pinned front")
+	for point in [Upper, Sleeve, &"shoulder_left"]:
+		trial.portrait.present(body, point)
+		_check_arm(trial.portrait, "trial ignores pinned front " + point)
 	check(panel.figure.visible and not panel.armbinder_motion.visible and flip.text == "显示背后立绘", "front survives selection, refresh and trial")
 	body.take_off(Sleeve)
 	body.equip_binding(Sleeve, body.Binding.Kind.ARMBINDER)
@@ -108,15 +114,15 @@ func run() -> void:
 		var trial = hud.get_node("StruggleTrial")
 		trial.portrait.present(body, first)
 		trial.shade.show()
-		check_bands(trial.portrait.still, true, true, "trial target")
+		_check_arm(trial.portrait, "trial target")
 		var adjacent: Array[StringName] = []
 		body._apply_escape_wear(first, Method.STRUGGLE, 9999.0, 0.0, INF, adjacent, Callable(), Callable(), false)
 		check(not body.is_worn(first) and sheet.selected == Sleeve, "escaped band returns selection to sleeve")
 		check_bands(panel, first == Wrist, first == Upper, "one remaining")
-		check_bands(trial.portrait.still, first == Wrist, first == Upper, "live trial")
+		_check_arm(trial.portrait, "band removed during trial")
 		trial.shade.hide()
 		trial.portrait.present(body, &"wrist")
-		check(trial.portrait.figure.visible and not trial.portrait.still.visible, "inner belt uses arm animation")
+		_check_arm(trial.portrait, "inner belt")
 		if first == Upper:
 			saved = State.capture(current_scene)
 		body.apply_tool(Wrist if first == Upper else Upper, Method.CUT, 1.0)

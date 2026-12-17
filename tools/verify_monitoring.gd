@@ -124,6 +124,7 @@ func inspect_room(stage):
 	await physics_frame
 	await process_frame
 	stage._take_listed_item(safe,exit[1])
+	stage._advance_hold(2.0)
 	check(p.inventory.item_at(p.Inventory.Slot.RIGHT_HAND)==exit[1] and not safe.loot.has(exit[1]),"take exit card in free hand")
 	check(stage.mission.cargo.held_card and stage.mission.objective=="到大门刷卡","exit objective")
 	scan(p,stage.exit_gate)

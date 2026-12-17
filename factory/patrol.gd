@@ -4,12 +4,13 @@ const Item := preload("res://items/item.gd")
 const Style := preload("res://factory/interface_finish.gd")
 const Geometry := preload("res://factory/sight_geometry.gd")
 const Sight := preload("res://factory/sight.gd")
+const Stool := preload("res://pixel_top/stool.gd")
 const Paths := preload("res://factory/patrol_paths.gd")
 const Actor := preload("res://player/player.gd")
 const DroneArt := preload("res://factory/art/patrol_drone.png")
 const BoxArt := preload("res://factory/art/patrol_box.png")
 enum Kind { DRONE, BOX }
-enum Mode { PATROL, CHASE, RETURN, ESCORT, INVESTIGATE, COLLECT }
+enum Mode { PATROL, CHASE, RETURN, ESCORT, INVESTIGATE, COLLECT, SEARCH }
 signal status_changed
 const AIRBORNE_LAYER := 1 << 3
 const DOWN_SECONDS := 2.5
@@ -41,6 +42,11 @@ const BOX_INTERVAL := 0.45
 @export var turn_radius := 17.0
 
 var base_health: int
+var repair_left := 0.0
+var boot_left := 0.0
+var bonus_claimed := false
+var reinforcement := false
+var retire_left := 120.0
 var stock := 4
 var stock_limit := 4
 var reload_left := 0.0
@@ -174,6 +180,7 @@ func _build_route() -> void:
 	_route.add_point(Vector2.ZERO, Vector2(-h,0))
 
 func assign_circuit(points: PackedVector2Array, start_index: int) -> void:
+	paths.invalidate()
 	_hall_circuit = true
 	circuit = points.slice(start_index) + points.slice(0,start_index)
 	_route.clear_points()
@@ -206,7 +213,33 @@ func apply_alert(tier: int) -> void:
 	status_changed.emit()
 
 func push_back(motion: Vector2) -> void:
-	if health > 0: recoil = motion
+	if health <= 0: return
+	recoil = motion
+	paths.invalidate()
+	if mode == Mode.PATROL:
+		mode = Mode.RETURN
+		status_changed.emit()
+
+func restore_service() -> void:
+	disengage()
+	health = max_health
+	stock = stock_limit
+	repair_left = 0.0
+	boot_left = 0.0
+	reload_left = 0.0
+	down_left = 0.0
+	_tilt = 0.0
+	_flash_left = 0.0
+	attack_wait = 0.0
+	_box_remote = false
+	sight_cooldown = 0.0
+	_look_time = 0.0
+	_blocked_time = 0.0
+	mode = Mode.RETURN
+	_distance = _route.get_closest_offset(position - _start)
+	_sync_collision()
+	status_changed.emit()
+	queue_redraw()
 
 func _physics_process(delta: float) -> void:
 	sight_cooldown = maxf(0.0,sight_cooldown-delta)
@@ -249,6 +282,9 @@ func investigate(origin: Vector2) -> void:
 	status_changed.emit()
 
 func advance_investigation(delta: float) -> void:
+	if encounter.clear_passage(self, sound_origin, delta):
+		_blocked_time = 0.0
+		return
 	var offset := sound_origin - global_position
 	# Leave clearance for the player, the vent wall or an open cabinet door.
 	if offset.length() <= INVESTIGATION_DISTANCE and sight.room.clear_between(global_position, sound_origin):
@@ -285,7 +321,8 @@ func _advance_collection(delta: float) -> void:
 		return
 	var at := pickup_target.global_position
 	if global_position.distance_to(at) <= Actor.Footprint.CONTACT_REACH and has_line_to(at):
-		cargo.append(pickup_target.item)
+		if not actor.dispel_magic_knife(pickup_target.item):
+			cargo.append(pickup_target.item)
 		pickup_target.finish_remote_pickup()
 		disengage()
 		return
@@ -311,6 +348,40 @@ func begin_chase() -> void:
 	actor.action_reported.emit(("%s发现了替身" if pursuing_decoy else "%s发现了你") % title, &"enemy")
 	status_changed.emit()
 
+func lose_actor() -> void:
+	if pursuing_decoy: return
+	spotted_for = 0.0
+	reported_sighting = false
+	if mode != Mode.CHASE: return
+	# Keep only the last observation and its remaining lifetime.
+	provoked_chase = false
+	pickup_target = null
+	_look_time = 0.0
+	mode = Mode.SEARCH
+	status_changed.emit()
+
+func _search_last_seen(delta: float) -> void:
+	memory_left -= delta
+	if memory_left <= 0.00001:
+		disengage()
+		return
+	if encounter.clear_passage(self, last_seen, delta):
+		_look_time = 0.0
+		return
+	var offset := last_seen - global_position
+	if offset.length() > INVESTIGATION_DISTANCE or not has_line_to(last_seen):
+		var start := global_position
+		move_toward_point(encounter.door_waypoint(self, last_seen), delta)
+		if start.distance_squared_to(global_position) > 0.0001:
+			_look_time = 0.0
+			return
+	# Sweep the cone at the search point, or from behind a blocked approach.
+	var sweep := deg_to_rad(48.0)
+	var facing := offset.angle() if not offset.is_zero_approx() else rotation - sin(_look_time * PI) * sweep
+	_look_time += delta
+	rotation = facing + sin(_look_time * PI) * sweep
+	_animate_travel(delta, 0.0)
+
 func _update_behavior(delta: float) -> void:
 	if mode == Mode.ESCORT or (encounter and encounter.on_assignment(self)):
 		return
@@ -325,6 +396,11 @@ func _update_behavior(delta: float) -> void:
 		spotted_for = minf(SPOT_SECONDS, spotted_for + delta) if seen else 0.0
 		if spotted_for >= SPOT_SECONDS - 0.00001:
 			begin_chase()
+		elif seen:
+			# Watch the sighting before route steering can turn the cone away.
+			rotation = offset.angle()
+			_animate_travel(delta, 0.0)
+			return
 	if not seen or pursuing_decoy:
 		reported_sighting = false
 	elif mode == Mode.CHASE and not reported_sighting:
@@ -343,7 +419,7 @@ func _update_behavior(delta: float) -> void:
 		else:
 			attack_wait = maxf(0.0, attack_wait - delta)
 			var destination: Vector2 = encounter.door_waypoint(self, last_seen)
-			if destination == Vector2.INF:
+			if destination == Vector2.INF or encounter.clear_passage(self, last_seen, delta):
 				return
 			# A drone can descend between spotting a target and its first hit.
 			if (pursuing_decoy or actor.invisible_left <= 0.0) and offset.length_squared() <= attack_radius * attack_radius and has_line_to(target):
@@ -362,7 +438,9 @@ func _update_behavior(delta: float) -> void:
 			else:
 				move_toward_point(destination, delta)
 			return
-	if mode == Mode.COLLECT:
+	if mode == Mode.SEARCH:
+		_search_last_seen(delta)
+	elif mode == Mode.COLLECT:
 		_advance_collection(delta)
 	elif mode == Mode.INVESTIGATE:
 		advance_investigation(delta)
@@ -424,23 +502,75 @@ func disengage() -> void:
 	spotted_for = 0.0
 	memory_left = 0.0
 	pickup_target = null
-	if mode in [Mode.CHASE, Mode.ESCORT, Mode.INVESTIGATE, Mode.COLLECT]:
+	if mode in [Mode.CHASE, Mode.ESCORT, Mode.INVESTIGATE, Mode.COLLECT, Mode.SEARCH]:
 		mode = Mode.RETURN
 		_distance = _route.get_closest_offset(position - _start)
 		status_changed.emit()
+
+func _rejoin_ahead() -> void:
+	_distance = fposmod(_distance + hull_radius * 3.0, _route.get_baked_length())
+	if mode != Mode.RETURN:
+		mode = Mode.RETURN
+		status_changed.emit()
+
+func _pass_unit(hit: KinematicCollision2D, motion: Vector2, waypoint: Vector2, grid: Paths.Grid) -> Vector2:
+	var other = hit.get_collider()
+	var center: Vector2 = other.global_position
+	var step := motion.length()
+	var tangent := hit.get_normal().orthogonal()
+	# Keep right on head-on contact, otherwise follow the natural slide.
+	if motion.dot(tangent) < -0.05 * step:
+		tangent = -tangent
+	# Check clearance beside the other hull, not just this frame's short step.
+	var ahead := center.direction_to(waypoint)
+	if hit.get_normal().dot(ahead) < 0.0:
+		var side := ahead.orthogonal()
+		if side.dot(tangent) < 0.0:
+			side = -side
+		side *= hull_radius + other.hull_radius + safe_margin
+		if not grid.clear_between(global_position, center + side) and grid.clear_between(global_position, center - side):
+			tangent = -tangent
+	return tangent * step
 
 func move_toward_point(target: Vector2, delta: float, travel_speed := -1.0) -> void:
 	if target == Vector2.INF:
 		return
 	var approach := (mode == Mode.INVESTIGATE and target == sound_origin) or (mode == Mode.COLLECT and target == pickup_target.global_position)
-	var waypoint := paths.waypoint(global_position, target, encounter.grid_for(self), delta, approach)
+	var grid: Paths.Grid = encounter.grid_for(self)
+	var waypoint := paths.waypoint(global_position, target, grid, delta, approach)
 	var motion := (waypoint - global_position).limit_length((speed if travel_speed < 0.0 else travel_speed) * delta)
 	if motion.length_squared() < 0.000001:
+		# A blocked threshold may have no reachable path to the far side.
+		var toward := target - global_position
+		if collision_mask & Item.Height.LOW and toward.length_squared() > 0.25:
+			var probe := move_and_collide(toward.limit_length(10.0), true)
+			if probe and probe.get_collider() is Stool:
+				if probe.get_travel().length() > 0.1:
+					move_and_collide(probe.get_travel().limit_length(speed * delta))
+				else:
+					probe.get_collider().kick(toward)
 		return
 	rotation = motion.angle()
-	var hit := move_and_collide(motion)
-	if hit:
-		move_and_collide(hit.get_remainder().slide(hit.get_normal()))
+	# Both units can advance during the same tick. Reserve just one step each.
+	var ahead := move_and_collide(motion * 2.0, true)
+	if not ahead:
+		global_position += motion
+	elif ahead.get_collider() in encounter.units:
+		# Sweep from behind a partner already watching the same sighting.
+		var other = ahead.get_collider()
+		if mode == Mode.SEARCH and other.mode == Mode.SEARCH and other._look_time > 0.0 \
+				and other.last_seen.is_equal_approx(last_seen) and has_line_to(last_seen):
+			return
+		move_and_collide(_pass_unit(ahead, motion, waypoint, grid))
+		if mode == Mode.RETURN and not encounter.on_assignment(self) \
+				and position.distance_to(_start + _route.sample_baked(_distance)) < hull_radius * 2.5:
+			_rejoin_ahead()
+	else:
+		var hit := move_and_collide(motion)
+		if hit:
+			if hit.get_collider() is Stool:
+				hit.get_collider().kick(motion)
+			move_and_collide(hit.get_remainder().slide(hit.get_normal()))
 	_animate_travel(delta, motion.length())
 
 func _patrol(delta: float) -> void:
@@ -450,7 +580,11 @@ func _patrol(delta: float) -> void:
 		encounter.door_waypoint(self, _start + _route.sample_baked(ahead))
 	var pose := _route.sample_baked_with_rotation(next)
 	var motion := _start + pose.origin - position
-	if not test_move(global_transform, motion):
+	var hit := move_and_collide(motion, true)
+	if hit and (hit.get_collider() in encounter.units or hit.get_collider() is Stool):
+		# Rejoin a little farther along the circuit via the normal return steering.
+		_rejoin_ahead()
+	elif not hit:
 		position += motion
 		rotation = pose.get_rotation()
 		_distance = next
@@ -491,11 +625,13 @@ func is_stunned() -> bool:
 	return down_left > 0.0 and down_duration > DOWN_SECONDS
 
 func description() -> String:
-	var state: String = ["巡逻", "追踪", "返回巡逻路线", "押送", "调查声源", "拾取物品"][mode]
+	var state: String = ["巡逻", "追踪", "返回巡逻路线", "押送", "调查声源", "拾取物品", "搜寻目标"][mode]
 	if encounter and encounter.on_assignment(self):
 		state = encounter.assignment_label(self)
 	if health <= 0 or down_left > 0.0:
 		state = "停机" if health <= 0 else ("眩晕" if is_stunned() else "倒地")
+		if boot_left > 0.0: state = "重启中"
+		elif repair_left > 0.0: state = "维修中"
 	if kind == Kind.DRONE:
 		state += " · 装填中" if reload_left > 0.0 else " · 余量 %d/%d" % [stock,stock_limit]
 	return "%s\n生命 %d / %d\n视野　%d° · %s 米\n攻击半径　%s 米" % [state, health, max_health, roundi(view_degrees), String.num(view_distance / UNITS_PER_METRE, 1), String.num(attack_radius / UNITS_PER_METRE, 1)]
@@ -503,8 +639,7 @@ func description() -> String:
 func _draw_beam() -> void:
 	var tint := Color("#73deec32") if kind == Kind.DRONE else Color("#f8bc6935")
 	_beam.draw_set_transform_matrix(_beam.global_transform.affine_inverse())
-	for piece in _visible_sector:
-		Geometry.paint(_beam, piece, tint)
+	Geometry.paint_regions(_beam, _visible_sector, tint)
 	if mode == Mode.CHASE and health > 0 and down_left <= 0.0:
 		_beam.draw_arc(global_position, attack_radius, 0, TAU, 60, Color("#f6a2859c"), 0.7, true)
 
@@ -535,6 +670,12 @@ func _draw() -> void:
 	var tint := Color("#687077") if health <= 0 else Color.WHITE.lerp(Color("#ffbca1"), _flash_left / HIT_FLASH)
 	draw_texture_rect_region(art, Rect2(-size*0.5, size), frame, tint)
 	draw_set_transform(Vector2.ZERO, -global_rotation)
+	if boot_left > 0.0:
+		var elapsed := 3.0 - boot_left
+		var pulse := fmod(elapsed * 2.0,1.0)
+		draw_arc(Vector2.ZERO,13.0+5.0*pulse,0.0,TAU,36,Color(1.0,0.67,0.2,1.0-pulse),1.2,true)
+		draw_arc(Vector2.ZERO,12.0,-PI*0.5,TAU*elapsed/3.0-PI*0.5,36,Color("#ffce76"),1.5,true)
+		draw_circle(Vector2(0,-7),1.8,Color("#fff2b2"))
 	if spotted_for > 0.0 and mode != Mode.CHASE and health > 0 and down_left <= 0.0:
 		draw_rect(Rect2(-8, -16, 16, 2), Color("#192430"))
 		draw_rect(Rect2(-8, -16, 16 * spotted_for / SPOT_SECONDS, 2), Color("#ffca74"))

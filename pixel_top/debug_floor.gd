@@ -21,5 +21,6 @@ func _draw()->void:
 	_draw_room_edging()
 	for room in ROOMS:
 		_draw_threshold(room[2],room[1])
-	for wall in walls:_draw_wall(wall)
-	_draw_wall_connections()
+	for wall in walls:_paint_wall(self,wall)
+	draw_set_transform(Vector2.ZERO)
+	_draw_wall_connections(self)

@@ -1,6 +1,7 @@
 @tool
 extends "res://factory/openable.gd"
 
+const Stool := preload("res://pixel_top/stool.gd")
 const FloorPlan := preload("res://factory/floor.gd")
 const DoorArt := preload("res://factory/art/slide_panel.webp")
 const KnobArt := preload("res://factory/art/round_knob.png")
@@ -14,6 +15,7 @@ var hinge := Vector2(15.3, 5.6)
 var leaf_size := Vector2(32.45, 3.4)
 var handle_center := Vector2(-27.7, 2.9)
 var leaf_art := DoorArt
+var blocked_by: Stool
 var angle := 0.0
 var _start_angle := 0.0
 var _leaf: StaticBody2D
@@ -80,8 +82,14 @@ func contains_pointer(point: Vector2) -> bool:
 	var local := _panel_transform(angle).affine_inverse() * to_local(point)
 	return absf(local.x) <= leaf_size.x * 0.5 + 1.5 and absf(local.y) <= leaf_size.y * 0.5 + 2.0
 
-func panel_distance(point: Vector2) -> float:
-	var local := _panel_transform(angle).affine_inverse() * to_local(point)
+func blocks_seat(point: Vector2, radius: float) -> bool:
+	# Check the whole swing, including a wedge before the door has tried to close.
+	var offset := to_local(point) - hinge
+	var sweep := wrapf(offset.angle_to(Vector2.LEFT), MAX_ANGLE * 0.5 - PI, MAX_ANGLE * 0.5 + PI)
+	return panel_distance(point, clampf(sweep, 0.0, MAX_ANGLE)) < radius
+
+func panel_distance(point: Vector2, at_angle := angle) -> float:
+	var local := _panel_transform(at_angle).affine_inverse() * to_local(point)
 	var half_size := leaf_size * 0.5
 	return local.distance_to(local.clamp(-half_size, half_size))
 
@@ -91,9 +99,8 @@ func _gripped_panel() -> PhysicsBody2D:
 func _start_pull() -> void:
 	_start_angle = angle
 
-func passage_panel() -> PackedVector2Array:
-	var hull: ConvexPolygonShape2D = _leaf.get_child(0).shape
-	return _leaf.transform * hull.points
+func is_closed() -> bool:
+	return is_zero_approx(angle)
 
 func open_for_enemy(actor: Actor, escorting := false) -> bool:
 	if is_gripped():
@@ -105,7 +112,7 @@ func close_for_enemy(_actor: Actor) -> bool:
 	if is_gripped():
 		return false
 	_turn_to(0.0, null, true)
-	return is_zero_approx(angle)
+	return is_closed()
 
 func mouse_swivel(motion: Vector2) -> float:
 	var local := motion.rotated(-global_rotation)
@@ -146,6 +153,7 @@ func push_if_contact(motion: Vector2, actor: Actor) -> void:
 		_turn_to(angle + turn)
 
 func _turn_to(target: float, escortee: Actor = null, enemy_access := false) -> void:
+	blocked_by = null
 	if has_lock and not enemy_access:
 		return
 	var previous := angle
@@ -162,6 +170,8 @@ func _turn_to(target: float, escortee: Actor = null, enemy_access := false) -> v
 		var space := get_world_2d().direct_space_state
 		var hits := space.intersect_shape(_query, 2)
 		if not hits.is_empty():
+			if hits.size() == 1 and hits[0].collider is Stool:
+				blocked_by = hits[0].collider
 			if not escortee or hits.size() != 1 or hits[0].collider != escortee:
 				break
 			# An unconscious passenger in the swing arc moves with the opening leaf.

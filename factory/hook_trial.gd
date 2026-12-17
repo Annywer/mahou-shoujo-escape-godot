@@ -146,9 +146,10 @@ func _refresh_portrait() -> void:
 		_motion_scale = local.x.length()
 		_contact_y = reference_item.hook_target(reference_slot, back).anchor.y
 		_bend_materials.clear()
-		_bend_materials.append(layer.surface.material)
-		if not back:
-			_bend_materials.append_array([portrait.cloth_material, portrait.eyes_material, portrait.ring_material, portrait.egg_material])
+		if back:
+			_bend_materials.append(layer.surface.material)
+		else:
+			_bend_materials.append_array(portrait.front_materials)
 		if _shoulder_path.is_empty():
 			_head_path = Motion.clip_path(HookClip, Vector2(755, 320))
 			_shoulder_path = Motion.clip_path(HookClip, Vector2(755, 652))

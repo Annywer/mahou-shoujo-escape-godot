@@ -5,7 +5,7 @@ const DETAILS := {
 	"service":["检修盖","四角的螺钉微微凸起。"],
 	"workbench":["工具台","台钳固定在桌角，旁边放着螺母和螺丝刀。"],
 	"file-rack":["档案架","文件夹按编号排在架上。"],
-	"monitor-console":["监控台","三块屏幕分别显示环廊、装配间和基地大门。"],
+	"monitor-console":["监控台","靠近监控台可以操作安保终端。"],
 	"reader-desk":["阅图桌","桌上摊着图纸，灯装在桌沿。"],
 	"record-bundles":["成捆文件","纸卷用带子捆在一起，外侧贴着标签。"],
 	"return-cage":["退件筐","网筐里装着拆下的零件。"],
@@ -20,7 +20,7 @@ const DETAILS := {
 	"motor-stand":["电机试台","电机固定在底座上，线圈露在外面。"],
 	"sewing-bench":["缝纫台","台板上装着缝纫机，右手边放着线轴。"],
 	"roll-rack":["卷料架","卷料并排架在横杆上。"],
-	"stool":["圆凳","一张窄小的圆凳。"],
+	"stool":["圆凳","坐下后体力恢复 +50%。推到门口能卡住门。"],
 	"offcut-basket":["边料筐","筐里散着裁剩的皮料。"],
 	"prototype":["样机台","样机接着测试线。"],
 	"test-platform":["测试平台","平台四周留有固定机体的安装孔。"],
@@ -86,6 +86,12 @@ func _contacts_corner(actor,part:StringName,height:int,margin:Vector2,on_ground:
 var kind:String
 var extent:Vector2
 var picture:Texture2D
+
+func interaction_label(_actor, _slot: int, _detail := true) -> String:
+	return "安保终端"
+
+func interaction_point() -> Vector2:
+	return global_position
 
 func survey_bounds()->Rect2:
 	return global_transform*Rect2(-extent*.5,extent)

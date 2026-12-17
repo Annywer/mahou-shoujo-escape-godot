@@ -844,6 +844,7 @@ func equip_binding(slot: StringName, kind := -1, dildo_gag := false, locked := f
 		if desired == Binding.Kind.REINFORCED_ARMBINDER:
 			for band in BAND_SITES:
 				var belt := Binding.new(Binding.Kind.REINFORCEMENT_BELT, item.level)
+				if fit > 0.0: belt.set_fit(fit)
 				belt.has_lock = locked
 				_wear_new(band, belt)
 				item.reinforcements.append(belt)
