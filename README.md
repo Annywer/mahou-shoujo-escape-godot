@@ -4,6 +4,8 @@ Godot 版游戏工程。使用 Godot 4.7.2 打开 `project.godot`，按 F5 运�
 
 [下载 Windows 正式版和 Android 安装包](https://github.com/Nerou2/mahou-shoujo-escape-godot/releases)
 
+从 0.02fix2 起，局内存档、成长记录和天赋配置使用独立的 `g2_` 文件。首次进入从 1 级、0 经验和 12 点可用天赋开始。旧版存档保留在原目录，音量和显示设置沿用原配置。
+
 ## 本地构建
 
 安装对应版本的 Godot 导出模板，在工程目录用 PowerShell 7 运行以下命令。可通过 `-Godot` 指定 Godot 控制台程序路径。

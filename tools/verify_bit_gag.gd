@@ -86,12 +86,30 @@ func _random_gear() -> void:
 	var rules := Alert.new()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1215
-	for alert in [0, 20, 40, 70]:
+	for alert in [0, 20, 39, 40, 69, 70]:
 		rules.value = alert
 		if alert == 70:
-			check(rules.add_random(body, rng, true) == Alert.Binding.TAPE_OUTER, "drone fills the high-alert outer wrap before mouth-only draws")
+			body.equip_binding(Mouth)
+			check(rules.add_random(body, rng, true) == Alert.Binding.TAPE_OUTER, "drone fills the high-alert outer wrap")
 			body.equip_binding(&"armbinder")
-		check(rules.add_random(body, rng, true) == &"", "no drone mouth piece %d" % alert)
+			body._remove_binding(Mouth)
+		check(rules.add_random(body, rng, true) == Mouth, "drone fills vacant mouth %d" % alert)
+		var gag := body.binding_at(Mouth)
+		if alert < 40:
+			check(gag.kind == Kind.BALL_GAG and gag.level == 2, "basic drone gag")
+		elif alert < 70:
+			check(gag.kind == Kind.HARNESS_GAG or (gag.kind == Kind.BALL_GAG and gag.dildo_gag), "medium drone gag")
+		else:
+			check(gag.kind == Kind.HARNESS_GAG and gag.dildo_gag, "high drone gag")
+		body._remove_binding(&"eyes")
+		var site := rules.add_random(body, rng, true)
+		if alert < 40:
+			check(site == &"", "no drone blindfold below 40")
+			body.equip_binding(&"eyes")
+		else:
+			check(site == &"eyes" and body.binding_at(site).level == (4 if alert >= 70 else 3), "drone blindfold grade")
+		check(rules.add_random(body, rng, true) == &"" and body.binding_at(Mouth) == gag, "drone skips occupied sites")
+		body._remove_binding(Mouth)
 		var kinds := {}
 		for i in 32:
 			if rules.add_random(body, rng, false) != Mouth: break

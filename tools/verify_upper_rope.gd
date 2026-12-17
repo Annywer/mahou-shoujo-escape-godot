@@ -125,8 +125,8 @@ func _distribution() -> void:
 		pairs[Vector2i(combo.front, combo.back)] = true
 		var wraps := body._worn.has_all(Binding.TAPE_HANDS)
 		var pieces := Upper.slots_for(combo.back).size()
-		check(body._worn.size() == pieces + (2 if wraps else 1) and not body.is_worn(&"wrist"), "upper: trap spends one of two placements")
-		check(body.restraint_total() == pieces + (4 if wraps else 1), "upper: one tape draw covers four sites")
+		check(body._worn.size() == pieces + (3 if wraps else 2) and not body.is_worn(&"wrist"), "upper: trap spends one of three placements")
+		check(body.restraint_total() == pieces + (5 if wraps else 2), "upper: one tape draw covers four sites")
 		var kept := body.binding_at(Arm)
 		body.apply_tool(Arm, Method.CUT, 0.05)
 		var wear := kept.durability

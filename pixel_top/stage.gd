@@ -26,7 +26,7 @@ func _ready()->void:
 					leaf.visual_panel=preload("res://pixel_top/storage/vault-leaf.png") if prop.kind=="safe" else preload("res://pixel_top/storage/tall-leaf.png")
 					leaf.visual_handle=preload("res://pixel_top/storage/wheel.png") if prop.kind=="safe" else preload("res://pixel_top/storage/bar.png")
 				else:
-					leaf.visual_panel=load("res://pixel_top/storage/"+{"locker-low":"slider","crate":"shutter","toolbox":"drawer"}[prop.kind]+".png")
+					leaf.visual_panel=load("res://pixel_top/storage/"+{"locker-low":"slider","crate":"shutter","safe":"shutter","toolbox":"drawer"}[prop.kind]+".png")
 					leaf.visual_handle=preload("res://pixel_top/storage/bar.png")
 				leaf.queue_redraw()
 			else:
@@ -90,7 +90,9 @@ func describe_fixture(subject:Variant, inspect_contents:=true)->Array:
 		kind=subject.kind
 		if subject.searchable and subject.door.opened:kind+="-open"
 	elif subject is SceneFurnishing:kind=subject.kind
-	elif subject is Patrol:kind="patrol-drone" if subject.kind==Patrol.Kind.DRONE else "patrol-box"
+	elif subject is Patrol:
+		if subject.kind==Patrol.Kind.TURRET:return info
+		kind="patrol-drone" if subject.kind==Patrol.Kind.DRONE else "patrol-box"
 	elif subject is Rect2:kind="wall"
 	elif not subject is Node:return info
 	elif subject==bed:kind="cot"

@@ -332,7 +332,7 @@ func _update_context(spell: Spell) -> void:
 
 func _unlock_target() -> Variant:
 	var fixture = survey.hud.prompt_target
-	if fixture and survey.factory.lock_in_reach(fixture):
+	if fixture and survey.factory.spell_lock_in_reach(fixture):
 		return fixture
 	var point: StringName = $"../BodyInspector".selected
 	var item := actor.body.binding_at(point)

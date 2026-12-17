@@ -1,5 +1,6 @@
 extends Node2D
 
+const GroundPickup := preload("res://factory/ground_pickup.gd")
 const Patrol := preload("res://factory/patrol.gd")
 const Actor := preload("res://player/player.gd")
 const FloorPlan := preload("res://factory/floor.gd")
@@ -10,6 +11,7 @@ const SlideDoor := preload("res://factory/door.gd")
 const HingedDoor := preload("res://factory/hinged_door.gd")
 const ESCORT_SPEED := 72.0
 const DOOR_STANDOFF := 35.0
+const Turret := preload("res://factory/restraint_turret.gd")
 const Routes := preload("res://factory/patrol_routes.gd")
 var _posts := []
 var _grids: Dictionary[Vector2, Patrol.Paths.Grid] = {}
@@ -27,6 +29,10 @@ var security := Security.new(self)
 var _factory_shift := false
 var _scheduled_patrols := false
 var _return_point: Vector2
+const Vaults := preload("res://factory/vaults.gd")
+var _cards_issued := false
+# An elite may have withdrawn before the custody alert increase brings it back.
+var _returned_cards := {}
 var _reserve: Array[Patrol] = []
 var _dispatch: Patrol
 var _summon_left := 0.0
@@ -69,7 +75,10 @@ var _doors_by_room: Dictionary[String, Array] = {}
 @onready var actor: Actor = $"../Player"
 @onready var _floor_plan: FloorPlan = $"../Floor"
 @onready var _sound_zones := SoundZones.new(_floor_plan.patches)
+# Dispatch, repair and pathfinding only operate on mobile patrols.
 var units: Array[Node] = []
+var turrets: Array[Turret] = []
+var enemies: Array = []
 @onready var patrols := $"../Patrols"
 @onready var cell: SlideDoor = $"../Doors/CellOne"
 @onready var storage := $"../Doors/Storage"
@@ -139,12 +148,17 @@ func _exit_tree() -> void:
 func _sync_patrols() -> void:
 	# Replace the snapshot so active loops keep their original traversal order.
 	units = patrols.get_children()
+	enemies = units + turrets
 	var exclude: Array[RID] = [actor.get_rid()]
 	for unit: Patrol in units:
 		exclude.append(unit.get_rid())
 	_path_exclusions = exclude
 	for key in _grids:
 		_grids[key].query.exclude = exclude
+
+# Keep spell targets and survey indices in the same order as the saved roster.
+func saved_enemies() -> Array:
+	return enemies.filter(func(unit): return not unit.is_queued_for_deletion())
 
 func _register_unit(unit: Patrol) -> void:
 	unit.encounter = self
@@ -176,6 +190,7 @@ func start_shift(point: Vector2, initial_alert: int, debug_factory := false, res
 	$"../Overlay/Location".event_log.add_child(_radio)
 	_posts = Routes.posts($"../Floor")
 	_return_point = point
+	_deploy_turrets()
 	# Alarm reinforcements still need factory routes and a return point in debug.
 	if restoring:
 		return
@@ -183,6 +198,7 @@ func start_shift(point: Vector2, initial_alert: int, debug_factory := false, res
 	actor.action_reported.emit("本局主要拘束具 · " + material, &"info")
 	if debug_factory:
 		alert.change(initial_alert)
+		_update_roster()
 		return
 	$"../Patrols/HallDrone".assign_circuit(_posts[0].points, 0)
 	$"../Patrols/StorageBox".assign_circuit(_posts[1].points, 0)
@@ -195,6 +211,31 @@ func start_shift(point: Vector2, initial_alert: int, debug_factory := false, res
 	apply_custody()
 	actor.body.set_block_signals(false)
 	actor.body.equipment_changed.emit()
+
+func _deploy_turrets() -> void:
+	var floor_map := $"../Floor"
+	var sites := PackedVector2Array()
+	for room in Vaults.ROOMS:
+		if _doors_by_room.has(room):
+			var door: Node2D = _doors_by_room[room][0]
+			sites.append(door.to_global(Vector2(19, -42 * _inside_side(door))))
+	# Branches use the generated layout's centre lines. Offset toward the outer corner.
+	for path: Array in floor_map.active_plan.get("branches", {}).values():
+		if sites.size() >= 4: break
+		var bend: Vector2 = path[1]
+		var incoming: Vector2 = path[0].direction_to(bend)
+		var outgoing: Vector2 = bend.direction_to(path[2])
+		if absf(incoming.dot(outgoing)) > 0.01: continue
+		var at: Vector2 = floor_map.world(bend.x, bend.y) + (incoming - outgoing) * 9.0
+		if at.distance_to(_return_point) > Turret.RANGE.back(): sites.append(at)
+	for at in sites:
+		var mount := Turret.new()
+		mount.encounter = self
+		mount.position = to_local(at)
+		add_child(mount)
+		mount.status_changed.connect(get_parent()._patrol_changed.bind(mount))
+		turrets.append(mount)
+	enemies = units + turrets
 
 func _remember_loadout() -> void:
 	_last_count = actor.body.restraint_total()
@@ -209,9 +250,9 @@ func _record_custody() -> void:
 	_remember_loadout()
 	_inspection_left = Alert.INSPECTION_SECONDS[alert.tier]
 
-func trigger_alarm(at: Vector2) -> void:
+func trigger_alarm(at: Vector2, points := 10) -> void:
 	var before := alert.value
-	change_alert(10)
+	change_alert(points)
 	var response := security.alarm(at)
 	actor.noise_made.emit(Actor.NoiseCue.ALARM,at)
 	var notice := "警戒 +%d" % (alert.value-before) if alert.value>before else "警戒已满"
@@ -223,9 +264,10 @@ func safe_opened(box: Node) -> void:
 		change_alert(10)
 
 func disabled_enemy(unit: Patrol) -> void:
-	change_alert(4 if unit.kind == Patrol.Kind.DRONE else 6)
-	security.disabled(unit)
+	# Resolve existing cargo before the alert increase can issue elite cards.
 	enemy_disabled.emit(unit)
+	change_alert(4 if unit.kind == Patrol.Kind.DRONE else 6)
+	if unit.kind != Patrol.Kind.TURRET: security.disabled(unit)
 
 func change_alert(delta: int) -> void:
 	var previous := alert.tier
@@ -241,12 +283,37 @@ func change_alert(delta: int) -> void:
 	alert_changed.emit()
 
 func _update_roster() -> void:
-	for unit: Patrol in units:
+	for unit: Patrol in enemies:
 		unit.apply_alert(alert.tier)
-	if not _scheduled_patrols: return
-	while _reserve.size() < alert.security_stage:
+	if not _factory_shift: return
+	var elites: bool = alert.tier >= 2 and get_parent().layout_revision >= Vaults.REVISION
+	var count := alert.security_stage if _scheduled_patrols else (2 if elites else 0)
+	while _reserve.size() < count:
 		var index := Routes.BASE.size() + _reserve.size()
 		_reserve.append(_spawn(_posts[index].kind, index))
+	if elites:
+		# The first two reinforcement posts are a box and a drone.
+		for unit: Patrol in [_reserve[0], _reserve[1]]:
+			unit.make_elite(alert.tier)
+		if not _cards_issued: _issue_vault_cards()
+
+func _issue_vault_cards() -> void:
+	for unit: Patrol in [_reserve[0], _reserve[1]]:
+		unit.cargo.append(Vaults.card(Vaults.ROOMS[unit.kind], get_parent().vault_seed, _returned_cards))
+	_returned_cards.clear()
+	_cards_issued = true
+
+func renew_vault_cards(cards: Dictionary) -> void:
+	for unit: Patrol in units:
+		for i in range(unit.cargo.size()-1,-1,-1):
+			var item := unit.cargo[i]
+			if not item.is_vault_card(): continue
+			cards[item.key_for] = item
+			unit.remove_cargo_at(i)
+	_returned_cards.merge(cards, true)
+	_cards_issued = false
+	if _reserve.size() >= 2 and _reserve[0].elite and _reserve[1].elite:
+		_issue_vault_cards()
 
 func _withdraw_reserves() -> void:
 	while _reserve.size() > alert.security_stage:
@@ -302,7 +369,7 @@ func _entry_point(kind: Patrol.Kind, post: int, view: Rect2) -> Vector2i:
 		var points: PackedVector2Array = _posts[i].points
 		for j in points.size():
 			var at := points[j]
-			if view.has_point(at): continue
+			if view.has_point(at) or _room_door(at): continue
 			var score := actor.global_position.distance_squared_to(at)
 			for unit: Patrol in units:
 				if unit.health > 0 and unit.global_position.distance_to(at) < 42.0:
@@ -320,25 +387,18 @@ func assignment_label(unit: Patrol = null) -> String:
 	if unit and unit == _dispatch: return "前往收押"
 	return VisitLabels[_visit]
 
-func assign_pickup(ground: Node2D) -> void:
+func collect_in_passage(ground: GroundPickup) -> void:
 	var nearest: Patrol
 	var distance := INF
-	var priority: bool = ground.item.is_room_key()
+	var at := ground.global_position
 	for unit: Patrol in units:
-		if unit.mode == Patrol.Mode.COLLECT and unit.pickup_target == ground:
-			return
-		if unit.health <= 0 or unit.down_left > 0 or unit.is_queued_for_deletion() or unit == _carrier or on_assignment(unit):
+		if unit.health <= 0 or unit.down_left > 0 or unit.is_queued_for_deletion():
 			continue
-		if priority:
-			if unit.mode == Patrol.Mode.COLLECT:
-				var target = unit.pickup_target
-				if is_instance_valid(target) and target.item and target.item.is_room_key(): continue
-			elif unit.mode not in [Patrol.Mode.PATROL, Patrol.Mode.RETURN, Patrol.Mode.INVESTIGATE]:
-				continue
-		elif unit.mode != Patrol.Mode.PATROL or not unit._sees(ground.global_position):
-			continue
-		var d := unit.global_position.distance_squared_to(ground.global_position)
-		if d < distance:
+		var d := unit.global_position.distance_squared_to(at)
+		if d >= distance: continue
+		var nearby := d <= unit.attack_radius * unit.attack_radius
+		var reachable := unit.has_line_to(at) if nearby else unit._sees(at)
+		if reachable:
 			distance = d
 			nearest = unit
 	if nearest:

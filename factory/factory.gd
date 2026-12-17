@@ -113,7 +113,7 @@ func _ready() -> void:
 		locker.open_changed.connect(_container_changed.bind(locker))
 	player.corner_sources.append(bed)
 	_register_contact_sources()
-	player.scene_lock_in_reach = lock_in_reach
+	player.scene_lock_in_reach = spell_lock_in_reach
 	player.scene_lock_visible = lock_visible
 	player.burst_at.connect(_burst)
 	add_child(spell_fx)
@@ -249,10 +249,10 @@ func _melee_strike(move: Actor.Techniques.Move, direction: Vector2, reach: float
 				break
 
 func lock_visible(target: Node2D) -> bool:
-	return target in openables and target.has_lock and $Sight.can_see(target.handle_toward(player.global_position), false, true)
+	return target in openables and target.allows_magic and target.has_lock and $Sight.can_see(target.handle_toward(player.global_position), false, true)
 
 func _burst(point: Vector2) -> void:
-	for unit: Patrol in $Patrols.get_children():
+	for unit: Patrol in $PatrolEncounter.enemies:
 		if unit.global_position.distance_to(point) <= BURST_RADIUS:
 			unit.take_hit(12, false)
 	spell_fx.flash(Actor.Spell.Effect.BURST, point, BURST_RADIUS)
@@ -347,11 +347,14 @@ func _throw_capsule(at: Vector2) -> bool:
 
 func _resolve_capsule(at: Vector2) -> void:
 	var count := 0
-	for unit: Patrol in $Patrols.get_children():
+	for unit: Patrol in $PatrolEncounter.enemies:
 		if unit.global_position.distance_to(at) <= ShockCapsule.RADIUS and $RoomSight.clear_between(at,unit.global_position):
 			if unit.health > 0: count += 1
 			unit.take_hit(0,true,ShockCapsule.SECONDS)
 	player.action_reported.emit("震荡弹 · 击晕了 %d 个目标" % count if count else "震荡弹未命中", &"info")
+
+func spell_lock_in_reach(target: Node2D) -> bool:
+	return lock_in_reach(target) and target.allows_magic
 
 func lock_in_reach(target: Node2D) -> bool:
 	if not target is Openable or not target.has_lock or target.is_queued_for_deletion() or target not in openables:
@@ -540,7 +543,8 @@ func describe_fixture(subject: Variant, inspect_contents := true) -> Array:
 		return WALL_INFO if subject in cell_walls else ["混凝土墙", WALL_INFO[1], Detail.WALL]
 	if subject is Patrol:
 		var cargo: Dictionary = perception.sensed_cargo(subject)
-		return [subject.title, subject.description()+cargo.summary, Detail.DRONE if subject.kind == Patrol.Kind.DRONE else Detail.BOX,"",{"height":subject.heights,"cargo":cargo.items}]
+		var art = [Detail.DRONE, Detail.BOX, preload("res://factory/art/restraint_turret.svg")][subject.kind]
+		return [subject.title, subject.description()+cargo.summary, art,"",{"height":subject.heights,"cargo":cargo.items}]
 	if subject is AccessDoor.Reader:
 		if subject.get_parent().free_passage:
 			return ["门禁读卡器", "无需刷卡，靠近即可通行。", Detail.READER]
@@ -647,7 +651,9 @@ func interaction_slot(target: Node2D, nudge := false) -> int:
 		return target.nudge_slot(player) if nudge else target.pickup_slot(player)
 	if target is Openable:
 		if target.has_lock:
-			return target.lock_tool_slot(player) if lock_in_reach(target) else -1
+			if not lock_in_reach(target): return -1
+			if not target.passcode.is_empty(): return target.keypad_slot(player)
+			return target.lock_tool_slot(player)
 		return target.reachable_grip_slot(player)
 	return -1
 
@@ -663,6 +669,7 @@ func _relocates(target: Node2D, slot: int) -> bool:
 
 func _hold_duration(target: Node2D, slot: int, nudge := false) -> float:
 	if slot >= 0 and target is Openable and target.has_lock:
+		if not target.passcode.is_empty(): return 0.0
 		var tool := player.inventory.item_at(slot)
 		if not tool:
 			return 0.0
@@ -708,7 +715,7 @@ func try_interact(target: Node2D, source: StringName, nudge := false) -> bool:
 		return _blocked("附近没有可操作的目标")
 	if nudge and not target is Pickup:
 		if player.inventory.handle_slot >= 0: return _blocked("先松开把手")
-		if not lock_in_reach(target): return _blocked("没有可开的锁")
+		if not spell_lock_in_reach(target): return _blocked("没有可开的锁")
 		return player.cast_spell(Actor.UNLOCK, &"", target) == Actor.Spell.Result.STARTED
 	var gripped := _gripped_fixture()
 	if gripped:
@@ -737,6 +744,7 @@ func try_interact(target: Node2D, source: StringName, nudge := false) -> bool:
 	if slot < 0:
 		if target is Openable:
 			if target.has_lock:
+				if not target.passcode.is_empty(): return _blocked("需要自由的手指或脚趾")
 				return _blocked("锁着，无法打开")
 			return _blocked("够不到把手")
 		if target is WallCrevice and not target.item:
@@ -910,6 +918,7 @@ func _unlock_fixture(target: Openable) -> bool:
 	return true
 
 func begin_door_pick(target: Openable, slot: int, saved := {}) -> void:
+	if not target.passcode.is_empty(): return
 	var tool := player.inventory.item_at(slot)
 	var message := _interaction_line(target,slot,_interaction_cue(target,slot,false),true)
 	var part: StringName = Actor.INVENTORY_PROFILES[Actor.Inventory.PART_BY_SLOT[slot]]

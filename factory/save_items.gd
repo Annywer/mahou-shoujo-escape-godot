@@ -13,7 +13,6 @@ const AIRBORNE := ["_elapsed","_start","_landing","_direction","_at_side","_lift
 var pool: Array[Item] = [null]
 var ids := {}
 var box_indices := {}
-var ground_by_id := {}
 
 func _init(stage) -> void:
 	for i in stage.containers.size():
@@ -73,7 +72,7 @@ func capture(stage) -> Dictionary:
 		i += 1
 	return data
 
-func _extra(record: Array) -> Item:
+func _extra(record: Array, vault_seed: int) -> Item:
 	if record.size() > 10 and record[10].get("garter",false): return Loot.garter()
 	if record.size() > 10 and record[10].has("remote"):
 		return Loot.Remote.new(record[10].rarity == Item.Rarity.RARE)
@@ -85,6 +84,8 @@ func _extra(record: Array) -> Item:
 	if record[7]:
 		return Capsule.duplicate()
 	var code: StringName = record[4]
+	if String(code).begins_with("pin_"):
+		return Loot.Vaults.card(String(code).trim_prefix("pin_"),vault_seed)
 	var item: Item
 	if code == &"":
 		item = Loot.master_key()
@@ -137,7 +138,7 @@ func restore(stage, data: Dictionary) -> void:
 			stage.player.magic_knives.append(knife)
 			id(knife)
 		else:
-			id(_extra(data.records[pool.size()-1]))
+			id(_extra(data.records[pool.size()-1],stage.vault_seed))
 	for i in data.records.size():
 		var item := pool[i+1]
 		var row: Array = data.records[i]
@@ -156,7 +157,6 @@ func restore(stage, data: Dictionary) -> void:
 		stage.get_node("GroundItems").add_child(node)
 		node.global_position = row[1]
 		node.item = pool[row[0]]
-		ground_by_id[row[0]] = node
 		node.patrol_delay = data.get("delays",{}).get(row[0],0.0)
 		node._support_height = stage.player.support_height_at
 		if row.size() == 2:

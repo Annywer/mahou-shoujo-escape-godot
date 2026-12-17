@@ -55,11 +55,51 @@ func check_geometry(plan: Dictionary) -> void:
 	for room in plan.branches:
 		check(doors[room]==1,"branch access "+room)
 	check(plan.crevices.size()==4 and plan.circuits.size()==12,"wall and patrol counts")
+	var visited := {}
 	for path in plan.circuits:
 		for i in path.size():
+			for room in all:
+				for patch: Rect2 in all[room]:
+					if patch.has_point(path[i]): visited[room] = true
 			for f in plan.cover:
 				check(not Rect2(f[0],f[1],f[2],f[3]).grow(7).intersects(Rect2(path[i-1],path[i]-path[i-1]).abs(),true),"patrol blocked")
+	check(visited.size()==2 and visited.has_all(["监控室","档案室"]),"only priority rooms on regular circuits")
 	digest.update(var_to_bytes([plan.floors,plan.walls,plan.doors,plan.cover,plan.circuits,plan.crevices]))
+
+func check_corner_spring() -> void:
+	# A low cabinet and a parts tray seal the north-east corner of the assembly room.
+	current = 63
+	var stage = load(Slots.DEBUG_MAP).instantiate()
+	stage.layout_revision = 14
+	var build = stage.get_node("Player").build
+	build.skills.clear()
+	build.skills[&"affinity"] = 2
+	seed(current)
+	root.add_child(stage)
+	current_scene = stage
+	await physics_frame
+	check(stage.run_seed == 1493757781 and stage.mana_springs.size() == 15, "spring roll count")
+	var spring = stage.mana_springs[11]
+	var floor_node = stage.get_node("Floor")
+	var corner := Vector2(3172.3, 580.5)
+	check(spring.rolled_position.is_equal_approx(corner) and spring.grade == spring.Size.LARGE, "preserve legacy spring identity")
+	check(spring.position.distance_to(corner) > spring.REACH and floor_node.location_at(spring.position) == "机体装配间", "move sealed spring within room")
+	for point in stage.traps.sites:
+		check(point.distance_to(corner) > 16, "no teleport or plate in sealed corner")
+	var actor = stage.player
+	actor.apply_fitted_posture(actor.Posture.STANDING, floor_node.local_world("机体装配间",870,350))
+	actor.mana = 0
+	for i in 24:
+		actor.perform_motion((spring.position - actor.global_position).limit_length(3))
+		await physics_frame
+	check(actor.global_position.distance_to(spring.position) < 1, "walk from assembly aisle to spring")
+	var before: float = spring.remaining
+	check(stage.try_interact(spring, &"interact"), "start absorption on foot")
+	await physics_frame
+	await physics_frame
+	check(actor.mana > 0 and spring.remaining < before, "absorb from repaired site")
+	unload_current_scene()
+	await process_frame
 
 func run() -> void:
 	digest.start(HashingContext.HASH_SHA256)
@@ -120,5 +160,7 @@ func run() -> void:
 	check(escaped.size()==4,"four interactive exit directions")
 	print("ESCAPED ",escaped.keys())
 	print("LIVE 10 maps ",digest.finish().hex_encode()," partners ",partners.keys()," failures ",failures)
+	await check_corner_spring()
+	print("CORNER failures ",failures)
 	await create_timer(0.3).timeout
 	quit(int(failures>0))

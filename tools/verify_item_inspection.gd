@@ -137,7 +137,7 @@ func check_ground() -> void:
 	await refresh()
 	tap(prompt.lens)
 	await refresh()
-	check(detail.item == a.item and detail.description.text == a.item.document_summary() and detail.value.text.contains("6"), "mixed document titles and quantity")
+	check(detail.item == a.item and detail.description.text == a.item.stack_summary() and detail.value.text.contains("6"), "mixed document titles and quantity")
 	detail.close()
 	stage.select_pickup(b)
 	await refresh()

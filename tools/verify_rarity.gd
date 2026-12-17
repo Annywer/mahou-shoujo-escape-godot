@@ -25,16 +25,30 @@ func inventory() -> void:
 	var low := Item.Height.LOW
 	var tape := Loot.recording(&"kick",2)
 	check(bag.receive(tape,slot,low),"receive recording")
-	check(not bag.receive(Loot.recording(&"punch",2),slot,low),"other skill")
+	check(bag.receive(Loot.recording(&"punch",2),slot,low),"same rarity, different skill")
 	check(not bag.receive(Loot.recording(&"kick",1),slot,low),"other level")
 	check(not bag.receive(Loot.document(2),slot,low),"document in recording stack")
-	for i in 20: check(bag.receive(Loot.recording(&"kick",2),slot,low),"stack tape")
-	check(tape.quantity==21 and tape.stack_members.size()==20 and tape.documents().is_empty(),"recording identity")
+	check(tape.quantity==2 and tape.stack_members.size()==1 and tape.documents().is_empty(),"recording identity")
+	check(tape.stack_name()=="录像带" and tape.stack_summary().split("\n").size()==2,"mixed recording label")
+	var pair := Loot.recording(&"punch",2)
+	bag._merge_stack(pair,Loot.recording(&"kick",2))
+	check(not bag.receive(pair,slot,low) and tape.quantity==2 and pair.quantity==2,"two pairs cannot merge")
 	bag.move_pocket_item(slot,Inventory.Slot.size(),low)
 	bag.pocket_used.connect(func():costs+=1)
 	bag.can_access_pocket = func(cost): return cost==0
-	check(bag.receive(Loot.recording(&"kick",2),slot,low) and costs==1 and tape.quantity==22,"pocket stacking")
-	check(bag.receive(Loot.recording(&"kick",2),slot,low,low,5) and costs==1 and tape.quantity==22,"no mana fallback")
+	check(bag.receive(Loot.recording(&"kick",2),slot,low,low,5) and costs==0 and tape.quantity==2,"no mana fallback")
+	check(bag.receive(Loot.recording(&"kick",2),slot,low) and costs==1 and tape.quantity==3,"pocket stacking")
+	check(tape.stack_summary().contains("×2") and tape.stack_members.size()==2,"repeated skill count")
+	check(bag.receive(pair,slot,low) and costs==1 and bag.item_at(slot).quantity==3,"full pocket skipped")
+	check(not bag.receive(Loot.recording(&"kick",2),slot,low) and costs==1,"fourth tape rejected")
+	for tier in range(1,4):
+		var trial := Inventory.new()
+		var ids: Array = [Loot.Skills.COMMON,Loot.Skills.UNCOMMON,Loot.Skills.RARE][tier-1]
+		for i in 3: check(trial.receive(Loot.recording(ids[i],tier),slot,low),"mixed tapes at grade %d" % tier)
+		var fourth := Loot.recording(ids[0],tier)
+		check(not trial.receive(fourth,slot,low) and trial.receive(fourth,Inventory.Slot.RIGHT_HAND,low),"fourth tape needs a free slot")
+		var rewards := Progress.Cargo.new(trial,&"exit")
+		check(rewards.recordings=={ids[0]:2,ids[1]:1,ids[2]:1} and rewards.score==0,"individual recording rewards")
 	var other := Inventory.Slot.RIGHT_HAND
 	for i in [0,2,4]:
 		check(bag.receive(Loot.document(i),other,low),"mixed documents")
@@ -53,13 +67,19 @@ func inventory() -> void:
 		for roll in 100: lucky[Loot.roll_rarity(tier,roll,true)-1]+=1
 		check(lucky==[counts[0]-5,counts[1],counts[2]+5],"lucky odds boundaries")
 
-		for alert in [1,25,50,100]:
+		for alert in [0,1,25,40,50,100]:
 			for luck in [false,true]:
 				var outcomes := [0,0,0]
 				for roll in 10000:
 					outcomes[Loot.roll_rarity(tier,roll/100.0,luck,alert)-1]+=1
 				var base := lucky if luck else counts
 				check(outcomes==[100*base[0]-6*alert,100*base[1]+4*alert,100*base[2]+2*alert],"media odds per initial alert")
+				var doubled := [0,0,0]
+				for roll in 10000:
+					doubled[Loot.roll_rarity(tier,roll/100.0,luck,alert,true)-1]+=1
+				var rare: int = outcomes[2]*2
+				var uncommon := mini(10000-rare,outcomes[1]*2)
+				check(doubled==[10000-rare-uncommon,uncommon,rare],"hardcore doubles final rates with rare priority")
 
 func check_stock(box) -> void:
 	check(Loot.ROOM_STOCK.has(box.room),"missing room profile "+box.room)
@@ -226,7 +246,8 @@ func run() -> void:
 		var tape := Loot.recording(&"kick",2)
 		bag.pockets[0] = tape
 		bag._merge_stack(tape,Loot.recording(&"kick",2))
-		var sensed = stage.perception._summarize([tape,Loot.recording(&"punch",2),Loot.recording(&"kick",3)])
+		bag._merge_stack(tape,Loot.recording(&"punch",2))
+		var sensed = stage.perception._summarize([tape,Loot.recording(&"kick",3)])
 		check(sensed.items.size()==3 and sensed.items[0].count==2,"sensed recording groups")
 		var row = preload("res://container_contents.gd").item_row(tape.inventory_label(),tape.icon,tape.rarity)
 		check(row.get_child(-1).text=="罕见","recording badge")
@@ -242,14 +263,14 @@ func run() -> void:
 		check(not has_meta(&"load_error") and stage.layout_revision==revision,"layout version")
 		var copy: Item = stage.player.inventory.pockets[0]
 		check(copy.icon==Loot.Tapes[1],"tape cover after load")
-		check(copy.recording_id==&"kick" and copy.tier==2 and copy.quantity==2 and copy.stack_members[0].recording_id==copy.recording_id,"tape load")
+		check(copy.recording_id==&"kick" and copy.tier==2 and copy.quantity==3 and copy.stack_members[0].recording_id==copy.recording_id and copy.stack_members[1].recording_id==&"punch","tape load")
 		for i in stage.containers.size():
 			check(fingerprint[i]==stage.containers[i].loot.map(func(item):return item.display_name),"stock replay")
 		stage.reset_after_custody()
-		check(copy.quantity==2 and stage.player.inventory.pockets[0]==copy,"custody retains recording stack")
+		check(copy.quantity==3 and stage.player.inventory.pockets[0]==copy,"custody retains recording stack")
 		for box in stage.containers:
 			if revision>=Loot.ROOM_STOCK_REVISION: check_stock(box)
-			check(not box.loot.has(copy) and not box.loot.has(copy.stack_members[0]),"no duplicated recording")
+			check(not box.loot.has(copy) and not copy.stack_members.any(func(member):return box.loot.has(member)),"no duplicated recording")
 		if revision>=Loot.SKILL_REVISION: sweep(stage,revision)
 		unload_current_scene()
 		await process_frame

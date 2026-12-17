@@ -59,8 +59,8 @@ func calm() -> void:
 	calm_left = CALM_SECONDS
 	calm_rate = value * 0.8 / calm_left
 
-func apply_mark() -> void:
-	mark_left = MARK_SECONDS
+func apply_mark(seconds := MARK_SECONDS) -> void:
+	mark_left = maxf(mark_left, seconds)
 	changed.emit()
 
 func gain(amount: float) -> void:

@@ -77,6 +77,91 @@ func check_gaits(p: Actor, bar) -> void:
 	p.stamina = p.stamina_limit
 	p.balance.clear()
 
+func check_low_drawer() -> void:
+	seed(31416)
+	change_scene_to_file(ProjectSettings.get_setting_with_override("application/run/play_scene"))
+	await scene_changed
+	await physics_frame
+	var s = current_scene
+	var p: Actor = s.player
+	for part in p.body._worn.keys(): p.body._remove_binding(part)
+	var box = s.containers.filter(func(b):return b.room=="旧件间").front()
+	var door = box.door
+	var hand := Slots.LEFT_HAND
+	p.inventory.select(hand)
+	var paper = s.Loot.document(0)
+	p.inventory._contents[hand] = paper
+	p.marker.global_rotation = door.axis().angle() + PI/2
+	p.apply_fitted_posture(Pose.STANDING, door.interaction_point() + door.axis()*10)
+	p.force_update_transform()
+	s.camera.reset_smoothing()
+	await physics_frame
+	await refresh()
+	check(s.interaction_target()==door and door.interaction_label(p)=="蹲下抓把手", "standing low drawer prompt")
+	check(s.interaction_target(box.global_position,true)==door, "closed toolbox body reaches pull")
+	check(not door.grab(p), "no direct grip before crouching")
+	p.body.equip_binding(&"wrist")
+	check(s.interaction_slot(door)<0, "bound arms cannot auto grip drawer")
+	p.body.take_off(&"wrist")
+	p.inventory.select(hand)
+	press(KEY_E)
+	press(KEY_E,false)
+	check(p.posture_target==Pose.CROUCHING and not door.is_gripped(), "keyboard starts crouch before grip")
+	p._interrupt_movement()
+	check(p.crouch_pickup.is_empty() and not door.is_gripped(), "interrupt cancels queued grip")
+	var hud = s.get_node("Overlay/Location")
+	await refresh()
+	tap(hud.door_prompt)
+	check(p.posture_target==Pose.CROUCHING, "touch starts drawer crouch")
+	var start := p.global_position
+	p.global_position += door.axis().orthogonal()*28
+	p.force_update_transform()
+	if p.posture_target>=0: p._advance_posture(10)
+	check(not door.is_gripped() and p.posture==Pose.CROUCHING,"leaving reach cancels drawer grip")
+	p.global_position = start
+	p.force_update_transform()
+	duration(p,Pose.STANDING)
+	p.balance.clear()
+	check(s.try_interact(door,&"interact"),"retry drawer")
+	p.inventory.select(Slots.RIGHT_HAND)
+	if p.posture_target>=0: p._advance_posture(10)
+	check(not door.is_gripped(),"changed hand cancels drawer grip")
+	p.inventory.select(hand)
+	duration(p,Pose.STANDING)
+	p.balance.clear()
+	var click := InputEventMouseButton.new()
+	click.position = s.get_canvas_transform()*box.global_position
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	root.push_input(click,true)
+	click.pressed = false
+	root.push_input(click,true)
+	check(p.posture_target==Pose.CROUCHING and not door.is_gripped(),"toolbox click starts crouch")
+	var save := State.capture(s)
+	if not save.has("crouch_pickup"):
+		check(false,"pending drawer save")
+		return
+	var bad := save.duplicate(true)
+	bad.crouch_pickup.door = save.world.doors.size()
+	check(not Save._can_restore(bad),"reject invalid pending drawer index")
+	var index: int = save.crouch_pickup.door
+	check(Save.load_run(self,save),"load pending drawer grip")
+	await scene_changed
+	await physics_frame
+	s = current_scene
+	p = s.player
+	door = s.openables[index]
+	if p.posture_target>=0: p._advance_posture(10)
+	check(p.posture==Pose.CROUCHING and p.posture_target<0 and door.is_gripped(),"stay crouched while holding drawer")
+	check(p.inventory.handle_slot==hand and p.inventory.item_at(hand)!=null and p._drag_goal.is_valid(),"keep held item and pointer drag")
+	for tick in 20:
+		p.perform_motion(door.axis())
+		if door.opened: break
+	check(door.opened and door.is_gripped(),"drawer opens while gripped")
+	door.release_grip()
+	check(not door.points_at_handle(door.get_parent().global_position),"open toolbox body leaves contents selectable")
+	unload_current_scene()
+
 func run() -> void:
 	change_scene_to_file(Save.DEBUG_MAP)
 	await scene_changed
@@ -274,6 +359,7 @@ func run() -> void:
 	p.balance.clear()
 	s.get_node("Overlay/Location/PauseMenu")._return_to_title()
 	await scene_changed
+	await check_low_drawer()
 	await create_timer(0.4).timeout
 	print("CROUCH ",checks," checks ",errors," errors")
 	quit(int(errors>0))

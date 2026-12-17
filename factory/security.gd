@@ -3,6 +3,7 @@ extends RefCounted
 const Patrol := preload("res://factory/patrol.gd")
 const CAPS := [9,10,12,13,14,16]
 const REPAIR := [[300,240,180,120,90,60],[360,300,240,180,150,120]]
+const REPEAT_REPAIR_SECONDS := 180.0
 const WARNING_RANGE := 96.0
 enum Command { MAINTENANCE, INSPECTION, RECORDS, TRACKING }
 const ACTIONS := ["暂停维修","干扰巡逻","伪造记录","查询部署"]
@@ -51,8 +52,11 @@ func live_count() -> int:
 		if unit.health > 0 and not unit.is_queued_for_deletion(): count += 1
 	return count
 
+static func repair_seconds(kind: int, stage: int, completed: int) -> float:
+	return REPAIR[kind][stage] + completed * REPEAT_REPAIR_SECONDS
+
 func disabled(unit: Patrol) -> void:
-	unit.repair_left = REPAIR[unit.kind][encounter.alert.security_stage]
+	unit.repair_left = repair_seconds(unit.kind, encounter.alert.security_stage, unit.repair_count)
 	unit.boot_left = 0.0
 
 func alarm(at: Vector2) -> String:
@@ -135,6 +139,8 @@ func advance(delta: float) -> void:
 				unit.status_changed.emit()
 				continue
 		if count >= limit(): continue
+		# Only a completed restart counts. Waiting for a slot or redeploying does not.
+		unit.repair_count += 1
 		unit.restore_service()
 		count += 1
 
@@ -149,6 +155,7 @@ func redeploy() -> void:
 		var routes := []
 		for unit: Patrol in encounter.units:
 			if unit.kind != kind or unit.is_queued_for_deletion(): continue
+			unit.repair_count = 0
 			if unit.reinforcement:
 				if unit != encounter._carrier: retire(unit)
 				continue

@@ -20,6 +20,7 @@ const UNCOMMON_REVISION := 11
 const RARE_REVISION := 12
 const GARTER_REVISION := 13
 const ROOM_STOCK_REVISION := 14
+const Vaults := preload("res://factory/vaults.gd")
 const Skills := preload("res://player/skills.gd")
 const RECORDINGS := Skills.NAMES
 const LEGACY_RECORDINGS := {&"punch":"近身打", &"kick":"飞踢"}
@@ -196,13 +197,17 @@ static func access_card(room:String,code:StringName)->Item:
 static func media_bonus(initial_alert:int)->Vector2i:
 	return Vector2i(4,2)*clampi(initial_alert,0,100)
 
-static func roll_rarity(box_tier:int, roll:float, lucky:=false, media_alert:=0)->Item.Rarity:
+static func roll_rarity(box_tier:int, roll:float, lucky:=false, media_alert:=0, hardcore:=false)->Item.Rarity:
 	var odds:Array=ODDS[box_tier-1]
 	var bonus:=media_bonus(media_alert)
-	var draw:=roundi(roll*100)+(500 if lucky else 0)
-	if draw<odds[0]*100-bonus.x-bonus.y: return Item.Rarity.COMMON
-	if draw<(odds[0]+odds[1])*100-bonus.y: return Item.Rarity.UNCOMMON
-	return Item.Rarity.RARE
+	var multiplier:=2 if hardcore else 1
+	var rare:int=(odds[2]*100+bonus.y+(500 if lucky else 0))*multiplier
+	var uncommon:int=(odds[1]*100+bonus.x)*multiplier
+	# Allocate rare first. Uncommon can only take the remaining share.
+	var draw:=roundi(roll*100)
+	if draw>=10000-rare: return Item.Rarity.RARE
+	if draw>=10000-rare-uncommon: return Item.Rarity.UNCOMMON
+	return Item.Rarity.COMMON
 
 # Prefer local stock within the chosen rarity. Never reroll the rarity for an empty local pool.
 static func _local_index(room:String, specs:Array, first:int, end:int, themed_tools:=false)->int:
@@ -247,14 +252,15 @@ static func _reward(room:String, rarity:Item.Rarity, roll:int, revision:int)->It
 	var end:int=[4,6,8][rarity-1]
 	return tool(_local_index(room,TOOLS,start,end,revision>=ROOM_STOCK_REVISION))
 
-static func populate(bins:Array, gates:Dictionary, revision:=ROOM_STOCK_REVISION, debug_card:=false, lucky:=false, initial_alert:=0)->Fixture:
+static func populate(bins:Array, gates:Dictionary, revision:=Vaults.REVISION, debug_card:=false, lucky:=false, initial_alert:=0, hardcore:=false)->Fixture:
 	if revision<RARITY_REVISION:
 		return _legacy_stock(bins,gates,revision<4,debug_card)
-	var stock:=_fill_boxes(bins,gates,revision,debug_card,lucky,initial_alert)
+	var ordinary:=bins.filter(func(box):return box.passcode.is_empty())
+	var stock:=_fill_boxes(ordinary,gates,revision,debug_card,lucky,initial_alert,hardcore)
 	var shuffled:Array=stock.bins
 	if revision>=REMOTE_REVISION:
-		# Only random slot rolls count toward the rare guarantee.
-		if not stock.has_rare:
+		# Keep the legacy draw sequence for indexed saves.
+		if revision<Vaults.REVISION and not stock.has_rare:
 			var box:=_weighted_box(shuffled,Item.Rarity.RARE)
 			if (revision<SKILL_REVISION or revision>=RARE_REVISION) and randi()%2:
 				var options:Array=Skills.RARE if revision>=RARE_REVISION else LEGACY_RECORDINGS.keys()
@@ -268,9 +274,14 @@ static func populate(bins:Array, gates:Dictionary, revision:=ROOM_STOCK_REVISION
 			var box:=_weighted_box(candidates,remote.rarity)
 			box.loot.append(remote)
 			candidates.erase(box)
+	for box:Fixture in bins:
+		if box.passcode.is_empty():continue
+		for i in (2 if initial_alert>=90 else 1):
+			var roll:=_room_roll(box,i,randi_range(0,99))
+			box.loot.append(_reward(box.room,Item.Rarity.RARE,roll,revision))
 	return stock.exit_safe
 
-static func _fill_boxes(bins:Array,gates:Dictionary,revision:int,debug_card:bool,lucky:=false,initial_alert:=0)->Dictionary:
+static func _fill_boxes(bins:Array,gates:Dictionary,revision:int,debug_card:bool,lucky:=false,initial_alert:=0,hardcore:=false)->Dictionary:
 	var has_rare:=false
 	var exit_safe:Fixture
 	var shuffled:=bins.duplicate()
@@ -283,7 +294,7 @@ static func _fill_boxes(bins:Array,gates:Dictionary,revision:int,debug_card:bool
 			var roll:=randi_range(0,9999)/100.0 if initial_alert>0 else float(randi_range(0,99))
 			var category:=randi_range(0,99)
 			if revision>=ROOM_STOCK_REVISION: category=_room_roll(box,i,category)
-			var rarity:=roll_rarity(box.tier,roll,lucky and revision>=RARE_REVISION,initial_alert if category<MEDIA_END else 0)
+			var rarity:=roll_rarity(box.tier,roll,lucky and revision>=RARE_REVISION,initial_alert if category<MEDIA_END else 0,hardcore)
 			has_rare=has_rare or rarity==Item.Rarity.RARE
 			box.loot.append(_reward(box.room,rarity,category,revision))
 	# Preserve the key chain independently of slot rolls, even in a run with no rares.
@@ -389,9 +400,9 @@ static func redistribute(stock:Dictionary, loose:Array, retained:Array, rng:Rand
 		if not item:continue
 		keep[item]=true
 		for file in item.stack_members:keep[file]=true
-	var bins:=stock.keys()
+	var bins:=stock.keys().filter(func(box):return box.passcode.is_empty())
 	var pool:Dictionary={}
-	for box:Fixture in bins:
+	for box:Fixture in stock:
 		# Only the original stock is replenished.
 		for item:Item in stock[box]:
 			if not keep.has(item):item.uses_spent=0
@@ -401,7 +412,21 @@ static func redistribute(stock:Dictionary, loose:Array, retained:Array, rng:Rand
 	for item:Item in loose:
 		if not item.is_room_key():pool[item]=true
 	var items:=pool.keys()
-	var reserved:=_reserve_media(bins,items,keep)
+	# Reserve the vault stock before rolling ordinary bins. Protected copies stay with their owner.
+	var reserved:={}
+	for box:Fixture in stock:
+		if box.passcode.is_empty():continue
+		for original:Item in stock[box]:
+			if not keep.has(original):reserved[original]=box
+	for box:Fixture in stock:
+		if box.passcode.is_empty():continue
+		for original:Item in stock[box]:
+			if not keep.has(original):continue
+			for other:Item in items:
+				if other.rarity==Item.Rarity.RARE and not keep.has(other) and not reserved.has(other):
+					reserved[other]=box
+					break
+	reserved.merge(_reserve_media(bins,items,keep.merged(reserved)))
 	var starter:=false
 	for i in range(items.size()-1,-1,-1):
 		var j:=rng.randi_range(0,i)

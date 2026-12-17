@@ -123,65 +123,132 @@ func check_patrol() -> void:
 	var other = encounter.units[1]
 	var corner: Vector2 = stage.get_node("Floor").active_plan.junction
 	var point: Vector2 = stage.MapFloor.world(corner.x-94,corner.y)
+	var route := PackedVector2Array([point-Vector2(30,0),point+Vector2(92,0),point+Vector2(92,80),point-Vector2(30,80)])
+	guard.assign_circuit(route,0)
 	guard.global_position = point
+	guard._distance = guard._route.get_closest_offset(guard.position - guard._start)
 	guard.rotation = 0
 	guard.mode = guard.Mode.PATROL
 	other.global_position = point + Vector2(60,0)
-	other.mode = other.Mode.PATROL
-	encounter._dispatch = other
+	other.mode = other.Mode.RETURN
+	other.rotation = 0
 	var loot = grab(func(it): return not it.is_room_key())
-	var ground = place(loot,point - Vector2(40,0))
-	for unit in encounter.units.slice(2): unit.mode = unit.Mode.RETURN
+	# Another patrol may see the test item from its side of the wall.
+	for unit in encounter.units.slice(1): unit.down_left = 1.0
+	var floor_node = stage.get_node("Floor")
+	var wall: Rect2 = floor_node.walls[0]
+	var normal := Vector2.RIGHT if wall.size.x < wall.size.y else Vector2.DOWN
+	var center: Vector2 = floor_node.to_global(wall.get_center())
+	guard.global_position = center - normal * 16
+	guard.rotation = normal.angle()
+	var ground = place(loot,center + normal * 15)
+	check(not guard.has_line_to(ground.global_position),"wall crosses pickup ray")
 	stage._scan_drops(0.25)
-	check(not guard.pickup_target,"unseen ordinary item ignored")
-	ground.global_position = point + Vector2(40,0)
+	check(ground.item == loot,"wall blocks pickup inside circle")
+	ground.global_position = center + normal * 32
 	stage._scan_drops(0.25)
-	check(guard.pickup_target == ground,"visible ordinary pickup")
+	check(ground.item == loot,"wall blocks forward pickup beyond circle")
+	guard.global_position = point
+	guard.rotation = 0
+	ground.global_position = point - Vector2(33,0)
+	stage._scan_drops(0.25)
+	check(ground.item == loot,"behind drone beyond circle")
+	ground.global_position = point - Vector2(32,0)
+	check(not guard._sees(ground.global_position) and guard.has_line_to(ground.global_position),"clear rear edge outside vision")
+	stage._scan_drops(0.25)
+	check(guard.cargo == [loot] and not ground.item,"rear edge of drone circle included")
+	guard.cargo.erase(loot)
+	other.down_left = 0.0
+	ground = place(loot,point + Vector2(40,20))
+	check(guard._sees(ground.global_position),"off-route item in view")
+	ground.patrol_delay = 0.2
+	stage._scan_drops(0.25)
+	check(ground.item == loot,"landing protection in view")
+	var progress = guard._distance
+	stage._scan_drops(0.25)
+	check(guard.cargo == [loot] and not ground.item,"visible item collected beyond circle")
+	check(guard.mode == guard.Mode.PATROL and guard._distance == progress and guard.global_position == point,"pickup preserves route progress")
 	var card = grab(func(it):return it.key_for == stage.exit_gate.access_code)
-	var drop = place(card,point + Vector2(50,0))
 	guard.rotation = PI
+	other.rotation = PI
+	var drop = place(card,point + Vector2(86,0))
+	encounter._dispatch = other
 	stage._scan_drops(0.25)
-	check(guard.pickup_target == drop and not other.pickup_target and drop.item == card,"nearest available guard walks to card")
+	check(guard.mode == guard.Mode.PATROL and drop.item == card,"distant card does not divert patrol or dispatch")
+	other.move_toward_point(point + Vector2(100,0),0.2,encounter.ESCORT_SPEED)
+	stage._scan_drops(0.25)
+	check(encounter._dispatch == other and other.mode == other.Mode.RETURN and other.cargo.has(card) and not drop.item,"collect in transit without cancelling dispatch")
 	encounter._dispatch = null
+	other.cargo.erase(card)
+	for mode in [other.Mode.RETURN,other.Mode.INVESTIGATE,other.Mode.CHASE,other.Mode.SEARCH,other.Mode.ESCORT]:
+		other.mode = mode
+		if mode == other.Mode.ESCORT: encounter._carrier = other
+		if mode == other.Mode.INVESTIGATE: encounter._visitor = other
+		var pose = other.global_transform
+		drop = place(card,other.global_position - Vector2(18,0))
+		stage._scan_drops(0.25)
+		check(other.mode == mode and other.global_transform == pose and other.cargo.count(card) == 1 and not drop.item,"pickup preserves action %d" % mode)
+		if mode == other.Mode.ESCORT:
+			check(encounter._carrier == other,"pickup preserves escort")
+			encounter._carrier = null
+		if mode == other.Mode.INVESTIGATE:
+			check(encounter._visitor == other,"pickup preserves inspection")
+			encounter._visitor = null
+		other.cargo.erase(card)
+	other.mode = other.Mode.RETURN
+	drop = place(card,other.global_position)
+	other.down_left = 1.0
+	stage._scan_drops(0.25)
+	check(drop.item == card and not other.cargo.has(card),"disabled unit ignores contact")
+	other.down_left = 0.0
+	other.global_position = point + Vector2(120,0)
+	drop.global_position = point - Vector2(40,0)
 	guard._update_behavior(1.0/60)
-	check(guard.global_position != point and drop.item == card,"no remote transfer")
+	check(guard.global_position.x > point.x and drop.item == card,"no remote transfer")
 	var hand = stage.player.Inventory.Slot.LEFT_HAND
 	var height = stage.player.held_height(hand)
 	check(stage.player.inventory.receive(drop.item,hand,height,height),"player takes card")
 	drop.finish_remote_pickup()
 	guard._update_behavior(1.0/60)
-	check(not guard.cargo.has(card) and not guard.pickup_target,"player wins race")
-	guard.mode = guard.Mode.PATROL
-	guard.rotation = 0
-	stage._scan_drops(0.25)
-	for i in 160:
-		if not ground.item: break
+	check(not guard.cargo.has(card) and guard.mode == guard.Mode.PATROL,"player wins race")
+	for i in 60:
 		guard._update_behavior(1.0/60)
-	check(guard.cargo.has(loot) and not ground.item,"guard reached loot")
+		stage._scan_drops(1.0/60)
+	check(guard.mode == guard.Mode.PATROL and guard.global_position.x > point.x+45 and is_equal_approx(guard.global_position.y,point.y),"no detour")
+	for unit in encounter.units.slice(2): unit.down_left = 0.0
 	guard.cargo.append(stage.Loot.master_key())
 	check_confiscation()
 	var ground_key = stage.get_node("GroundItems").get_children().filter(func(g): return g.item == card)[0]
+	# Custody redeploys the patrol to its normal post.
+	guard.assign_circuit(route,0)
 	guard.global_position = point
+	guard._distance = guard._route.get_closest_offset(guard.position - guard._start)
+	guard.rotation = PI
+	other.rotation = 0
 	ground_key.global_position = point + Vector2(40,0)
 	other.global_position = point + Vector2(120,0)
-	encounter.assign_pickup(ground_key)
-	check(guard.pickup_target == ground_key,"confiscated card reserved")
+	stage._scan_drops(0.25)
+	check(guard.mode == guard.Mode.PATROL and ground_key.item == card,"confiscated card waits on ground")
 	var snapshot = stage.RunState.capture(stage)
 	check(slots._can_restore(snapshot),"valid cargo save")
 	var broken = snapshot.duplicate(true)
 	broken.shift.units[0].cargo.append(broken.shift.units[0].cargo[0])
 	check(not slots._can_restore(broken),"reject duplicate cargo")
+	# Simulate a save made while the guard was heading for the confiscated card.
+	snapshot.shift.units[0].mode = 5
+	snapshot.shift.units[0].pickup = snapshot.items.ground.filter(func(row):return row[1] == ground_key.global_position)[0][0]
 	check(slots.load_run(self,bytes_to_var(var_to_bytes(snapshot))),"start reload")
 	await scene_changed
 	await physics_frame
 	bind_stage()
 	guard = encounter.units[0]
 	check(guard.cargo.size() == 3 and guard.cargo[1].opens_lock(&"restraint") and not guard.cargo[1].reusable,"restore master key and other cargo")
-	check(guard.mode == guard.Mode.COLLECT and guard.pickup_target and guard.pickup_target.item.key_for == stage.exit_gate.access_code,"restore route")
+	check(guard.mode in [guard.Mode.RETURN,guard.Mode.PATROL],"legacy pickup cancelled on reload")
 	for i in 160:
-		if not guard.pickup_target: break
 		guard._update_behavior(1.0/60)
-	check(guard.cargo.size() == 4,"complete after reload")
+		stage._scan_drops(1.0/60)
+		if guard.cargo.size() == 4: break
+	check(guard.mode == guard.Mode.PATROL and guard.cargo.size() == 4 and guard.cargo.back().key_for == stage.exit_gate.access_code,"collect card on patrol after reload")
 	check_ownership()
 	var cargo = guard.cargo.duplicate()
 	var before = stage.get_node("GroundItems").get_child_count()
@@ -200,6 +267,38 @@ func check_patrol() -> void:
 	stage.reset_after_custody()
 	check_ownership()
 
+func check_private_pockets() -> void:
+	var p = stage.player
+	var bag = p.inventory
+	var papers = grab(func(it): return it.document_id != &"")
+	if not papers: papers = stage.Loot.document(0)
+	bag._merge_stack(papers,stage.Loot.document(0))
+	var card = grab(func(it): return it.key_for == stage.exit_gate.access_code)
+	bag.pockets[0] = papers
+	bag.pockets[1] = card
+	stage.reset_after_custody()
+	encounter._record_custody()
+	var inspector = encounter.units.filter(func(unit): return unit.kind == unit.Kind.BOX).front()
+	encounter._visitor = inspector
+	encounter.change_alert(15 - encounter.alert.value)
+	var cargo = inspector.cargo.duplicate()
+	for cycle in 2:
+		encounter._inspection_result()
+		check(encounter.alert.value == 10 - cycle * 5,"pocket-only inspection passes")
+		check(bag.pockets[0] == papers and papers.quantity == 2 and bag.pockets[1] == card,"both pockets survive repeated inspections")
+		check(inspector.cargo == cargo,"inspector never takes pocket items")
+	var exposed = stage.Loot.master_key()
+	var hand = bag.Slot.RIGHT_HAND
+	bag._contents[hand] = exposed
+	var nearby = stage.Loot.master_key()
+	var ground = place(nearby,p.global_position)
+	encounter._inspection_result()
+	check(encounter.alert.value == 8,"exposed items trigger one penalty")
+	check(not bag.item_at(hand) and not ground.item and inspector.cargo.has(exposed) and inspector.cargo.has(nearby),"held and nearby items still seized")
+	check(bag.pockets[0] == papers and papers.quantity == 2 and bag.pockets[1] == card,"mixed inspection leaves both pockets intact")
+	encounter._visitor = null
+	check_ownership()
+
 func run() -> void:
 	slots = load("res://factory/save_slots.gd")
 	change_scene_to_file(ProjectSettings.get_setting_with_override("application/run/play_scene"))
@@ -209,6 +308,11 @@ func run() -> void:
 	check_ownership()
 	check_keys()
 	await check_patrol()
+	change_scene_to_file(ProjectSettings.get_setting_with_override("application/run/play_scene"))
+	await scene_changed
+	await physics_frame
+	bind_stage()
+	check_private_pockets()
 	unload_current_scene()
 	if ResourceLoader.exists(slots.DEBUG_MAP):
 		change_scene_to_file(slots.DEBUG_MAP)

@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Alert := preload("res://factory/alert_rules.gd")
 const Round := preload("res://player/balance_struggle.gd")
 const Slip := preload("res://player/slip_practice.gd")
 const PickTrial := preload("res://factory/lockpick_trial.gd")
@@ -31,10 +32,10 @@ const CAST := ["cast_progress","_cast_location","_cast_slot","bolt_charge"]
 const TECHNIQUES := ["ranged","empowered","swing_ranged","swing_strong","wave_left","punch_left","kick_left","kick_duration","swing","swing_left","swing_angle","swing_reach","hand_side"]
 const EFFECTS := ["value","_decay_wait","mark_left","lock_left","lock_duration","after_left","_next_after","calm_left","calm_rate"]
 const WEAR := ["navy","dildo_gag","has_lock","max_durability","durability","slip_max_durability","slip_durability","oiled_slips"]
-const UNIT := ["repair_left","boot_left","bonus_claimed","reinforcement","retire_left","recoil","provoked_chase","position","rotation","health","mode","sensed_cargo","stock","reload_left","sight_cooldown","reported_sighting","pursuing_decoy",
+const UNIT := ["repair_count","repair_left","boot_left","bonus_claimed","reinforcement","retire_left","recoil","provoked_chase","position","rotation","health","mode","sensed_cargo","stock","reload_left","sight_cooldown","reported_sighting","pursuing_decoy",
 	"spotted_for","memory_left","last_seen","sound_origin","_look_time","_blocked_time","attack_wait","_box_remote",
 	"down_left","down_duration","_tilt","_distance","flight_height"]
-const SHIFT := ["_summon_left","_inspection_left","_hunt_active","_visit","_visit_time","_scan_decoy","_handover_left",
+const SHIFT := ["_cards_issued","_summon_left","_inspection_left","_hunt_active","_visit","_visit_time","_scan_decoy","_handover_left",
 	"_last_count","_last_locks","_recovering","_resumed_while_exhausted"]
 
 static func _take(obj, names: Array) -> Dictionary:
@@ -51,6 +52,7 @@ static func _put(obj, names: Array, values: Dictionary) -> void:
 			obj.set(field,value.duplicate() if value is Dictionary else value)
 
 static func blocked(stage) -> String:
+	if stage.hardcore: return "硬核模式无法存档"
 	var p = stage.player
 	var e = stage.get_node("PatrolEncounter")
 	if stage.escaped:
@@ -60,11 +62,12 @@ static func blocked(stage) -> String:
 	return ""
 
 static func capture(stage) -> Dictionary:
+	if stage.hardcore: return {}
 	var p = stage.player
 	var book := Items.new(stage)
 	var data := {"time":Time.get_datetime_string_from_system(false,true),"debug":stage.debug_factory,"id":p.build.progress.run_id,
 		"initial_alert":stage.initial_alert,"run_seconds":stage.run_seconds,"primary_family":p.body.primary_family,"binding_revision":Slots.BINDING_REVISION,
-		"room":stage.get_node("Floor").location_at(p.position),"seed":stage.run_seed,"prior":stage.prior_duct,"layout_revision":stage.layout_revision,
+		"room":stage.get_node("Floor").location_at(p.position),"seed":stage.run_seed,"vault_seed":stage.vault_seed,"prior":stage.prior_duct,"layout_revision":stage.layout_revision,
 		"build":{"skill_revision":1,"extra_slots":p.build.extra_slots,"skills":p.build.skills,"points":p.build.points,"exchanged":p.build.exchanged,"sensitivity":p.build.sensitivity,"spells":[]}}
 	for spell in p.build.loadout:
 		data.build.spells.append(spell.resource_path)
@@ -77,8 +80,12 @@ static func capture(stage) -> Dictionary:
 	data.shift = _shift(stage,book)
 	data.directions = stage.perception.directions.save(stage)
 	data.items = book.capture(stage)
-	if not p.crouch_pickup.is_empty() and p.inventory.selected == p.crouch_pickup.selected and book.ids.has(p.crouch_pickup.item):
-		data.crouch_pickup = {"item":book.ids[p.crouch_pickup.item], "slot":p.crouch_pickup.slot}
+	var pending: Dictionary = p.crouch_pickup
+	if not pending.is_empty() and p.inventory.selected == pending.selected:
+		if pending.item and book.ids.has(pending.item):
+			data.crouch_pickup = {"item":book.ids[pending.item], "slot":pending.slot}
+		elif is_instance_valid(pending.target) and pending.target is Track:
+			data.crouch_pickup = {"door":stage.openables.find(pending.target), "slot":pending.slot, "drag":pending.source == &"move_to_pointer"}
 	data.survey = Survey.capture(stage,book)
 	var pick = stage.get_tree().get_first_node_in_group(&"active_lockpick")
 	if pick:
@@ -121,7 +128,7 @@ static func capture(stage) -> Dictionary:
 		if p.casting_scene_unlock():
 			data.cast.door = stage.openables.find(p.casting_fixture())
 		elif p.casting == p.BOLT and is_instance_valid(p._cast_target):
-			data.cast.target = stage.get_node("Patrols").get_children().find(p._cast_target)
+			data.cast.target = stage.get_node("PatrolEncounter").saved_enemies().find(p._cast_target)
 	# Survey rows, traps and loadout collections still belong to the live scene.
 	return data.duplicate(true)
 
@@ -131,8 +138,10 @@ static func prepare(stage) -> void:
 	var body = stage.get_node("Player/BodyParts")
 	if not tree.has_meta(Slots.PENDING):
 		stage.get_node("Player").build.progress.run_id = Crypto.new().generate_random_bytes(16).hex_encode()
-		stage.initial_alert = preload("res://factory/alert_rules.gd").initial
+		stage.initial_alert = Alert.initial
+		stage.hardcore = Alert.hardcore_requested and not stage.debug_factory and Alert.tier_for(stage.initial_alert) >= 2
 		stage.run_seed = randi()
+		stage.vault_seed = stage.run_seed
 		body.primary_family = Binding.Family.ROPE if stage.run_seed & 1 else Binding.Family.LEATHER
 		stage.prior_duct = tree.get_meta(&"last_tool_duct",[])
 		return
@@ -141,7 +150,10 @@ static func prepare(stage) -> void:
 	stage.resume_data = data
 	stage.run_seconds = data.get("run_seconds", 0.0)
 	stage.initial_alert = data.get("initial_alert", 0)
+	# Only normal runs have saves. A replay must not inherit a previous hardcore selection.
+	Alert.hardcore_requested = false
 	stage.run_seed = data.seed
+	stage.vault_seed = data.get("vault_seed", data.seed)
 	body.primary_family = data.get("primary_family", Binding.Family.LEATHER)
 	stage.layout_revision = data.get("layout_revision",1)
 	stage.prior_duct = data.prior
@@ -293,7 +305,12 @@ static func _restore_actions(stage, data: Dictionary, book: Items) -> void:
 	if data.has("crouch_pickup") and p.posture_target == p.Posture.CROUCHING:
 		var request: Dictionary = data.crouch_pickup
 		var id: int = request.get("item",0)
-		if id > 0 and id < book.pool.size() and p.inventory.is_hand(p.inventory.selected):
+		if request.has("door"):
+			var drawer = stage.openables[request.door]
+			if drawer is Track and drawer.needs_crouch(p) and request.slot == p.inventory.selected:
+				p.crouch_pickup = {"target":drawer, "item":null, "slot":request.slot, "selected":request.slot,
+					"source":&"move_to_pointer" if request.drag else &"interact"}
+		elif id > 0 and id < book.pool.size() and p.inventory.is_hand(p.inventory.selected):
 			var item := book.pool[id]
 			for box in stage.containers:
 				if box.loot.has(item):
@@ -345,7 +362,7 @@ static func _restore_actions(stage, data: Dictionary, book: Items) -> void:
 	if cast.get("door",-1) >= 0:
 		p._cast_target = stage.openables[cast.door]
 	elif cast.get("target",-1) >= 0:
-		p._cast_target = stage.get_node("Patrols").get_child(cast.target)
+		p._cast_target = stage.get_node("PatrolEncounter").enemies[cast.target]
 	elif p._cast_slot != &"":
 		p._cast_target = p.body.binding_at(p._cast_slot)
 
@@ -382,6 +399,7 @@ static func _restore_trial(stage, sheet, saved: Dictionary) -> void:
 
 static func _matches(stage,data: Dictionary,book: Items) -> bool:
 	var w: Dictionary = data.world
+	if data.shift.has("turrets") and data.shift.turrets.size() != stage.get_node("PatrolEncounter").turrets.size(): return false
 	if w.has("stools") and w.stools.size() != stage.stools.size(): return false
 	if w.boxes.size() != stage.containers.size() or w.doors.size() != stage.openables.size() or w.springs.size() != stage.mana_springs.size():
 		return false
@@ -398,7 +416,7 @@ static func _matches(stage,data: Dictionary,book: Items) -> bool:
 		if w.boxes[i].at != stage.containers[i].position or w.boxes[i].kind != stage.containers[i].kind:
 			return false
 	for i in w.springs.size():
-		if w.springs[i][0] != stage.mana_springs[i].position:
+		if w.springs[i][0] != stage.mana_springs[i].rolled_position:
 			return false
 	return true
 
@@ -571,7 +589,7 @@ static func _world(stage,book: Items) -> Dictionary:
 	for spring in stage.mana_springs:
 		if spring == stage.channel:
 			w.channel = w.springs.size()
-		w.springs.append([spring.position,spring.remaining])
+		w.springs.append([spring.rolled_position,spring.remaining])
 	for vent in stage.ducts:
 		w.vents.append(vent.hits)
 	return w
@@ -633,10 +651,13 @@ static func _restore_world(stage,book: Items,w: Dictionary) -> void:
 
 static func _shift(stage,book: Items) -> Dictionary:
 	var e = stage.get_node("PatrolEncounter")
-	var units: Array = e.patrols.get_children().filter(func(unit):return not unit.is_queued_for_deletion())
+	var targets: Array = e.saved_enemies()
+	var units := targets.filter(func(unit): return unit.kind != unit.Kind.TURRET)
 	var data := {"alert":e.alert.value,"timers":_take(e,SHIFT),"rng":e.rng.state,
 		"visitor":units.find(e._visitor),
-		"dispatch":units.find(e._dispatch),"passages":{},"safes":[],"units":[],"bolts":[]}
+		"dispatch":units.find(e._dispatch),"passages":{},"safes":[],"units":[],"turrets":[],"bolts":[]}
+	for mount in e.turrets:
+		data.turrets.append(_take(mount, mount.SAVE_FIELDS))
 	data.security = _take(e.security,e.security.SAVE_FIELDS)
 	data.loadout = _bindings(e._last_loadout,data)
 	for door in e._passages:
@@ -646,19 +667,18 @@ static func _shift(stage,book: Items) -> Dictionary:
 	for unit in units:
 		var row := _take(unit,UNIT)
 		row.kind = unit.kind
+		row.elite = unit.elite
 		row.reserve = e._reserve.has(unit)
 		row.former = e._former_combatants.has(unit)
 		if unit in e._pending_defeat:
 			row.pending = true
 		row.route = unit.circuit
 		row.cargo = book.list(unit.cargo)
-		if unit.mode == unit.Mode.COLLECT and is_instance_valid(unit.pickup_target) and unit.pickup_target.item:
-			row.pickup = book.id(unit.pickup_target.item)
 		data.units.append(row)
 	for node in stage.get_children():
 		if node is Bolt and node._impact_left == 0.0 and not node.is_queued_for_deletion():
 			var shot := _take(node,FLIGHT)
-			shot.target = units.find(node.target) if is_instance_valid(node.target) else -1
+			shot.target = targets.find(node.target) if is_instance_valid(node.target) else -1
 			data.bolts.append(shot)
 	if e._carrier:
 		var escort := {"carrier":units.find(e._carrier),"phase":e._stage,"trail":e._trail,
@@ -678,6 +698,13 @@ static func _shift(stage,book: Items) -> Dictionary:
 static func _restore_shift(stage, data: Dictionary, book: Items) -> void:
 	var e = stage.get_node("PatrolEncounter")
 	e.alert.value = data.alert
+	var mounts: Array = data.get("turrets", [])
+	for i in e.turrets.size():
+		var mount = e.turrets[i]
+		mount.apply_alert(e.alert.tier)
+		if i < mounts.size():
+			_put(mount, mount.SAVE_FIELDS, mounts[i])
+			mount.restore_flight(mounts[i])
 	_put(e.security,e.security.SAVE_FIELDS,data.get("security",{}))
 	# Old saves counted objects. Rebuild both snapshots after slot migrations,
 	# independently of the actor's current equipment and any cached counts.
@@ -710,6 +737,7 @@ static func _restore_shift(stage, data: Dictionary, book: Items) -> void:
 			unit.apply_alert(e.alert.tier)
 		else:
 			unit = e._create_unit(row.kind)
+		if row.get("elite",false): unit.make_elite(e.alert.tier)
 		unit.assign_circuit(row.route,0)
 		_put(unit,UNIT,row)
 		if not row.has("reinforcement"):
@@ -721,12 +749,9 @@ static func _restore_shift(stage, data: Dictionary, book: Items) -> void:
 		# A patrol could carry a seized blade in older saves.
 		for index in range(unit.cargo.size()-1,-1,-1):
 			if stage.player.dispel_magic_knife(unit.cargo[index]):
-				unit.cargo.remove_at(index)
-				if index < unit.sensed_cargo: unit.sensed_cargo -= 1
-		if unit.mode == unit.Mode.COLLECT:
-			unit.pickup_target = book.ground_by_id.get(row.get("pickup"))
-			if not unit.pickup_target:
-				unit.disengage()
+				unit.remove_cargo_at(index)
+		if unit.mode == unit.Mode.LEGACY_COLLECT:
+			unit.disengage()
 		unit._sync_collision()
 		unit.queue_redraw()
 		if row.reserve:
@@ -760,7 +785,7 @@ static func _restore_shift(stage, data: Dictionary, book: Items) -> void:
 		stage.add_child(bolt)
 		_put(bolt,FLIGHT,shot)
 		if shot.target >= 0:
-			bolt.target = e.patrols.get_child(shot.target)
+			bolt.target = e.enemies[shot.target]
 		bolt.resume_flight(stage.player,stage.get_node("Sight"))
 	e.rng.state = data.rng
 	if not data.has("security"): e._update_roster()

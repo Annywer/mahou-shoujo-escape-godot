@@ -48,12 +48,12 @@ const HINTS := [
 	"替身留在原地 90 秒，吸引巡逻敌人。",
 	"隐身 15 秒，期间可穿过敌人。",
 	"快感在 10 秒内降至施法时的 20%，期间停止增长。",
-	"高级开锁术替换开锁术，可打开视野内的锁。",
+	"高级开锁术替换开锁术，可打开视野内的房门锁和身上的拘束具锁。",
 	"爆炸对目标位置周围的敌人造成伤害。",
 	KNIFE_HINT % 2,
 	"随机传送到基地内的房间或走廊。"
 ]
-const PATH := "user://talents.cfg"
+const PATH := Progress.PROFILE_PREFIX + "talents.cfg"
 static var storage_path := PATH
 const NAMES := ["力量", "灵巧", "法力"]
 const NOTES := [
@@ -99,7 +99,7 @@ func _init() -> void:
 		var bonus = cfg.get_value("build", "exchanged", 0)
 		if bonus is int and bonus >= 0 and bonus <= EXCHANGE_CAP:
 			exchanged = bonus
-		if p is Vector3i and p == p.clampi(0, 10) and p.x+p.y+p.z <= budget():
+		if p is Vector3i and p == p.clampi(0, Progress.ATTRIBUTE_CAP) and p.x+p.y+p.z <= budget():
 			points = p
 			for site: StringName in SENSITIVE_SITES:
 				var value = cfg.get_value("sensitivity", site, 0)

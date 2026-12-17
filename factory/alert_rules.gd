@@ -18,8 +18,16 @@ const LOADOUT := [
 	{"cuff":50, "accessory":30, "eggs":2, "limit":3, "notice":"加固单手套"},
 	{"cuff":50, "accessory":35, "eggs":3, "limit":3, "notice":"乳胶全身拘束衣"},
 ]
+# Read the current tier at contact, including for plates placed before a tier change.
+const TRAPS := [
+	{"bindings":2, "devices":2, "mark":600.0, "overdrive":60.0, "alarm":10},
+	{"bindings":2, "devices":2, "mark":600.0, "overdrive":60.0, "alarm":10},
+	{"bindings":3, "devices":2, "mark":720.0, "overdrive":75.0, "alarm":15},
+	{"bindings":4, "devices":3, "mark":900.0, "overdrive":90.0, "alarm":20},
+]
 const TRAP_CUFF_ALTERNATIVE_FIT := 1.5
 static var initial := 0
+static var hardcore_requested := false
 var value := 0
 var tier: int:
 	get: return tier_for(value)
@@ -27,6 +35,8 @@ var security_stage: int:
 	get: return 5 if value >= 100 else (4 if value >= 90 else tier)
 var loadout: Dictionary:
 	get: return LOADOUT[security_stage]
+var trap: Dictionary:
+	get: return TRAPS[tier]
 var sleeve_kind: int:
 	get:
 		if value >= 90: return Binding.Kind.REINFORCED_ARMBINDER
@@ -77,7 +87,7 @@ func order_chest_rope(body: Body, points: Array) -> void:
 		points.insert(tie, &"nipples_outer")
 
 # Pick the hand configuration once, before adding sites to a queue or pool.
-func _hand_points(body: Body, rng: RandomNumberGenerator) -> Array:
+func _hand_points(body: Body, rng: RandomNumberGenerator, sets_only := false) -> Array:
 	var rope := body.primary_family == Binding.Family.ROPE
 	var options := []
 	if (rope or tier >= 2) and body.can_equip_tape(Binding.Kind.TAPE_SEPARATE):
@@ -85,9 +95,9 @@ func _hand_points(body: Body, rng: RandomNumberGenerator) -> Array:
 	if tier == 3 and body.can_equip_tape(Binding.Kind.TAPE_TOGETHER):
 		options.append(Binding.TAPE_OUTER)
 	if not options.is_empty():
-		if body.covered_by_tape(&"palm") or Binding.PALM_AND_FINGERS.all(body.is_worn) or rng.randi_range(0,99) < (75 if rope else 25):
+		if sets_only or body.covered_by_tape(&"palm") or Binding.PALM_AND_FINGERS.all(body.is_worn) or rng.randi_range(0,99) < (75 if rope else 25):
 			return [options.back() if rope else options[rng.randi_range(0,options.size()-1)]]
-	return Binding.PALM_AND_FINGERS
+	return [] if sets_only else Binding.PALM_AND_FINGERS
 
 func _roll_cuff(rng: RandomNumberGenerator) -> bool:
 	return rng.randi_range(0,99) < loadout.cuff
@@ -208,10 +218,25 @@ func fit_trap_gear(body: Body, point: StringName, rng := RandomNumberGenerator.n
 		if hands.size() == 1: point = hands[0]
 	_fit_limb(body,point,rng,true,false,true)
 
+func head_trap(body: Body) -> void:
+	var gag := body.binding_at(&"mouth")
+	var harness := tier >= 2
+	if not gag or gag.kind == Binding.Kind.BIT_GAG or (harness and gag.kind == Binding.Kind.BALL_GAG):
+		var kind := Binding.Kind.HARNESS_GAG if harness else Binding.Kind.BALL_GAG
+		body.equip_binding(&"mouth", kind, gag != null and gag.dildo_gag, true, false, false, _trap_fit(&"mouth"))
+	else:
+		body.add_lock(&"mouth")
+	# Lock existing gear in place so another plate cannot repair it or lower its grade.
+	var mask := body.binding_at(&"eyes")
+	if not mask or mask.level < maxi(2, tier + 1):
+		fit_trap_gear(body, &"eyes")
+	else:
+		body.add_lock(&"eyes")
+
 func stimulus_trap(body: Body, rng: RandomNumberGenerator) -> void:
 	if body.covered_by_suit(&"nipples"): return
 	var ring_added := false
-	for i in 2:
+	for i in trap.devices:
 		# Roll again after each fitting. A ring and an outer wrap can share the chest.
 		var choices: Array[Binding.Kind] = []
 		if not ring_added:
@@ -236,10 +261,14 @@ func stimulus_trap(body: Body, rng: RandomNumberGenerator) -> void:
 		else:
 			fit_trap_gear(body, &"vagina_outer" if kind in Binding.CROTCH_KINDS else chest, rng)
 
-func _limb_pool(body: Body, rng: RandomNumberGenerator) -> Array:
+func _limb_pool(body: Body, rng: RandomNumberGenerator, projectile := false) -> Array:
 	var pool := Body.LIMBS[0] + Body.LIMBS[1]
 	for point in Binding.PALM_AND_FINGERS: pool.erase(point)
-	pool.append_array(_hand_points(body,rng))
+	# Keep sets that also cover the hands, including tape and sleeves.
+	pool.append_array(_hand_points(body,rng,projectile))
+	if projectile:
+		pool.erase(&"sole")
+		pool.erase(&"toes")
 	return pool
 
 func bind_trap(body: Body, rng: RandomNumberGenerator) -> void:
@@ -255,7 +284,7 @@ func bind_trap(body: Body, rng: RandomNumberGenerator) -> void:
 		if body.is_worn(point) and body.binding_at(point).family == Binding.Family.CUFF: continue
 		var pool := occupied if body.is_worn(point) and body.binding_at(point).kind != Binding.Kind.GARTER else vacant
 		pool.append(point)
-	var remaining := 2
+	var remaining: int = trap.bindings
 	while remaining > 0:
 		var pool := vacant
 		if pool.is_empty(): pool = occupied
@@ -293,18 +322,18 @@ func _try_accessory(body: Body, rng: RandomNumberGenerator, other_available: boo
 	var sites := Binding.EGG_SITES.keys()
 	return body.equip_egg(sites[rng.randi_range(0,sites.size()-1)],tier)
 
-func add_random(body: Body, rng: RandomNumberGenerator, drone: bool, lock_added := false) -> StringName:
+func add_random(body: Body, rng: RandomNumberGenerator, drone: bool, lock_added := false, projectile := false) -> StringName:
 	var straight := not drone and sleeve_kind != -1
 	var candidates := []
-	var pool := _limb_pool(body,rng)
+	var pool := _limb_pool(body,rng,projectile)
 	if tier >= 2: pool.append_array([&"vagina_outer", body.chest_belt_slot()])
-	if not drone:
-		pool.append_array([&"mouth", &"neck"])
-		if tier >= 2: pool.append(&"eyes")
-		if straight and not body.is_worn(Binding.SUIT_FRONT) and body.can_wear_armbinder():
-			var sleeve := body.binding_at(&"armbinder")
-			if not sleeve or (sleeve.kind == Binding.Kind.ARMBINDER and sleeve_kind == Binding.Kind.REINFORCED_ARMBINDER):
-				candidates.append([&"armbinder", sleeve_kind])
+	pool.append(&"mouth")
+	if not drone: pool.append(&"neck")
+	if tier >= 2: pool.append(&"eyes")
+	if straight and not body.is_worn(Binding.SUIT_FRONT) and body.can_wear_armbinder():
+		var sleeve := body.binding_at(&"armbinder")
+		if not sleeve or (sleeve.kind == Binding.Kind.ARMBINDER and sleeve_kind == Binding.Kind.REINFORCED_ARMBINDER):
+			candidates.append([&"armbinder", sleeve_kind])
 	var add_upper := _can_add_upper(body, false, straight)
 	if add_upper:
 		candidates.append([Upper.WRIST_SLOT, Binding.Kind.UPPER_ROPE])
@@ -319,8 +348,9 @@ func add_random(body: Body, rng: RandomNumberGenerator, drone: bool, lock_added 
 				if _roll_cuff(rng): candidates.append([point, Binding.Kind.HANDCUFFS])
 			elif not add_upper:
 				candidates.append([point, standard])
-	var accessory := _try_accessory(body, rng, not candidates.is_empty())
-	if accessory: return accessory
+	if not projectile:
+		var accessory := _try_accessory(body, rng, not candidates.is_empty())
+		if accessory: return accessory
 	if candidates.is_empty():
 		# An inspection adds one item. Finish the inner layers first.
 		if drone or value != 100 or body.is_worn(Binding.SUIT_FRONT): return &""
@@ -341,7 +371,7 @@ func add_random(body: Body, rng: RandomNumberGenerator, drone: bool, lock_added 
 	var variant_gag := false
 	if point == &"mouth":
 		if tier < 2:
-			if rng.randi_range(0,1) == 1: kind = Binding.Kind.BIT_GAG
+			if not drone and rng.randi_range(0,1) == 1: kind = Binding.Kind.BIT_GAG
 		else:
 			variant_gag = tier == 3 or rng.randi_range(0,1) == 1
 			if tier == 3 or not variant_gag: kind = Binding.Kind.HARNESS_GAG

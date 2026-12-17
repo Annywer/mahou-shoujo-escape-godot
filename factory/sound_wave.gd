@@ -15,6 +15,9 @@ var _duration := 0.0
 var _elapsed := 0.0
 
 func play(cue: Actor.NoiseCue, origin: Vector2, areas: Array[Rect2], loud: bool) -> void:
+	# A wrong code sounds immediately while the keypad pauses the scene.
+	if cue == Actor.NoiseCue.ALARM and get_tree().paused:
+		process_mode = PROCESS_MODE_ALWAYS
 	global_position = origin
 	z_as_relative = false
 	z_index = 8

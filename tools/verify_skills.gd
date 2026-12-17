@@ -21,10 +21,11 @@ func profile() -> void:
 	var p := Progress.new()
 	p.run_id = "test"
 	var bag := Progress.Inventory.new()
-	for i in 5:
+	for i in 3:
 		check(bag.receive(Loot.recording(&"home",1),bag.Slot.LEFT_HAND,1),"tape stack")
 	bag.move_pocket_item(bag.Slot.LEFT_HAND,bag.Slot.size(),1)
-	bag.receive(Loot.recording(&"swift",1),bag.Slot.RIGHT_HAND,1)
+	for id in [&"home",&"swift",&"home"]:
+		check(bag.receive(Loot.recording(id,1),bag.Slot.RIGHT_HAND,1),"mixed tape stack")
 	var cargo := Progress.Cargo.new(bag,&"exit")
 	check(cargo.recordings=={&"home":5,&"swift":1} and cargo.score==0,"inventory and backpack")
 	var report := Report.new()
@@ -37,10 +38,17 @@ func profile() -> void:
 	again.run_id = "test"
 	check(again.bank(again.credit,cargo.recordings) and again.tapes[&"home"]==5,"no double credit")
 	check(again.bank(again.credit,{&"home":6}) and again.tapes[&"home"]==6,"replay only pays difference")
+	check(again.bank(18000), "save former level cap")
+	again = Progress.new()
+	check(again.level == 19 and again.budget == 30 and Progress.xp_label(again.credit) != "已满级", "former cap continues to earn XP")
+	again.run_id = "next"
+	check(again.bank(19000) and again.level == 20 and again.budget == 31, "advance past former cap")
 	again.run_id = "more"
 	var all := {}
 	for id in Skills.NAMES: all[id]=13
 	check(again.bank(Progress.LIMIT,all),"credit to cap")
+	check(Progress.LIMIT == 30000 and Progress.level_at(29999) == 30 and again.level == 31 and again.budget == 42, "last level threshold")
+	check(not again.bank(30001) and Progress.new().credit == 30000, "reject credit above cap")
 	again.run_id = "max"
 	check(again.bank(Progress.LIMIT,{&"home":3}) and again.gains({&"home":3}).is_empty(),"tapes at xp cap")
 	for i in 15:
@@ -51,6 +59,13 @@ func profile() -> void:
 	for i in 8:
 		check(Skills.level(i,&"toes")==int(i>=1)+int(i>=3)+int(i>=6),"rare thresholds")
 	check(again.tapes[&"toes"]==6 and Skills.progress(3,&"toes")=="0 / 3","rare progress and cap")
+	cargo.recordings = all
+	report.present(p,cargo,0,0,true)
+	for i in 4: await process_frame
+	check(report.tapes.get_child_count()==all.size() and report.tapes.size.y>report.tape_scroll.size.y,"large tape report wraps")
+	report.tape_scroll.scroll_vertical = 10000
+	await process_frame
+	check(report.tape_scroll.scroll_vertical>0 and report.tapes.get_child(-1).get_global_rect().end.y<=report.tape_scroll.get_global_rect().end.y+1,"last tape reachable")
 	report.free()
 
 func menu_key(code: Key) -> void:
@@ -110,7 +125,7 @@ func packed_page() -> void:
 	var menu := Menu.new()
 	var build := menu.build
 	build.progress.credit = Progress.LIMIT
-	check(build.capacity() == 3 and not build.adjust_slots(13) and build.remaining() == 30, "reject bulk purchase beyond 15")
+	check(build.capacity() == 3 and not build.adjust_slots(13) and build.remaining() == 42, "reject bulk purchase beyond 15")
 	check(build.adjust_slots(11) and build.capacity() == 14, "reach 14 skill slots")
 	for id in Skills.NAMES:
 		build.progress.tapes[id] = Skills.thresholds(id).back()
@@ -121,12 +136,15 @@ func packed_page() -> void:
 	var page = menu.skill_panel
 	check(not page.plus.disabled, "15th slot is available")
 	tap(page.plus)
-	check(build.capacity() == 15 and build.remaining() == 18 and page.plus.disabled, "15 total slots including base")
+	check(build.capacity() == 15 and build.remaining() == 30 and page.plus.disabled, "15 total slots including base")
 	tap(page.plus)
-	check(not build.adjust_slots(1) and build.capacity() == 15 and build.remaining() == 18, "no sixteenth slot or charge")
+	check(not build.adjust_slots(1) and build.capacity() == 15 and build.remaining() == 30, "no sixteenth slot or charge")
 	click(page.minus)
-	check(build.capacity() == 14 and not page.plus.disabled and build.remaining() == 19, "refunding reopens slot purchase")
+	check(build.capacity() == 14 and not page.plus.disabled and build.remaining() == 31, "refunding reopens slot purchase")
 	click(page.plus)
+	for i in 3:
+		menu._adjust(i, 10)
+	check(build.points == Vector3i(10,10,10) and build.remaining() == 0 and build.capacity() == 15, "full attributes and slots use every level point")
 	check(Skills.valid(build.skills,12) and not Skills.valid(build.skills,13), "strict limit on new configurations")
 	var end := 0.0
 	var equipped := 0
@@ -170,7 +188,7 @@ func legacy_profile() -> void:
 	config.set_value("sensitivity", "sole", 3)
 	check(config.save(Build.storage_path) == OK, "older settings fixture")
 	var build := Build.new()
-	check(build.capacity() == 15 and build.remaining() == 18 and Skills.cost(build.skills) == 15, "legacy profile refunds four talent points")
+	check(build.capacity() == 15 and build.remaining() == 30 and Skills.cost(build.skills) == 15, "legacy profile refunds four talent points")
 	check(build.skill(&"current") == 0 and build.skill(&"focus") > 0 and build.progress.skill_level(&"current") == 3, "keep earlier picks and later skills that fit without losing tapes")
 	check(build.sensitivity[&"thigh_root"] == 5 and build.sensitivity[&"sole"] == 1 and build.sensitivity_remaining() == 0, "only trim excess sensitivity")
 	check(build.save() and Build.new().skills == build.skills, "capped profile round trip")
@@ -202,7 +220,7 @@ func legacy_run() -> void:
 		check(false, "legacy map must regenerate")
 		return
 	var restored = current_scene.player.build
-	check(restored.capacity() == 15 and restored.remaining() == 18 and Skills.cost(restored.skills) == 15, "legacy run restores within cap")
+	check(restored.capacity() == 15 and restored.remaining() == 30 and Skills.cost(restored.skills) == 15, "legacy run restores within cap")
 	check(restored.skill(&"stride") == 2 and not restored.skill(&"current") and restored.sensitivity_remaining() == 0, "preserve recorded ranks and allocation")
 	check(restored.skill(&"affinity") == 2 and restored.skill(&"luck") == 3, "retain map and loot skills before other skills")
 	check(Slots._can_restore(current_scene.RunState.capture(current_scene)), "next save has a valid current loadout")
@@ -260,7 +278,7 @@ func run() -> void:
 	Build.storage_path=prefix+"talents.cfg"
 	await skill_page()
 	await packed_page()
-	profile()
+	await profile()
 	legacy_profile()
 	await menu_flow()
 	change_scene_to_file(Slots.DEBUG_MAP)

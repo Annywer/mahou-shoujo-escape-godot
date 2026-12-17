@@ -76,7 +76,7 @@ func _collect_mixed_documents(stage) -> void:
 			return
 		stage.finish_box_pickup(source[0],source[1])
 	var stack = bag.item_at(left)
-	check(stack.quantity == 3 and stack.document_summary().split("\n").size() == 3, "mixed document breakdown")
+	check(stack.quantity == 3 and stack.stack_summary().split("\n").size() == 3, "mixed document breakdown")
 	check(not bag.can_receive(left, stage.Loot.restraint_key()), "non-documents cannot join a stack")
 	check(stage.mission.cargo.tiers == [1,1,1] and stage.mission.cargo.score == 6, "individual document credit")
 

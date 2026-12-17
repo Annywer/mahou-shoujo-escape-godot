@@ -11,6 +11,8 @@ const ABSORPTION_RATE := 10.0
 const MOTION_BOUNDS := Rect2(-24, -24, 48, 48)
 
 @export var grade := Size.SMALL
+# Stable save identity, including saves that predate the access check.
+var rolled_position: Vector2
 @onready var remaining: float = CAPACITIES[grade]
 var phase := 0.0
 

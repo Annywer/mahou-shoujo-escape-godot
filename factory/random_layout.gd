@@ -2,6 +2,8 @@ extends RefCounted
 
 # Layout coordinates use the same units as layout.json. All geometry is local to one run.
 const CORNERS := ["清洁杂物间", "包装杂物间", "员工休息室", "旧件间"]
+# The first two regular posts are a drone and a box. Both rooms open south.
+const PATROL_ROOMS := ["监控室", "档案室"]
 const HALL := "环廊"
 const HALF := 30
 const SPUR := 16
@@ -47,6 +49,7 @@ func generate(source: Dictionary, run_seed: int) -> Dictionary:
 			base.size += growth
 		rooms[room] = base
 	_wings(main,ends)
+	var room_paths := {}
 	for f in source.floors:
 		if not rooms.has(f[4]): continue
 		var room: String = f[4]
@@ -86,10 +89,14 @@ func generate(source: Dictionary, run_seed: int) -> Dictionary:
 		var axis := 0 if d[2] else 1
 		var limit := cell.end[axis] if normal[axis]>0 else cell.position[axis]
 		if d[2]: required[Vector2(limit,cell.position.y)] = true
-		_neck(p,normal,absf(limit-p[axis]))
+		var street := _neck(p,normal,absf(limit-p[axis]))
+		if room in PATROL_ROOMS:
+			room_paths[room] = _room_circuit(p,street)
 	for edge in sides:
 		if required.has(edge[0]) or rng.randf()<0.33: _lane(edge[0],edge[1])
 	_details()
+	for i in PATROL_ROOMS.size():
+		plan.circuits[i] = room_paths[PATROL_ROOMS[i]]
 	_outline()
 	return plan
 
@@ -201,10 +208,19 @@ func _shift(f: Array, offset: Vector2) -> void:
 func _floor(rect: Rect2, room := HALL) -> void:
 	plan.floors.append([snappedf(rect.position.x,0.1),snappedf(rect.position.y,0.1),snappedf(rect.size.x,0.1),snappedf(rect.size.y,0.1),room])
 
-func _neck(p: Vector2, n: Vector2, length: float) -> void:
+func _neck(p: Vector2, n: Vector2, length: float) -> Vector2:
 	var across := n.orthogonal().abs()*24
 	_floor(Rect2(p-across,n*length+across*2).abs())
-	mouths.append(p+n*length)
+	var street := p+n*length
+	mouths.append(street)
+	return street
+
+# The open reader panel still covers the right edge. Keep both passes left of centre.
+func _room_circuit(door: Vector2, street: Vector2) -> Array:
+	return [street + Vector2(-70,5), street + Vector2(-70,-5), street + Vector2(-3,-5),
+		door + Vector2(-3,-29), door + Vector2(-17,-42), door + Vector2(15,-42),
+		door + Vector2(-1,-29), street + Vector2(-1,-5), street + Vector2(70,-5),
+		street + Vector2(70,5)]
 
 func _spur(room: String, p: Vector2, n: Vector2, street: float) -> void:
 	var bend := p+n*rng.randi_range(49,56)

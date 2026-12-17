@@ -19,7 +19,8 @@ var searched := 0
 var preview := false
 var progress: Progress
 var exit_line := ""
-var tape_summary := ""
+var tape_scroll := ScrollContainer.new()
+var tapes := HFlowContainer.new()
 var before := 0
 var target := 0
 var shown_xp := 0
@@ -34,7 +35,9 @@ func present(profile: Progress, carried: Progress.Cargo, alert_value: int, boxes
 	preview = debug
 	before = progress.credit
 	target = mini(Progress.LIMIT, before + progress.unclaimed(cargo.earned(alert)))
-	var lines := PackedStringArray()
+	for entry in tapes.get_children(): entry.free()
+	tape_scroll.visible = not cargo.recordings.is_empty()
+	tape_scroll.scroll_vertical = 0
 	var added := progress.gains(cargo.recordings)
 	for id in cargo.recordings:
 		var count: int = added.get(id,0)
@@ -45,11 +48,7 @@ func present(profile: Progress, carried: Progress.Cargo, alert_value: int, boxes
 		elif rank>progress.skill_level(id): label += " 升至%d级" % rank if rank>1 else " 已学会"
 		elif progress.skill_level(id)==3: label += " 已满级"
 		else: label += " +%d" % count
-		lines.append(label)
-	if lines.size()>4:
-		tape_summary = "　".join(lines.slice(0,4))+"\n"+"　".join(lines.slice(4))
-	else:
-		tape_summary = "　".join(lines)
+		tapes.add_child(Style.label(label,16,Style.Gold))
 	shown_xp = before
 	_save()
 	show()
@@ -81,6 +80,16 @@ func _ready() -> void:
 	page.size = Vector2(980,560)
 	page.position = (size - page.size) * .5
 	page.draw.connect(_draw_page)
+	tape_scroll.position = Vector2(376,50)
+	tape_scroll.size = Vector2(560,56)
+	tape_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	page.add_child(tape_scroll)
+	tapes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tapes.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tapes.alignment = FlowContainer.ALIGNMENT_END
+	tapes.add_theme_constant_override("h_separation",16)
+	tapes.add_theme_constant_override("v_separation",2)
+	tape_scroll.add_child(tapes)
 	_action(map, "查看地图", 44, 136, func(): map_requested.emit())
 	_action(retry, "重试保存", 196, 140, _save)
 	_action(restart, "再来一局" if OS.has_feature("mobile") else "再来一局　R", 582, 166, _leave.bind(true))
@@ -128,11 +137,8 @@ func _draw_page() -> void:
 	for side in [-1,1]: Style.spark(page,crest+Vector2(39*side,0),6,Style.Gold)
 	_text(141,62 if exit_line else 71,"撤离成功",40,Style.Gold,-1,true)
 	if exit_line: _text(143,92,exit_line,16,Style.Paper)
-	_text(450,42 if tape_summary else 64,"基地大门　　·　　已搜空 %d 个容器" % searched if searched > 0 else "基地大门",19,Style.Quiet,486)
-	if tape_summary:
-		var lines := tape_summary.split("\n")
-		for i in lines.size():
-			_text(315,70+25*i if lines.size()>1 else 84,("录像带　" if i==0 else "")+lines[i],16,Style.Gold,620)
+	_text(450,42 if tape_scroll.visible else 64,"基地大门　　·　　已搜空 %d 个容器" % searched if searched > 0 else "基地大门",19,Style.Quiet,486)
+	if tape_scroll.visible: _text(313,84,"录像带",16,Style.Gold)
 	_text(44,166,"带回资料",26,Style.Paper,-1,true)
 	_text(250,164,"%d 份" % cargo.count,22,Style.Mint,181)
 	for i in 3:

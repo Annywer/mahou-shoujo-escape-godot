@@ -1,0 +1,193 @@
+extends "res://tools/verify_touch.gd"
+
+const Turret := preload("res://factory/restraint_turret.gd")
+const Alert := preload("res://factory/alert_rules.gd")
+
+func _payloads() -> void:
+	var rules := Alert.new()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1865
+	for family in [Alert.Binding.Family.LEATHER, Alert.Binding.Family.ROPE]:
+		for level in [0,20,40,70,90,100]:
+			var body := Alert.Body.new()
+			body.primary_family = family
+			root.add_child(body)
+			rules.value = level
+			for i in 32:
+				var slot := rules.add_random(body, rng, false, false, true)
+				if not slot: break
+				check(slot not in [&"palm",&"fingers",&"sole",&"toes"] and body.is_worn(slot), "turret payload: legal slot")
+			check(body.is_worn(&"ankle") and body.is_worn(&"mouth"), "turret payload: ankles and head")
+			check(body.is_worn(&"eyes") == (level >= 40), "turret payload: alert threshold")
+			check(not rules.add_random(body, rng, false, false, true), "turret payload: no fallback to excluded slots")
+			body.free()
+
+func _shoot(stage, e) -> void:
+	var gun: Turret = e.turrets[0]
+	var p = stage.player
+	var door = e._doors_by_room["监控室"][0]
+	var side: float = e._inside_side(door)
+	var near_door: Vector2 = door.to_global(Vector2(-4, -12 * side))
+	var inside: Vector2 = door.to_global(Vector2(-4, 19 * side))
+	var start := gun.global_position
+	for key in p.body._worn.keys(): p.body._remove_binding(key)
+	p.global_position = inside
+	gun._physics_process(1.0)
+	check(gun.spotted_for == 0 and not gun.has_line_to(inside), "turret: closed door blocks acquisition")
+	door.slide = door.TRAVEL
+	door._update_panel()
+	gun._physics_process(0.9)
+	check(gun.warning_left > 0 and gun.stock == 4, "turret: warning before firing")
+	p.invisible_left = 1.0
+	gun._physics_process(0.6)
+	check(gun.warning_left == 0 and gun.stock == 4, "turret: invisibility interrupts lock")
+	p.invisible_left = 0.0
+	gun._physics_process(0.9)
+	gun._physics_process(0.6)
+	door.slide = 0.0
+	door._update_panel()
+	gun._physics_process(0.5)
+	check(p.body._worn.is_empty() and gun.rounds.is_empty() and not gun.firing and gun.stock == 3, "turret: closing door intercepts fired round")
+	p.global_position = near_door
+	e._place_decoy()
+	p.global_position = door.to_global(Vector2(19, -12 * side))
+	gun._physics_process(1.0)
+	check(gun.pursuing_decoy and gun.last_seen.is_equal_approx(near_door), "turret: decoy priority")
+	gun._physics_process(0.6)
+	check(gun.stock == 2 and gun.firing, "turret: decoy costs one round")
+	gun._physics_process(0.15)
+	check(gun.rounds.is_empty() and p.body._worn.is_empty(), "turret: projection intercepts shot")
+	e.decoy.free()
+	e.decoy = null
+	gun._physics_process(0.45)
+	check(not gun.firing and gun.stock == 2 and gun.warning_left > 0, "turret: new target requires fresh lock")
+	gun._physics_process(0.6)
+	check(gun.firing and gun.stock == 1 and gun.rounds.size() == 1, "turret: first shot starts burst")
+	var launch: Vector2 = gun.rounds[0].dir
+	p.global_position = near_door
+	gun._physics_process(1.0/60.0)
+	check(is_equal_approx(gun.rounds[0].travel, 320.0 / 60.0), "turret: projectile speed")
+	check(gun.rounds[0].dir == launch and gun._direction() != launch, "turret: fired round independent of barrel")
+	var turn := absf(launch.angle_to(gun._direction()))
+	check(turn > 0.0 and turn < absf(launch.angle_to(start.direction_to(near_door))), "turret: smooth turn without snapping")
+	for i in 25: gun._physics_process(1.0/60.0)
+	check(gun.stock == 1 and gun.firing and gun.warning_left == 0, "turret: stays locked between rounds")
+	gun._physics_process(1.0/60.0)
+	check(gun.stock == 0 and gun.rounds.size() == 1 and gun.rounds[0].dir.dot(start.direction_to(near_door)) > 0.99, "turret: follow-up after 27 frames on new heading")
+	p.global_position = door.to_global(Vector2(19, -12 * side))
+	gun._physics_process(0.5)
+	check(not gun.firing and gun.reload_left > 7 and p.body._worn.is_empty(), "turret: fixed direction miss empties magazine")
+	gun._physics_process(7.4)
+	check(gun.stock == 0 and gun.spotted_for == 0, "turret: cannot fire during reload")
+	gun._physics_process(0.11)
+	check(gun.stock == 4 and gun.spotted_for > 0, "turret: refill then reacquire")
+	gun._physics_process(0.9)
+	gun._physics_process(0.6)
+	gun._physics_process(0.3)
+	check(gun.stock == 3 and not p.body._worn.is_empty(), "turret: direct hit adds equipment at full stamina")
+	gun.push_back(Vector2(20,30))
+	gun._physics_process(1.5)
+	stage._resolve_capsule(start)
+	check(gun.warning_left == 0 and gun.down_left > 0 and gun.position == start, "turret: stun cancels warning, no push")
+	stage._burst(start)
+	check(gun.health == Turret.HEALTH - 12, "turret: area damage")
+	var bolt := State.Bolt.new()
+	stage.add_child(bolt)
+	bolt.damage = 6
+	bolt.direction = p.global_position.direction_to(start)
+	bolt.launch(p, stage.get_node("Sight"), start)
+	check(bolt._hit_patrol, "turret: player bolt hits recessed mount")
+	check(gun.health == 0 and gun.collision_layer == 0 and e.alert.value == 6, "turret: permanent shutdown")
+	for row in [[20,5,140],[40,6,160],[70,8,180],[90,9,180],[100,10,180]]:
+		e.change_alert(row[0]-e.alert.value)
+		check(gun.health == 0 and e.turrets[1].stock == row[1] and e.turrets[1].view_distance == row[2], "turret: scale live stations only")
+
+func run() -> void:
+	_payloads()
+	seed(197)
+	Alert.initial = 0
+	change_scene_to_file(ProjectSettings.get_setting_with_override("application/run/play_scene"))
+	await scene_changed
+	# The physics server registers the new mount colliders on the first step.
+	await physics_frame
+	await physics_frame
+	var stage = current_scene
+	var e = stage.get_node("PatrolEncounter")
+	check(e.turrets.size() == 4 and e.enemies.size() == e.units.size()+4, "turret: two entrances and two corners")
+	for gun in e.turrets:
+		check(gun not in e.units and e._floor_plan.location_at(gun.position) == "环廊" and gun.has_line_to(gun.position), "turret: clear corridor, separate from dispatch")
+		check(stage.describe_fixture(gun)[2] == Turret.Art, "turret: inspection art")
+	_shoot(stage,e)
+	var mount: Turret = e.turrets[1]
+	# The archive approach opens into a long aisle on this seed.
+	var heading := Vector2.from_angle(deg_to_rad(150))
+	check(mount.has_line_to(mount.position + heading * 155), "turret: clear long-range fixture")
+	stage.player.global_position = mount.position + heading * 32
+	mount.stock = 2
+	mount._physics_process(0.65)
+	mount._physics_process(0.6)
+	var burst := State.capture(stage)
+	check(State.Slots._can_restore(burst) and burst.shift.turrets[1].firing, "turret: save active burst")
+	stage.player.global_position = mount.position + Vector2.from_angle(deg_to_rad(30)) * 32
+	mount._physics_process(0.45)
+	check(mount.rounds.size() == 2 and is_equal_approx(mount.rounds[0].travel, 144.0) and mount.rounds[1].travel == 0.0 and mount.reload_left == 6, "turret: overlapping shots and reload")
+	check(mount.rounds.size() == 2 and mount.rounds[0].dir.dot(mount.rounds[1].dir) < 0.0, "turret: independent projectile headings")
+	var target: Turret = e.turrets[2]
+	var bolt := State.Bolt.new()
+	stage.add_child(bolt)
+	bolt.target = target
+	bolt.direction = stage.player.global_position.direction_to(target.global_position)
+	bolt.launch(stage.player, stage.get_node("Sight"), stage.player.global_position + bolt.direction)
+	var snap := State.capture(stage)
+	check(State.Slots._can_restore(snap), "turret: valid mid-flight save")
+	var broken := snap.duplicate(true)
+	broken.shift.turrets[1].stock = 1
+	check(not State.Slots._can_restore(broken), "turret: reject loaded and reloading")
+	broken = snap.duplicate(true)
+	broken.shift.turrets[1].rounds[0].dir = Vector2.ZERO
+	check(not State.Slots._can_restore(broken), "turret: reject invalid direction")
+	var old := burst.duplicate(true)
+	for row in old.shift.turrets:
+		row.travel = -1.0 if row.rounds.is_empty() else row.rounds[0].travel
+		row.reach = 0.0 if row.rounds.is_empty() else row.rounds[0].reach
+		row.erase("firing")
+		row.erase("rounds")
+	check(State.Slots._can_restore(old), "turret: single-round legacy snapshot")
+	var legacy := snap.duplicate(true)
+	legacy.shift.erase("turrets")
+	check(State.Slots._can_restore(legacy), "turret: pre-turret save")
+	if State.Slots.load_run(self, bytes_to_var(var_to_bytes(snap))):
+		await scene_changed
+		await physics_frame
+		e = current_scene.get_node("PatrolEncounter")
+		mount = e.turrets[1]
+		var bolts := current_scene.get_children().filter(func(node):return node is State.Bolt)
+		check(bolts.size() == 1 and bolts[0].target == e.turrets[2], "turret: restored homing target")
+		check(e.turrets[0].health == 0 and mount.stock == 0 and mount.reload_left > 5.8 and mount.rounds.size() == 2, "turret: restore destruction, flight and reload")
+	else: check(false, "turret: load failed")
+	if State.Slots.load_run(self, burst):
+		await scene_changed
+		await physics_frame
+		mount = current_scene.get_node("PatrolEncounter").turrets[1]
+		check(mount.firing and mount.warning_left == 0.0 and mount.stock == 1, "turret: loaded burst keeps lock")
+		for i in 27: mount._physics_process(1.0/60.0)
+		check(mount.stock == 0 and mount.reload_left > 0.0, "turret: loaded burst continues immediately")
+	else: check(false, "turret: burst load failed")
+	if State.Slots.load_run(self, old):
+		await scene_changed
+		await physics_frame
+		mount = current_scene.get_node("PatrolEncounter").turrets[1]
+		check(mount.rounds.size() == 1 and mount.rounds[0].dir.is_equal_approx(heading), "turret: migrate single projectile")
+	else: check(false, "turret: old projectile load failed")
+	legacy.shift.bolts.clear()
+	if State.Slots.load_run(self, legacy):
+		await scene_changed
+		await physics_frame
+		e = current_scene.get_node("PatrolEncounter")
+		check(e.turrets.size() == 4 and e.turrets[0].health == Turret.HEALTH and e.turrets[0].stock == 10, "turret: initialize legacy save at current alert")
+	else: check(false, "turret: legacy load failed")
+	# Let the mixer release the current voice after the last restored scene exits.
+	unload_current_scene()
+	await create_timer(0.2).timeout
+	print("TURRET %d checks %d errors" % [checks, errors])
+	quit(int(errors > 0))

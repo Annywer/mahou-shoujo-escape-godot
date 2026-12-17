@@ -470,7 +470,7 @@ func _paint_landmarks(t: Transform2D, player: Vector2) -> void:
 
 func _paint_units(t: Transform2D) -> void:
 	var radius := 3.5 if compact else 6.0
-	for unit in security.encounter.units:
+	for unit in security.encounter.enemies:
 		if unit.health <= 0 or unit.is_queued_for_deletion(): continue
 		var at: Vector2 = t * ((unit.global_position - MapFloor.OFFSET) / MapFloor.PLAN_SCALE)
 		if not Rect2(Vector2.ZERO,size).grow(-radius).has_point(at): continue
@@ -478,18 +478,23 @@ func _paint_units(t: Transform2D) -> void:
 		_marks.draw_circle(at,radius+2,Ink)
 		if unit.kind == Security.Patrol.Kind.DRONE:
 			_marks.draw_circle(at,radius,Color("#ff887c"))
+		elif unit.kind == Security.Patrol.Kind.TURRET:
+			_marks.draw_colored_polygon(PackedVector2Array([at+Vector2.UP*radius,at+Vector2.ONE*radius,at+Vector2(-radius,radius)]),Color("#ffc65a"))
 		else:
 			_marks.draw_rect(Rect2(at-Vector2.ONE*radius,Vector2.ONE*radius*2),Color("#df9eff"))
 	if compact:
 		_marks.draw_rect(Rect2(4,4,52,20),Ink)
 		_marks.draw_string(FontFace,Vector2(9,20),"%d 秒" % ceili(security.remaining),HORIZONTAL_ALIGNMENT_LEFT,-1,14,Mint)
 	else:
-		_marks.draw_rect(Rect2(12,BarHeight+6,300,34),Ink)
+		_marks.draw_rect(Rect2(12,BarHeight+6,380,34),Ink)
 		_marks.draw_circle(Vector2(30,BarHeight+23),5,Color("#ff887c"))
 		_marks.draw_rect(Rect2(119,BarHeight+18,10,10),Color("#df9eff"))
 		_marks.draw_string(FontFace,Vector2(43,BarHeight+29),"无人机",HORIZONTAL_ALIGNMENT_LEFT,-1,17,Paper)
 		_marks.draw_string(FontFace,Vector2(137,BarHeight+29),"拘束盒",HORIZONTAL_ALIGNMENT_LEFT,-1,17,Paper)
-		_marks.draw_string(FontFace,Vector2(227,BarHeight+29),"%d 秒" % ceili(security.remaining),HORIZONTAL_ALIGNMENT_LEFT,-1,17,Mint)
+		var top := Vector2(221,BarHeight+17)
+		_marks.draw_colored_polygon(PackedVector2Array([top,top+Vector2(6,11),top+Vector2(-6,11)]),Color("#ffc65a"))
+		_marks.draw_string(FontFace,Vector2(235,BarHeight+29),"炮台",HORIZONTAL_ALIGNMENT_LEFT,-1,17,Paper)
+		_marks.draw_string(FontFace,Vector2(306,BarHeight+29),"%d 秒" % ceili(security.remaining),HORIZONTAL_ALIGNMENT_LEFT,-1,17,Mint)
 
 func _paint_marks() -> void:
 	if player_point == Vector2.INF: return

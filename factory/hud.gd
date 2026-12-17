@@ -636,7 +636,7 @@ func _alternate_prompt(target: Node2D, slot: int, locked: bool) -> void:
 			nudge_prompt.tooltip_text = ""
 			nudge_prompt.show()
 			return
-	elif locked and not factory.hold_target:
+	elif locked and target.allows_magic and not factory.hold_target:
 		var spell := player.unlock_spell()
 		var readout: SpellReadout = $MagicHUD.spell_readout(spell)
 		if readout.method != Actor.Spell.Method.NONE:
@@ -657,7 +657,7 @@ func _update_prompt(target: Node2D, in_detail: bool) -> void:
 		var cabinet := (target if target is SearchFixture else target.get_parent()) as SearchFixture
 		var lock_only := locked_fixture and slot < 0
 		# The cabinet card already shows the lock. Keep tool and spell actions.
-		door_prompt.visible = not (lock_only and info_panel.visible and cabinet)
+		door_prompt.visible = not (lock_only and info_panel.visible and cabinet and target.passcode.is_empty())
 		if target is Factory.ManaSpring:
 			_spring_prompt(target)
 		else:

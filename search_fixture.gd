@@ -30,7 +30,7 @@ const DOORS:={"locker-low":"横移柜门","crate":"卷帘箱门","toolbox":"抽�
 
 func install_door()->void:
 	var size:=footprint.size*scale
-	if kind in ["safe","locker-tall"]:
+	if kind in ["safe","locker-tall"] and not passcode:
 		var leaf:=HingedCabinet.new()
 		leaf.hinge=Vector2(size.x*.46,size.y*.5+2)
 		leaf.leaf_size=Vector2(size.x*.92,2.2 if kind=="safe" else 1.6)
@@ -46,14 +46,15 @@ func install_door()->void:
 		leaf.size=size
 		leaf.height=contact_height()
 		leaf.drawer=kind=="toolbox"
-		leaf.slatted=kind=="crate"
+		leaf.slatted=kind=="crate" or not passcode.is_empty()
 		leaf.fill=Color("#84989a") if kind=="locker-low" else (Color("#a28761") if kind=="crate" else Color("#996959"))
 		door=leaf
 	if kind=="safe":
 		door.starts_locked=true
 		door.pick_difficulty=tier
 		door.pick_label="保险柜"
-		door.lock_kind=StringName("safe_%s_%d" % [room,safe_number])
+		door.passcode=passcode
+		door.lock_kind=StringName("pin_"+room if passcode else "safe_%s_%d" % [room,safe_number])
 	door.scale=Vector2.ONE/scale
 	door.collision_layer=1
 	door.collision_mask=0
@@ -72,6 +73,7 @@ var frame:Rect2
 var kind:String
 var room: String
 var safe_number := 0
+var passcode := ""
 var tier := 1
 signal item_taken(item: Actor.Item)
 signal restocked
@@ -94,6 +96,7 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 func title()->String:
+	if passcode:return room+"电子保险箱"
 	return "%s%d号保险柜" % [room,safe_number] if kind=="safe" else TITLES[kind]
 
 func prepare(id:String,can_search:bool,fit:=Vector2.ONE,table_size:=Vector2.ZERO)->void:
@@ -193,6 +196,12 @@ func _draw()->void:
 				draw_polyline(PackedVector2Array([p-Vector2(x*4,0),p,p-Vector2(0,y*3)]),Color("#c8bd94a8"),.65,true)
 	if not overhead and not table:Shadow.paint(self,footprint.grow(-.8),HEIGHT[kind])
 	draw_texture_rect(picture,frame,false)
+	if passcode:
+		draw_rect(Rect2(-9,-10,18,20),Color("#101b30"))
+		draw_rect(Rect2(-9,-10,18,20),Color("#8bd9ff"),false,1.0)
+		draw_rect(Rect2(-6,-7,12,3),Color("#82ffcd") if door.opened else Color("#ffc079"))
+		for i in 9:
+			draw_rect(Rect2(-6+5*(i%3),-2+4*floori(i/3.0),3,2),Color("#b6e7fa"))
 	if not overhead and door and door.opened:
 		var depth:=footprint.size.y*.30 if door is HingedCabinet else 4.0
 		var lip:=Rect2(footprint.position.x+2,footprint.end.y-depth-1,footprint.size.x-4,depth)

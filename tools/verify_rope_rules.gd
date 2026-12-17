@@ -108,6 +108,8 @@ func _generation(family: Binding.Family) -> void:
 				if not point: break
 				if rope and point in Binding.CHEST_SLOTS and body.binding_at(point).kind not in Binding.RINGS:
 					check(supported and body.binding_at(point).is_chest_rope, "chest: random rope follows the front tie")
+			check(body.is_worn(&"mouth") and body.is_worn(&"eyes") == (points >= 40), "random: head gear by alert in both families")
+			check(body.is_worn(&"neck") == (not drone), "random: only inspection adds collar")
 			check(body.is_worn(&"vagina_outer") == (points >= 40), "random: shared gear threshold")
 			if Binding.has_separate_tape(body._worn):
 				check(not Binding.PALM_AND_FINGERS.any(body.is_worn), "random: no hand pieces under separate tape")

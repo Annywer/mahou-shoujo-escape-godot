@@ -7,6 +7,7 @@ const DebugScene := "res://pixel_top/debug_factory.tscn"
 const Portrait := preload("res://factory/art/title_character.png")
 const Matte := preload("res://factory/title_character.gdshader")
 var character := Sprite2D.new()
+var hardcore := CheckButton.new()
 const AudioMenu := preload("res://factory/audio_menu.gd")
 const DisplayOptions := preload("res://factory/display_options.gd")
 const Device := preload("res://factory/input_device.gd")
@@ -57,7 +58,7 @@ func _ready() -> void:
 	load_button.pressed.connect(_open_saves)
 	$Menu.add_child(load_button)
 	var row := HBoxContainer.new()
-	row.position = Vector2(78,599)
+	row.position = Vector2(78,563)
 	row.add_theme_constant_override("separation",20)
 	$Menu.add_child(row)
 	var caption := Label.new()
@@ -94,14 +95,40 @@ func _ready() -> void:
 		row.add_child(control)
 	var bonus := Label.new()
 	bonus.name = "MediaBonus"
-	bonus.position = Vector2(78,642)
+	bonus.position = Vector2(78,603)
 	bonus.add_theme_font_size_override("font_size",16)
 	bonus.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
 	$Menu.add_child(bonus)
+	Alert.hardcore_requested = false
+	hardcore.name = "Hardcore"
+	hardcore.text = "硬核模式"
+	hardcore.position = Vector2(78,631)
+	hardcore.size = Vector2(154,40)
+	hardcore.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
+	hardcore.add_theme_font_size_override("font_size",19)
+	hardcore.add_theme_color_override("font_color",Finish.Print)
+	hardcore.add_theme_color_override("font_pressed_color",Finish.Gold)
+	hardcore.add_theme_color_override("font_disabled_color",Finish.Quiet)
+	hardcore.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	Device.bind_menu_accept(hardcore)
+	$Menu.add_child(hardcore)
+	var rule := Finish.label("",16,Finish.Quiet)
+	rule.position = Vector2(250,631)
+	rule.size = Vector2(400,40)
+	rule.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	rule.add_theme_font_override("font",$Menu/Location.get_theme_font("font"))
+	$Menu.add_child(rule)
+	hardcore.toggled.connect(func(enabled: bool):
+		rule.add_theme_color_override("font_color",Finish.Gold if enabled else Finish.Quiet)
+	)
 	number.share(slider)
 	slider.value_changed.connect(func(amount:float):
 		Alert.initial = int(amount)
 		var tier := Alert.tier_for(Alert.initial)
+		hardcore.disabled = tier < 2
+		if hardcore.disabled: hardcore.button_pressed = false
+		rule.text = "初始警戒达到 40 可开启" if hardcore.disabled else "无法存档　·　罕见、稀有掉率 ×2"
+		hardcore.accessibility_description = rule.text
 		var rates := Loot.media_bonus(Alert.initial)
 		bonus.text = "资料与录像带　罕见 +%s%%　稀有 +%s%%" % [String.num(rates.x / 100.0,2),String.num(rates.y / 100.0,2)]
 		bonus.add_theme_color_override("font_color",Finish.Gold if amount > 0 else Finish.Quiet)
@@ -206,6 +233,7 @@ func _open_abilities(scene := "") -> void:
 	window.closed.connect(restore)
 	if not scene.is_empty():
 		window.saved.connect(func():
+			Alert.hardcore_requested = scene != DebugScene and hardcore.button_pressed
 			window.closed.disconnect(restore)
 			get_tree().change_scene_to_file.call_deferred(scene)
 		)

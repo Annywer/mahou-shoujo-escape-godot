@@ -187,6 +187,21 @@ func use_held(slot: int) -> void:
 	elif not item.reusable:
 		changed.emit()
 
+# Return cards before drawing protected slots, including cards in magic pockets.
+func recall_vault_cards() -> Dictionary:
+	var had_feet := feet_occupied()
+	var load_before := thigh_count()
+	var cards := {}
+	for slots in [_contents, pockets, thighs]:
+		for i in slots.size():
+			if slots[i] and slots[i].is_vault_card():
+				cards[slots[i].key_for] = slots[i]
+				slots[i] = null
+	if had_feet != feet_occupied(): feet_occupancy_changed.emit()
+	if load_before != thigh_count(): thigh_load_changed.emit(thigh_count())
+	if not cards.is_empty(): changed.emit()
+	return cards
+
 func custody_protection(rank: int, rng: RandomNumberGenerator) -> Array[int]:
 	var keep: Array[int] = []
 	if rank <= 0: return keep
@@ -246,7 +261,8 @@ func swap_held(source: Slot, destination: Slot, source_height: int, destination_
 static func can_stack(target: Item, item: Item) -> bool:
 	if not target or not item or target == item: return false
 	if item.document_id: return target.document_id != &""
-	return item.recording_id != &"" and target.recording_id == item.recording_id and target.tier == item.tier
+	return item.recording_id != &"" and target.recording_id != &"" and target.rarity == item.rarity \
+			and target.quantity + item.quantity <= Item.RECORDING_LIMIT
 
 func _merge_stack(stack: Item, incoming: Item) -> void:
 	# Custody and save/load need the identity of every original item.

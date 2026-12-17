@@ -18,7 +18,10 @@ var resume := Button.new()
 var save_button := Button.new()
 var load_button := Button.new()
 var open_console: Button
-var title_screen := Button.new()
+var abandon := Button.new()
+var confirmation := VBoxContainer.new()
+var cancel_abandon := Button.new()
+var confirm_abandon := Button.new()
 var switches: Array[CheckBox] = []
 var rope_page: RopePage
 var fit_list: VBoxContainer
@@ -53,8 +56,8 @@ func _ready() -> void:
 	load_button.text = "读档"
 	save_button.pressed.connect(_open_saves.bind(true))
 	load_button.pressed.connect(_open_saves.bind(false))
-	title_screen.text = "返回标题"
-	for button in [resume,save_button,load_button,title_screen]:
+	abandon.text = "放弃本局"
+	for button in [resume,save_button,load_button,abandon]:
 		button.custom_minimum_size.y = 38
 		home.add_child(button)
 		Device.bind_menu_accept(button)
@@ -63,18 +66,35 @@ func _ready() -> void:
 	audio.text = "音量设置"
 	audio.custom_minimum_size.y = 38
 	home.add_child(audio)
-	home.move_child(audio, title_screen.get_index())
+	home.move_child(audio, abandon.get_index())
 	Device.bind_menu_accept(audio)
 	audio.pressed.connect(_open_audio.bind(audio))
 	var resolution := preload("res://factory/display_options.gd").new()
 	home.add_child(resolution)
-	home.move_child(resolution, title_screen.get_index())
+	home.move_child(resolution, abandon.get_index())
 	var switch := preload("res://factory/marker_switch.gd").new()
 	home.add_child(switch)
-	home.move_child(switch, title_screen.get_index())
+	home.move_child(switch, abandon.get_index())
 	switch.changed.connect(func(enabled: bool): hud.player.marker.use_pixels(enabled))
 	resume.pressed.connect(_resume)
-	title_screen.pressed.connect(_return_to_title)
+	abandon.pressed.connect(_ask_abandon)
+	column.add_child(confirmation)
+	confirmation.hide()
+	confirmation.add_theme_constant_override("separation",14)
+	confirmation.add_child(Style.label("返回标题，本局不结算。已有存档会保留。",18,Style.Print))
+	var actions := HBoxContainer.new()
+	confirmation.add_child(actions)
+	actions.add_theme_constant_override("separation",12)
+	cancel_abandon.text = "取消"
+	confirm_abandon.text = "确认放弃"
+	cancel_abandon.theme_type_variation = &"PrimaryAction"
+	cancel_abandon.pressed.connect(_cancel_abandon)
+	confirm_abandon.pressed.connect(_return_to_title)
+	for action in [cancel_abandon,confirm_abandon]:
+		action.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		action.custom_minimum_size.y = 42
+		Device.bind_menu_accept(action)
+		actions.add_child(action)
 	if preload("res://factory/build_mode.gd").allows_tools():
 		_mount_console(column, header)
 	resized.connect(_layout)
@@ -324,7 +344,11 @@ func _layout() -> void:
 	panel.position = ((size - panel.size) * 0.5).round()
 
 func _home() -> void:
-	heading.text = "游戏暂停"
+	confirmation.hide()
+	var hardcore: bool = hud.factory.hardcore
+	heading.text = "游戏暂停 · 硬核模式" if hardcore else "游戏暂停"
+	save_button.disabled = hardcore
+	save_button.text = "无法存档" if hardcore else "存档"
 	if console:
 		practice.hide()
 		console.hide()
@@ -370,6 +394,7 @@ func _open_audio(origin: Button) -> void:
 	add_child(menu)
 
 func _open_saves(saving: bool) -> void:
+	if saving and hud.factory.hardcore: return
 	panel.hide()
 	var menu := preload("res://factory/save_menu.gd").new()
 	menu.stage = get_tree().current_scene
@@ -380,6 +405,17 @@ func _open_saves(saving: bool) -> void:
 		(save_button if saving else load_button).grab_focus()
 	)
 	add_child(menu)
+
+func _ask_abandon() -> void:
+	heading.text = "放弃本局？"
+	home.hide()
+	confirmation.show()
+	_layout()
+	cancel_abandon.grab_focus()
+
+func _cancel_abandon() -> void:
+	_home()
+	abandon.grab_focus()
 
 func _return_to_title() -> void:
 	var tree := get_tree()
@@ -400,7 +436,8 @@ func _resume() -> void:
 
 func _keep_focus(control: Control) -> void:
 	if visible and not is_ancestor_of(control):
-		if console and console.visible: back.grab_focus()
+		if confirmation.visible: cancel_abandon.grab_focus()
+		elif console and console.visible: back.grab_focus()
 		else: resume.grab_focus()
 
 func open_menu() -> bool:
@@ -433,7 +470,8 @@ func _input(event: InputEvent) -> void:
 	var menu_press := pad and pad.pressed and (pad.button_index == JOY_BUTTON_START or (visible and pad.button_index == JOY_BUTTON_B))
 	if not menu_press and not event.is_action_pressed("ui_cancel"): return
 	if visible:
-		if console and console.visible: _home()
+		if confirmation.visible: _cancel_abandon()
+		elif console and console.visible: _home()
 		else: _resume()
 	elif not menu_press and (hud.event_log.expanded or hud.factory.aimed_spell):
 		return

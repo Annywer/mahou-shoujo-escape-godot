@@ -28,6 +28,9 @@ func talents():
 	root.add_child(menu)
 	menu._close_skills()
 	var b = menu.build
+	# A saved skill slot also spends a talent point. Isolate the allocation check.
+	b.skills.clear()
+	b.extra_slots = 0
 	b.exchanged = 0
 	b.progress.credit = 0
 	b.points = Vector3i.ZERO
@@ -188,6 +191,7 @@ func run():
 	p = stage.get_node("Player")
 	p.build.exchanged = 0
 	p.build.skills.clear()
+	p.build.extra_slots = 0
 	p.build.points = Vector3i(2,4,6)
 	p.build.loadout.clear()
 	p.build.equip(p.Talents.BLADE,true)
@@ -214,7 +218,6 @@ func run():
 	var original = guard.cargo.duplicate()
 	guard.global_position = ground.global_position
 	guard.collect_drop(ground)
-	guard._advance_collection(0.1)
 	check(not second.usable() and not ground.item and guard.cargo==original,"patrol pickup dispels only the floor knife")
 	q.magic_hud._process(0)
 	check(not q.magic_hud.buttons[p.Talents.BLADE].disabled and p.magic_knife==knife_item,"pickup immediately frees capacity")
@@ -258,7 +261,9 @@ func run():
 	stage.reset_after_custody()
 	check(p.magic_knife_count()==1 and not seized.usable() and not stage.containers.any(func(b):return b.loot.has(seized)),"no restock on custody")
 	check(p.inventory.pockets[0]==kept and p.magic_knife==kept,"custody preserves protected knife")
-	check(stage.confiscate_items(guard)==1 and not p.has_magic_knife(),"patrol also dispels pocket knife")
+	check(stage.confiscate_items(guard)==0 and p.inventory.pockets[0]==kept and p.magic_knife==kept and kept.usable(),"patrol cannot detect or dispel pocket knife")
+	p.inventory.move_pocket_item(p.Inventory.Slot.size(),hand,p.held_height(hand))
+	check(stage.confiscate_items(guard)==1 and not p.has_magic_knife(),"withdrawn knife is dispelled on inspection")
 	guard.take_hit(guard.health,false)
 	check(not stage.get_node("GroundItems").get_children().any(func(g):return g.item==seized or g.item in removed or g.item==kept),"no enemy knife drops")
 	p._advance_cooldowns(p.cooldown_left(p.Talents.BLADE))

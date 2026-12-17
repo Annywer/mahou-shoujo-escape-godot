@@ -107,7 +107,8 @@ func verify_custody(stage, rank: int) -> void:
 		var tape=Loot.recording(Skills.RARE[slot],3)
 		var second=Loot.recording(Skills.RARE[slot],3)
 		stage._initial_stock[stage.containers[0]].append_array([tape,second])
-		check(bag.receive(tape,slot,1) and bag.receive(second,slot,1),"stack in enabled slot %d"%slot)
+		bag._merge_stack(tape,second)
+		check(bag.receive(tape,slot,1),"stack in enabled slot %d"%slot)
 		items.append(tape)
 	stage.reset_after_custody()
 	var kept:=0

@@ -159,7 +159,7 @@ func _scan(view: Rect2) -> void:
 	for fixture in _scan_fixtures:
 		_fixture(fixture, view)
 	if _scanning_spell:
-		for unit:Patrol in encounter.units:
+		for unit:Patrol in encounter.enemies:
 			_fixture(unit, view)
 	var floor_node = factory.get_node("Floor")
 	for i: int in sight.room.wall_indices_in(view):
@@ -496,13 +496,19 @@ func sensed_cargo(unit: Patrol) -> Dictionary:
 	if unit.sensed_cargo == 0: return NO_CONTENTS
 	return _summarize(unit.cargo.slice(0,unit.sensed_cargo))
 
+func _count_item(stacks: Dictionary, item: Item, count: int) -> void:
+	var key := [item.key_for, item.document_id, item.recording_id, item.icon, item.tier, item.rarity, item.use_method, item.effect_fraction, item.maximum_uses]
+	if not stacks.has(key):
+		stacks[key] = {"name":item.display_name, "icon":item.icon, "count":0, "rarity":item.rarity}
+	stacks[key].count += count
+
 func _summarize(loot: Array) -> Dictionary:
 	var stacks := {}
 	for item: Item in loot:
-		var key := [item.key_for, item.document_id, item.recording_id, item.icon, item.tier, item.rarity, item.use_method, item.effect_fraction, item.maximum_uses]
-		if not stacks.has(key):
-			stacks[key] = {"name":item.display_name, "icon":item.icon, "count":0, "rarity":item.rarity}
-		stacks[key].count += item.quantity
+		if item.recording_id and item.mixed_stack():
+			for tape in item.stack_items(): _count_item(stacks, tape, 1)
+		else:
+			_count_item(stacks, item, item.quantity)
 	var items := stacks.values()
 	var labels := PackedStringArray()
 	for stack: Dictionary in items:
@@ -686,7 +692,7 @@ func _process(_delta: float) -> void:
 	# A patrol may enter a stationary camera after the static room has already been scanned.
 	if directions.update(factory): _tags.queue_redraw()
 	var see_cargo: bool = factory.player.build.skill(&"eye") >= 3
-	for unit: Patrol in encounter.units:
+	for unit: Patrol in encounter.enemies:
 		if see_cargo and unit.visible and unit.sensed_cargo != unit.cargo.size() and sight.can_see(unit.global_position,false,true):
 			unit.sensed_cargo = unit.cargo.size()
 			_tags.queue_redraw()

@@ -384,7 +384,7 @@ func _refresh() -> void:
 		buttons[i].icon_alignment = HORIZONTAL_ALIGNMENT_LEFT if not buttons[i].text.is_empty() else HORIZONTAL_ALIGNMENT_CENTER
 		buttons[i].mouse_default_cursor_shape = Control.CURSOR_DRAG if item else Control.CURSOR_ARROW
 		buttons[i].queue_redraw()
-		var summary := item.document_summary() if item else ""
+		var summary := item.stack_summary() if item else ""
 		buttons[i].tooltip_text = "空间背包 · %s · 存取 %d 魔力" % [item.inventory_label() if item else "空位", Actor.POCKET_COST]
 		if Inventory.is_thigh(i):
 			buttons[i].visible = thigh_label.visible

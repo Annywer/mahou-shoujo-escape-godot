@@ -80,8 +80,14 @@ func _restart() -> void:
 		_cycle()
 
 func respond_to_remote(shutdown: bool) -> void:
-	if overdrive or switched_off or charge <= 0: return
-	if shutdown:
+	if overdrive or charge <= 0: return
+	if switched_off:
+		if shutdown: return
+		switched_off = false
+		# Start immediately at the saved tier, including the current random phase.
+		offset = 0.0
+		_reset_clip()
+	elif shutdown:
 		combat_tier = -1
 		switched_off = true
 		clip = -1

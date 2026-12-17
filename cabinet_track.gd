@@ -25,11 +25,48 @@ func interaction_point(_side:=1)->Vector2:
 func map_pointer_bounds()->Rect2:
 	return Rect2(_handle_at(0.0),Vector2.ZERO).expand(_handle_at(travel())).grow(HANDLE_HIT_RADIUS)
 
+func points_at_handle(point:Vector2)->bool:
+	# Closed floor drawers have a small pull. Keep the open contents selectable.
+	return super(point) or (drawer and height==Actor.Item.Height.LOW and not opened and Rect2(-size*.5,size).has_point(to_local(point)))
+
 func contains_pointer(point:Vector2)->bool:
-	return points_at_handle(point)
+	return points_at_handle(point) or (not passcode.is_empty() and get_parent().footprint.has_point(get_parent().to_local(point)))
+
+func unlock(entered := "") -> bool:
+	if not super(entered):return false
+	if not passcode.is_empty():
+		progress=travel()
+		opened=true
+		panel_moved.emit()
+	return true
+
+func keypad_slot(actor:Actor)->int:
+	var point:=interaction_point()
+	if (actor.global_position-point).dot(face_normal())<=0.0 or not get_parent().clear_to(actor,point):return -1
+	var body:=actor.body
+	if not body.is_worn(&"fingers") and not body.covered_for_tools(&"fingers"):
+		return Actor.Inventory.Slot.LEFT_HAND
+	if not body.is_worn(&"toes") and not body.covered_for_tools(&"toes") and not body.wearing_heels:
+		return Actor.Inventory.Slot.FEET
+	return -1
+
+func needs_crouch(actor:Actor)->bool:
+	return drawer and height==Actor.Item.Height.LOW and actor.posture==Actor.Posture.STANDING
 
 func grip_slot(actor:Actor)->int:
+	if not passcode.is_empty():return -1
+	if needs_crouch(actor):
+		var hand:=actor.inventory.selected
+		if actor.zipper_hook or not actor.can_crouch_pickup(hand,height):return -1
+		return hand if actor.inventory.can_hold_handle(hand) and actor.in_operation_area(hand,interaction_point(),false) else -1
 	return actor.grip_slot(interaction_point(),false,height)
+
+func interaction_label(actor:Actor,slot:int=lock_tool_slot(actor) if has_lock else grip_slot(actor))->String:
+	if needs_crouch(actor) and slot>=0:return "蹲下抓把手"
+	return super(actor,slot)
+
+func grab(actor:Actor)->bool:
+	return not needs_crouch(actor) and super(actor)
 
 # A low drawer can be hooked with the feet, facing away from the handle.
 func _reverse_axis() -> Vector2:

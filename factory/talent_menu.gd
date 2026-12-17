@@ -326,7 +326,7 @@ func _pair(value: int, next: int, unit := "") -> String:
 	return current if value == next else "%s → %d%s" % [current, next, unit]
 
 func _adjust(i: int, delta: int) -> void:
-	if build.points[i]+delta < 0 or build.points[i]+delta > 10 or delta > build.remaining():
+	if build.points[i]+delta < 0 or build.points[i]+delta > Build.Progress.ATTRIBUTE_CAP or delta > build.remaining():
 		return
 	build.points[i] += delta
 	var removed := PackedStringArray()
@@ -364,7 +364,7 @@ func _sync() -> void:
 	pool.text = "%d / %d" % [build.remaining(), build.budget()]
 	for i in 3:
 		var value := build.points[i]
-		var next := value + 1 if value < 10 and build.remaining() > 0 else value
+		var next := value + 1 if value < Build.Progress.ATTRIBUTE_CAP and build.remaining() > 0 else value
 		numbers[i].text = str(value)
 		match i:
 			0:
@@ -374,7 +374,7 @@ func _sync() -> void:
 			2:
 				previews[i].text = "魔力与储存上限　" + _pair(Build.mana_capacity(value), Build.mana_capacity(next))
 		minus[i].disabled = value == 0
-		plus[i].disabled = value == 10 or build.remaining() == 0
+		plus[i].disabled = value == Build.Progress.ATTRIBUTE_CAP or build.remaining() == 0
 	for i in perks.size():
 		var threshold := 5*(1+i%2)
 		var reached := build.points[i >> 1] >= threshold

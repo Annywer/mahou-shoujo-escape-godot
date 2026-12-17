@@ -27,7 +27,7 @@ func _stimulus() -> void:
 		alert.stimulus_trap(body,rng)
 		var first := body._worn.duplicate()
 		var total := int(body.nipple_rings) + int(body.is_worn(body.chest_belt_slot())) + int(body.is_worn(&"vagina_outer")) + body.egg_slots().size()
-		check(total == 2, "two compatible devices even without a front tie")
+		check(total == [2,2,2,3][i/2%4], "trap: compatible device count by alert without a front tie")
 		for item in first.values(): seen[item.kind] = true
 		for j in 3: alert.stimulus_trap(body,rng)
 		check(body.nipple_rings and body.egg_slots().size() == 3, "fill remaining accessory slots")
@@ -49,6 +49,77 @@ func _step(stage, kind: int) -> void:
 	traps._physics_process(0.0)
 	check(after == traps.contact_rng.state, "no reroll while standing")
 	stage.player.global_position = start
+
+func _trap_tiers() -> void:
+	var alert := Alert.new()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 931
+	for row in [[0,2,2],[19,2,2],[20,2,2],[39,2,2],[40,3,3],[69,3,3],[70,4,4],[90,4,4],[100,4,4]]:
+		alert.value = row[0]
+		var body := Alert.Body.new()
+		root.add_child(body)
+		alert.bind_trap(body, rng)
+		var count := body._worn.size() - int(Binding.has_separate_tape(body._worn))
+		check(body.is_worn(&"wrist") and count == row[1], "trap: limb placements at %d" % alert.value)
+		alert.head_trap(body)
+		var gag := body.binding_at(&"mouth")
+		var mask := body.binding_at(&"eyes")
+		var expected := Binding.Kind.BALL_GAG if alert.value < 40 else Binding.Kind.HARNESS_GAG
+		check(gag and gag.kind == expected and gag.has_lock, "trap: locked gag at %d" % alert.value)
+		check(mask and mask.level == row[2] and mask.has_lock, "trap: locked blindfold at %d" % alert.value)
+		body.free()
+
+func _plate_effects() -> void:
+	change_scene_to_file(Slots.DEBUG_MAP)
+	await scene_changed
+	await physics_frame
+	var stage = current_scene
+	var e = stage.get_node("PatrolEncounter")
+	var t = stage.traps
+	var p = stage.player
+	var body = p.body
+	t.contact_rng.seed = 266
+	body.equip_binding(&"mouth", Binding.Kind.BIT_GAG)
+	_step(stage, t.Kind.HEAD)
+	var gag = body.binding_at(&"mouth")
+	var mask = body.binding_at(&"eyes")
+	check(gag.kind == Binding.Kind.BALL_GAG and mask.kind == Binding.Kind.BLINDFOLD and gag.has_lock and mask.has_lock, "trap: replace bit and fill eyes on contact")
+	check(body.unlock(&"mouth") and mask.has_lock and not gag.has_lock, "trap: two separate locks")
+	gag.set_fit(0.5)
+	_step(stage, t.Kind.HEAD)
+	check(body.binding_at(&"mouth") == gag and gag.has_lock and gag.durability == 45.0 and body.binding_at(&"eyes") == mask, "trap: relock without refitting")
+	body.equip_binding(&"mouth", Binding.Kind.BALL_GAG, true)
+	body.equip_egg(&"vagina_inner")
+	for row in [[0,600,60,10],[20,600,60,10],[40,720,75,15],[70,900,90,20]]:
+		e.change_alert(row[0] - e.alert.value)
+		_step(stage, t.Kind.MARK)
+		_step(stage, t.Kind.VIBRATION)
+		_step(stage, t.Kind.HEAD)
+		check(p.pleasure.mark_left == row[1] and p.overdrive_left == row[2], "trap: durations at %d" % row[0])
+		_step(stage, t.Kind.ALARM)
+		check(e.alert.value == row[0] + row[3], "trap: alarm increase at %d" % row[0])
+		if row[0] == 40:
+			gag = body.binding_at(&"mouth")
+			mask = body.binding_at(&"eyes")
+			check(gag.kind == Binding.Kind.HARNESS_GAG and gag.dildo_gag and mask.level == 3, "trap: upgrade keeps gag variant")
+			e.change_alert(-36)
+			_step(stage, t.Kind.HEAD)
+			_step(stage, t.Kind.MARK)
+			_step(stage, t.Kind.VIBRATION)
+			check(body.binding_at(&"mouth") == gag and body.binding_at(&"eyes") == mask, "trap: retain stronger pieces")
+			check(p.pleasure.mark_left == 720 and p.overdrive_left == 75, "trap: lower tier cannot shorten active effects")
+	_step(stage, t.Kind.ALARM)
+	check(e.alert.value == 100, "trap: capped high alarm")
+	var save := State.capture(stage)
+	check(Slots._can_restore(save) and Slots.load_run(self, bytes_to_var(var_to_bytes(save))), "trap: restore locked pair")
+	await scene_changed
+	await physics_frame
+	p = current_scene.player
+	gag = p.body.binding_at(&"mouth")
+	mask = p.body.binding_at(&"eyes")
+	check(gag.has_lock and mask.has_lock and mask.level == 4 and p.body.harness_secures_blindfold(mask), "trap: both locks and harness after reload")
+	check(p.pleasure.mark_left > 899 and p.overdrive_left > 89, "trap: long timers after reload")
+	unload_current_scene()
 
 func _scan_plates(stage) -> Vector2i:
 	var traps = stage.traps
@@ -150,6 +221,8 @@ func _sustained() -> void:
 func run() -> void:
 	_sustained()
 	_stimulus()
+	_trap_tiers()
+	await _plate_effects()
 	change_scene_to_file(Slots.DEBUG_MAP)
 	await scene_changed
 	await physics_frame
@@ -157,10 +230,10 @@ func run() -> void:
 	var p = stage.player
 	var traps = stage.traps
 	check(not p.has_motors() and traps.plates.values().all(func(n):return n == -1), "unassigned plates")
-	_rolls(traps,5)
+	_rolls(traps,6)
 	p.body.equip_binding(&"nipples", Binding.Kind.VIBRATION_RING)
 	p.body.equip_egg(&"anus_inner")
-	_rolls(traps,6)
+	_rolls(traps,7)
 	var ring = p.body.motor
 	var egg = p.body.binding_at(&"egg_1").motor
 	ring.charge = 0

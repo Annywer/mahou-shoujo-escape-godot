@@ -67,20 +67,27 @@ func _shutdown():
 	s.advance(59.9)
 	check(unit.health==0 and unit.boot_left==0,"security: no early wake")
 	s.advance(0.11)
-	check(unit.health==0 and unit.boot_left==3,"security: warning")
+	check(unit.health==0 and unit.boot_left==3 and unit.repair_count==0,"security: warning does not count as restart")
 	s.advance(2.99)
 	check(unit.health==0,"security: delay")
 	s.advance(0.02)
 	check(unit.health==42 and unit.stock==7 and unit.mode==Patrol.Mode.RETURN and unit.collision_layer>0,"security: restored")
 	unit.take_hit(999,false)
 	check(stage.get_node("GroundItems").get_child_count()==count,"security: no second bonus")
+	check(unit.repair_left==240 and unit.repair_count==1,"security: second repair adds three minutes")
 	unit.cargo.append(stage.Loot.master_key())
-	s.advance(60)
+	s.advance(239.9)
+	check(unit.health==0 and unit.boot_left==0,"security: second repair waits full time")
+	s.advance(0.11)
 	s.advance(3)
 	unit.take_hit(999,false)
+	check(unit.repair_left==420 and unit.repair_count==2,"security: third repair adds six minutes")
+	check(e.units[1].repair_count==0,"security: counts are per unit")
 	check(stage.get_node("GroundItems").get_child_count()==count+1 and unit.cargo.is_empty(),"security: actual cargo survives bonus gate")
 
 func _reinforce():
+	# Leave one minute on the third repair before starting the temporary alarm wave.
+	s.advance(360)
 	for i in 6: e.trigger_alarm(stage.player.global_position)
 	check(s.live_count()==16 and e.units.size()==17,"security: alarm cap")
 	var extra = e.units.back()
@@ -89,7 +96,7 @@ func _reinforce():
 	var first = e.units[0]
 	first.global_position = stage.player.global_position+Vector2.RIGHT*150
 	s.advance(60)
-	check(first.health==0,"security: repair waits for capacity")
+	check(first.health==0 and first.repair_left==0 and first.repair_count==2,"security: repair waits for capacity without counting a restart")
 	stage.player.invisible_left = 0.0
 	extra.begin_chase()
 	check(extra.mode==Patrol.Mode.CHASE,"security: chase started")
@@ -98,14 +105,16 @@ func _reinforce():
 	s.advance(0.2)
 	check(s.live_count()==12 and extra.retire_left==120,"security: chase retains drone")
 	s.advance(0.1)
-	check(first.health>0,"security: slot released")
+	check(first.health>0 and first.repair_count==3,"security: slot released, one restart")
 	extra.disengage()
 	stage.player.invisible_left = 90
 	s.advance(120)
 	await process_frame
 	check(s.live_count()==12,"security: alarm expires")
 	for unit in e.units:
-		if unit.kind==Patrol.Kind.BOX: unit.take_hit(999,false)
+		if unit.kind==Patrol.Kind.BOX:
+			unit.take_hit(999,false)
+			check(unit.repair_left==120,"security: independent first box repair")
 	e.call_box()
 	e._advance_dispatch(4.9)
 	check(e._dispatch==null,"security: summon delay")
@@ -115,6 +124,7 @@ func _reinforce():
 	var route = first.circuit
 	stage.reset_after_custody()
 	check(s.live_count()==12 and not first.bonus_claimed and first.circuit!=route,"security: repair, rotate, rearm")
+	check(e.units.all(func(unit): return unit.repair_count==0),"security: custody resets all repair counters")
 	await process_frame
 
 func run() -> void:
@@ -130,6 +140,15 @@ func run() -> void:
 	_shutdown()
 	await _reinforce()
 	await _terminal(0,true)
+	var box = e.units.filter(func(unit): return unit.kind==Patrol.Kind.BOX).front()
+	box.global_position = stage.player.global_position + Vector2.RIGHT*150
+	box.take_hit(999,false)
+	s.advance(120)
+	box.take_hit(999,false)
+	check(box.repair_left==300,"security: second box repair")
+	s.advance(300)
+	box.take_hit(999,false)
+	check(box.repair_left==480,"security: third box repair")
 	await _terminal(Security.Command.MAINTENANCE)
 	var drone = e.units[0]
 	drone.take_hit(999,false)
@@ -143,7 +162,17 @@ func run() -> void:
 	broken.shift.security.command = 0
 	broken.shift.units[0].repair_left = -1.0
 	check(not State.Slots._can_restore(broken),"security: reject invalid repair timer")
+	broken = snap.duplicate(true)
+	broken.shift.units[0].repair_count = -1
+	check(not State.Slots._can_restore(broken),"security: reject invalid repair count")
+	broken.shift.units[0].repair_count = 1
+	broken.shift.units[0].repair_left = 481.0
+	check(not State.Slots._can_restore(broken),"security: reject excess repair time")
 	var legacy := snap.duplicate(true)
+	for row in legacy.shift.units:
+		row.erase("repair_count")
+		row.repair_left = minf(row.repair_left,120.0)
+	check(State.Slots._can_restore(legacy),"security: accept pre-counter save")
 	legacy.shift.erase("security")
 	for row in legacy.shift.units:
 		for field in ["repair_left","boot_left","bonus_claimed","reinforcement","retire_left"]: row.erase(field)
@@ -154,8 +183,14 @@ func run() -> void:
 		bind_stage()
 		drone = e.units[0]
 		check(s.command==0 and absf(s.remaining-5)<0.2 and drone.repair_left==60 and drone.bonus_claimed,"security: restore timers and loot")
+		box = e.units.filter(func(unit): return unit.kind==Patrol.Kind.BOX).front()
+		check(box.repair_count==2 and box.repair_left>470,"security: reload extended timer")
 		s.advance(s.remaining+1)
 		check(is_equal_approx(drone.repair_left,59.0),"security: resume after maintenance")
+		s.advance(box.repair_left)
+		s.advance(3)
+		box.take_hit(999,false)
+		check(box.repair_left==660,"security: fourth repair after load")
 	else: check(false,"security: reload")
 	stage.reset_after_custody()
 	await _terminal(Security.Command.INSPECTION)

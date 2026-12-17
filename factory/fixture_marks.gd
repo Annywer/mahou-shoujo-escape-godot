@@ -168,6 +168,10 @@ func _paint(c: Control, glyph: String, value: int) -> void:
 			for y in [9,12,15,18]:
 				c.draw_rect(Rect2(8,y,16,2), Style.Highlight)
 			c.draw_rect(Rect2(13,20,6,2),ink)
+		"keypad":
+			c.draw_rect(Rect2(6,4,20,23),ink,false,2)
+			c.draw_rect(Rect2(10,8,12,3),Gold)
+			for i in 9: c.draw_rect(Rect2(10+(i%3)*5,13+4*floori(i/3.0),3,2),Style.Mint)
 		"safe":
 			c.draw_rect(Rect2(6,5,20,20), ink,false,2)
 			c.draw_arc(Vector2(15,15),5,0,TAU,20,Gold,2,true)

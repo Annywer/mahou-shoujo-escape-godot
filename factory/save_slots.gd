@@ -1,5 +1,8 @@
 extends RefCounted
 
+const Progress := preload("res://player/escape_progress.gd")
+const Turret := preload("res://factory/restraint_turret.gd")
+const Alert := preload("res://factory/alert_rules.gd")
 const Security := preload("res://factory/security.gd")
 const BuildMode := preload("res://factory/build_mode.gd")
 
@@ -14,8 +17,7 @@ const PULL := ["phase","strength","dexterity","other_region_levels","result_dama
 const SLIDE := ["dexterity","lead","held","phase","pose","origin","return_to","released_in_margin","reset_required",
 	"feedback","last_grade","displayed_durability","exhausted","_zone_stage","green","safe","dwell","hold_factor","_base_hold"]
 
-const VERSION := 1
-# The container is unchanged. Older payloads allowed independent chest ropes.
+const VERSION := 2
 const BINDING_REVISION := 2
 const COUNT := 3
 const MAGIC := "MGSV"
@@ -23,7 +25,7 @@ const PENDING := &"pending_run"
 const DEBUG_MAP := "res://pixel_top/debug_factory.tscn"
 
 static func path(slot: int) -> String:
-	return "user://run_%d.sav" % slot
+	return Progress.PROFILE_PREFIX + "run_%d.sav" % slot
 
 static func _hash(data: PackedByteArray) -> PackedByteArray:
 	var ctx := HashingContext.new()
@@ -116,6 +118,7 @@ static func _valid_bindings(section: Dictionary, rows: Variant, detached := fals
 	return found == section.has("upper_rope")
 
 static func _can_restore(data: Dictionary) -> bool:
+	if data.has("vault_seed") and (not data.vault_seed is int or data.vault_seed < 0): return false
 	var revision: Variant = data.get("binding_revision",1)
 	if not revision is int or revision not in [1,BINDING_REVISION]: return false
 	var primary: Variant = data.get("primary_family", Binding.Family.LEATHER)
@@ -129,6 +132,13 @@ static func _can_restore(data: Dictionary) -> bool:
 	for section in REQUIRED:
 		if not data.get(section) is Dictionary or not data[section].has_all(REQUIRED[section]):
 			return false
+	if data.shift.has("turrets"):
+		var alert := Alert.new()
+		if not data.shift.alert is int or data.shift.alert < 0 or data.shift.alert > 100: return false
+		alert.value = data.shift.alert
+		if not data.shift.turrets is Array: return false
+		for row in data.shift.turrets:
+			if not Turret.valid_snapshot(row, alert.security_stage): return false
 	if data.shift.has("security"):
 		var security = data.shift.security
 		if not security is Dictionary or not security.get("command") is int: return false
@@ -209,12 +219,18 @@ static func _can_restore(data: Dictionary) -> bool:
 	var cargo := {}
 	for unit in data.shift.units:
 		if not unit is Dictionary or not unit.get("cargo",[]) is Array: return false
+		var completed = unit.get("repair_count",0)
+		if not completed is int or completed < 0: return false
 		if data.shift.has("security"):
 			if not unit.get("bonus_claimed") is bool or not unit.get("reinforcement") is bool: return false
 			for field in ["repair_left","boot_left","retire_left"]:
 				var time = unit.get(field)
 				if not time is float or not is_finite(time) or time < 0.0: return false
-			if unit.boot_left > 3.0 or unit.repair_left > 360.0 or unit.retire_left > 120.0: return false
+			var kind = unit.get("kind")
+			if not kind is int or kind < 0 or kind >= Security.REPAIR.size(): return false
+			# The original shutdown tier can differ from the current alert.
+			if unit.repair_left > Security.repair_seconds(kind,0,completed): return false
+			if unit.boot_left > 3.0 or unit.retire_left > 120.0: return false
 			if (unit.boot_left > 0.0 or unit.repair_left > 0.0) and unit.get("health",0) > 0: return false
 		var seen = unit.get("sensed_cargo",0)
 		if not seen is int or seen < 0 or seen > unit.get("cargo",[]).size(): return false
@@ -244,9 +260,12 @@ static func _can_restore(data: Dictionary) -> bool:
 			return false
 	if data.has("crouch_pickup"):
 		var request = data.crouch_pickup
-		if not request is Dictionary or not request.get("item") is int or request.item < 1 or request.item > items.records.size():
+		if not request is Dictionary or request.get("slot") not in [1,2] or a.posture != 0 or a.get("motion",{}).get("posture_target") != 3:
 			return false
-		if request.get("slot") not in [1,2] or a.posture != 0 or a.get("motion",{}).get("posture_target") != 3:
+		if request.has("door"):
+			if request.has("item") or not request.door is int or request.door < 0 or request.door >= w.doors.size() or not request.get("drag") is bool:
+				return false
+		elif not request.get("item") is int or request.item < 1 or request.item > items.records.size():
 			return false
 	if data.has("action"):
 		var action = data.action
@@ -336,6 +355,7 @@ static func same_revision(a: Dictionary, b: Dictionary) -> bool:
 	return a.get("digest") == b.get("digest") and a.get("backup") == b.get("backup") and a.get("error") == b.get("error")
 
 static func write(slot: int, data: Dictionary, expected = null) -> bool:
+	if data.is_empty(): return false
 	var file := path(slot)
 	var temp := file + ".%d.tmp" % OS.get_process_id()
 	var ok := _write_temp(temp,data)

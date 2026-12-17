@@ -206,6 +206,25 @@ func check_inspection(enc, unit: Patrol) -> void:
 	check(unit.mode == Patrol.Mode.CHASE, "spot corridor blocker")
 	enc._scheduled_patrols = false
 
+func check_room_circuits(enc) -> void:
+	var rooms := ["监控室", "档案室"]
+	var inside := [false, false]
+	var laps := [0, 0]
+	# Run the whole roster so traffic in front of a reader can interrupt a lap.
+	for tick in 1300:
+		for unit in enc.units: unit._update_behavior(0.05)
+		enc._physics_process(0.05)
+		for i in rooms.size():
+			var door = enc._doors_by_room[rooms[i]][0]
+			var depth: float = -door.to_local(enc.units[i].global_position).y
+			if depth > 45.0: inside[i] = true
+			if inside[i] and depth < -45.0 and door.is_closed() and not door.enemy_access:
+				inside[i] = false
+				laps[i] += 1
+		if laps.min() >= 2: break
+	for i in rooms.size():
+		check(laps[i] >= 2, "enter, leave and secure reader twice: " + rooms[i])
+
 func run() -> void:
 	change_scene_to_file(ProjectSettings.get_setting_with_override("application/run/play_scene"))
 	await scene_changed
@@ -218,7 +237,7 @@ func run() -> void:
 	actor.build.equip(Cloak, true)
 	for slot in actor.body._worn.keys():
 		actor.body._remove_binding(slot)
-	for other in enc.patrols.get_children():
+	for other in enc.enemies:
 		other.set_physics_process(false)
 	var south: HingedDoor
 	for kind in [Patrol.Kind.DRONE, Patrol.Kind.BOX]:
@@ -240,6 +259,10 @@ func run() -> void:
 			await check_inspection(enc, unit)
 		unit.free()
 	check(south != null, "staging room south door")
+	change_scene_to_file(ProjectSettings.get_setting_with_override("application/run/play_scene"))
+	await scene_changed
+	await physics_frame
+	check_room_circuits(current_scene.get_node("PatrolEncounter"))
 	print("RESULT patrol crossings=", crossings, " failures=", failures)
 	unload_current_scene()
 	await create_timer(0.4).timeout

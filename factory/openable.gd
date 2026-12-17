@@ -34,6 +34,9 @@ var _holder: Actor
 var _travel_until_slip := INF
 var _start_holder_pos := Vector2.ZERO
 var pick_bounds := Rect2()
+var passcode := ""
+var allows_magic: bool:
+	get: return passcode.is_empty() and not String(lock_kind).begins_with("safe_")
 var pick_difficulty := 1
 var pick_label := "门锁"
 
@@ -43,8 +46,8 @@ func _enter_tree() -> void:
 func survey_bounds() -> Rect2:
 	return global_transform * pick_bounds
 
-func unlock() -> bool:
-	if not has_lock:
+func unlock(entered := "") -> bool:
+	if not has_lock or entered != passcode:
 		return false
 	has_lock = false
 	queue_redraw()
@@ -52,6 +55,7 @@ func unlock() -> bool:
 	return true
 
 func lock_tool_slot(actor: Actor) -> int:
+	if not passcode.is_empty(): return -1
 	var side := handle_side_toward(actor.global_position)
 	var point := interaction_point(side)
 	if not has_lock or (actor.global_position - point).dot(face_normal()) * side <= 0.0:
@@ -131,6 +135,7 @@ func reach_distance(actor: Actor) -> float:
 
 func interaction_label(actor: Actor, slot: int = lock_tool_slot(actor) if has_lock else grip_slot(actor)) -> String:
 	if has_lock:
+		if not passcode.is_empty(): return "输入密码" if slot >= 0 else "需要自由的手指或脚趾"
 		if slot < 0:
 			return "已锁"
 		var tool := actor.inventory.item_at(slot)

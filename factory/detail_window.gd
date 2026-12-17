@@ -209,7 +209,7 @@ func _browse(index: int) -> void:
 	if item == _items[_index]: return
 	item = _items[_index]
 	exhibit.dragging = false
-	var summary := item.document_summary()
+	var summary := item.stack_summary()
 	section.text = "%s　%s" % [_locations[item],item.category_label()]
 	if not summary: section.text += " · "+item.rarity_label()
 	var cover := Style.stack_face(item)

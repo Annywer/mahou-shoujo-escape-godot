@@ -1063,7 +1063,7 @@ func _advance_posture(delta: float) -> void:
 					_interrupt_movement()
 			elif target == Posture.CROUCHING and not request.is_empty():
 				crouch_pickup_ready.emit(request)
-				if not locked and posture == Posture.CROUCHING:
+				if request.item and not locked and posture == Posture.CROUCHING:
 					set_posture(Posture.STANDING, true)
 	else:
 		posture_progress += used / seconds
@@ -1233,13 +1233,13 @@ func crouch_receiving_slot(item: Item, height: int, point: Vector2) -> int:
 	var other := Inventory.Slot.RIGHT_HAND if selected == Inventory.Slot.LEFT_HAND else Inventory.Slot.LEFT_HAND
 	return other if inventory.can_receive(other,item) else -1
 
-func begin_crouch_pickup(target: Node2D, item: Item, slot: int) -> bool:
-	if posture_target >= 0 or not inventory.can_receive(slot,item):
+func begin_crouch_interaction(target: Node2D, item: Item, slot: int, source := &"") -> bool:
+	if posture_target >= 0 or (item and not inventory.can_receive(slot,item)):
 		return false
 	set_posture(Posture.CROUCHING, true)
 	if posture_target != Posture.CROUCHING:
 		return false
-	crouch_pickup = {"target":target, "item":item, "slot":slot, "selected":inventory.selected}
+	crouch_pickup = {"target":target, "item":item, "slot":slot, "selected":inventory.selected, "source":source}
 	return true
 
 func pickup_slot(item: Item, point: Vector2, on_support_surface := false, hand_contact := Vector2.INF) -> int:
@@ -1751,8 +1751,8 @@ func recharge_motors() -> void:
 	for motor: Body.Binding.Motor in _active_motors.values():
 		motor.charge = motor.capacity
 
-func start_overdrive() -> void:
-	overdrive_left = OVERDRIVE_SECONDS
+func start_overdrive(seconds := OVERDRIVE_SECONDS) -> void:
+	overdrive_left = maxf(overdrive_left, seconds)
 	recharge_motors()
 	for motor: Body.Binding.Motor in _active_motors.values():
 		motor.set_overdrive(true)
@@ -1792,23 +1792,25 @@ func apply_remote(rare: bool, rng: RandomNumberGenerator) -> bool:
 	if overdrive_left > 0.0 and has_motors():
 		action_reported.emit("无限火力期间无法遥控", &"blocked")
 		return false
-	var found := false
-	var shutdown := false
+	var targets := _active_motors.keys().filter(func(slot): return _active_motors[slot].charge > 0.0)
+	if targets.is_empty():
+		action_reported.emit("震动装备电量耗尽" if has_motors() else "没有可控制的装备", &"blocked")
+		return false
+	# A single press sends one command. Standby still counts as powered on.
+	var restart := targets.all(func(slot): return _active_motors[slot].switched_off)
+	var shutdown := not restart and (rare or rng.randi_range(0, 99) < 10)
 	var raised := false
-	for slot: StringName in _active_motors:
+	for slot: StringName in targets:
 		var motor := _active_motors[slot]
-		if motor.switched_off or motor.charge <= 0: continue
-		if not found:
-			shutdown = rare or rng.randi_range(0, 99) < 10
-			found = true
+		if motor.switched_off and not restart: continue
 		var before := motor.drive_tier
 		motor.respond_to_remote(shutdown)
 		if motor.clip < 0: motor_channels[slot].stop()
 		raised = raised or motor.drive_tier > before
-	if not found:
-		action_reported.emit("没有可控制的装备", &"blocked")
-		return false
-	action_reported.emit("震动已关闭" if shutdown else ("震动频率已提高" if raised else "已是最高档"), &"info")
+	var message := "震动频率已提高" if raised else "已是最高档"
+	if restart: message = "震动已开启"
+	elif shutdown: message = "震动已关闭"
+	action_reported.emit(message, &"info")
 	return true
 
 func _motor_started(motor: Body.Binding.Motor) -> void:

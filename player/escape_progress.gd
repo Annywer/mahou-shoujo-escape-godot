@@ -3,14 +3,17 @@ extends RefCounted
 const Skills := preload("res://player/skills.gd")
 const Inventory := preload("res://player/inventory.gd")
 const INITIAL := 12
-const MAXIMUM := 30
+const ATTRIBUTE_CAP := 10
+const MAXIMUM := 3 * ATTRIBUTE_CAP + Skills.MAX_EXTRA
 const ESCAPE_XP := 1
 # Store hundredths, so even a single low-tier file keeps its full alert bonus.
 const PER_LEVEL := 1000
-# Three attributes can each take ten points. Every level must award a usable point.
+# Count only permanent purchases. Exchanged points can be refunded.
 const MAX_LEVEL := 1 + MAXIMUM - INITIAL
 const LIMIT := (MAX_LEVEL - 1) * PER_LEVEL
-static var storage_path := "user://escape_progress.cfg"
+# Shared by permanent progress, talents and run slots. Keep across compatible releases.
+const PROFILE_PREFIX := "user://g2_"
+static var storage_path := PROFILE_PREFIX + "escape_progress.cfg"
 var credit := 0
 var run_id := ""
 var _awards := {}
@@ -55,8 +58,10 @@ class Cargo:
 				if i < hands: held_card = true
 				elif Inventory.is_thigh(i): thigh_card = true
 				else: stored_card = true
-			if Skills.NAMES.has(item.recording_id):
-				recordings[item.recording_id] = recordings.get(item.recording_id,0) + item.quantity
+			if item.recording_id:
+				for tape in item.stack_items():
+					if Skills.NAMES.has(tape.recording_id):
+						recordings[tape.recording_id] = recordings.get(tape.recording_id,0) + 1
 			for file in item.documents():
 				tiers[file.tier - 1] += 1
 				count += 1

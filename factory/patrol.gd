@@ -9,8 +9,9 @@ const Paths := preload("res://factory/patrol_paths.gd")
 const Actor := preload("res://player/player.gd")
 const DroneArt := preload("res://factory/art/patrol_drone.png")
 const BoxArt := preload("res://factory/art/patrol_box.png")
-enum Kind { DRONE, BOX }
-enum Mode { PATROL, CHASE, RETURN, ESCORT, INVESTIGATE, COLLECT, SEARCH }
+enum Kind { DRONE, BOX, TURRET }
+# Mode indices are persisted in saves.
+enum Mode { PATROL, CHASE, RETURN, ESCORT, INVESTIGATE, LEGACY_COLLECT, SEARCH }
 signal status_changed
 const AIRBORNE_LAYER := 1 << 3
 const DOWN_SECONDS := 2.5
@@ -42,6 +43,10 @@ const BOX_INTERVAL := 0.45
 @export var turn_radius := 17.0
 
 var base_health: int
+var elite := false
+var attack_interval: float:
+	get: return (DRONE_INTERVAL if kind == Kind.DRONE else BOX_INTERVAL) * (0.75 if elite else 1.0)
+var repair_count := 0
 var repair_left := 0.0
 var boot_left := 0.0
 var bonus_claimed := false
@@ -57,7 +62,6 @@ var mode := Mode.PATROL
 var cargo: Array[Item] = []
 # Cargo is append-only until defeat. A scan reveals only the current prefix.
 var sensed_cargo := 0
-var pickup_target: Node2D
 var spotted_for := 0.0
 var memory_left := 0.0
 var last_seen := Vector2.ZERO
@@ -85,7 +89,10 @@ var heights: int:
 var eye_height: int:
 	get: return flight_height if kind == Kind.DRONE else Item.Height.MEDIUM
 var title: String:
-	get: return "巡逻无人机" if kind == Kind.DRONE else "拘束盒"
+	get:
+		if kind == Kind.TURRET: return "拘束具炮台"
+		if elite: return "精英无人机" if kind == Kind.DRONE else "精英拘束盒"
+		return "巡逻无人机" if kind == Kind.DRONE else "拘束盒"
 var circuit := PackedVector2Array()
 var _route := Curve2D.new()
 var _hall_circuit := false
@@ -113,11 +120,12 @@ func _ready() -> void:
 	hitbox.shape = hull
 	add_child(hitbox)
 	_start = position
-	_build_route()
-	_sector.append(Vector2.ZERO)
-	for i in 49:
-		var angle := deg_to_rad(view_degrees) * (i / 48.0 - 0.5)
-		_sector.append(Vector2.from_angle(angle) * view_distance)
+	if kind != Kind.TURRET:
+		_build_route()
+		_sector.append(Vector2.ZERO)
+		for i in 49:
+			var angle := deg_to_rad(view_degrees) * (i / 48.0 - 0.5)
+			_sector.append(Vector2.from_angle(angle) * view_distance)
 	_beam.z_as_relative = false
 	_beam.z_index = 0
 	_beam.show_behind_parent = true
@@ -151,7 +159,7 @@ func take_hit(damage: int, knock_down: bool, duration := DOWN_SECONDS) -> void:
 	elif knock_down and duration >= down_left:
 		down_duration = duration
 		down_left = duration
-	var provoked := health > 0 and encounter != null
+	var provoked := health > 0 and encounter != null and kind != Kind.TURRET
 	if provoked:
 		encounter.interrupt_custody(self)
 	if provoked and encounter.can_engage(true):
@@ -190,6 +198,8 @@ func assign_circuit(points: PackedVector2Array, start_index: int) -> void:
 	for i in points.size():
 		var index := (start_index + i) % points.size()
 		var corner := points[index]
+		if _hall_circuit and encounter._room_door(corner):
+			_hall_circuit = false
 		var before := corner - points[index - 1]
 		var after := points[(index + 1) % points.size()] - corner
 		var radius := minf(11.0, minf(before.length(), after.length()) * 0.4)
@@ -200,6 +210,14 @@ func assign_circuit(points: PackedVector2Array, start_index: int) -> void:
 	_route.add_point(_route.get_point_position(0))
 	position = _start + _route.sample_baked(0.0)
 	rotation = _route.sample_baked_with_rotation(0.0).get_rotation()
+
+func make_elite(tier: int) -> void:
+	if elite: return
+	elite = true
+	speed *= 1.25
+	base_health = roundi(base_health * 1.5)
+	apply_alert(tier)
+	queue_redraw()
 
 func apply_alert(tier: int) -> void:
 	var next_health := roundi(base_health * (1.0 + 0.25 * tier))
@@ -213,7 +231,7 @@ func apply_alert(tier: int) -> void:
 	status_changed.emit()
 
 func push_back(motion: Vector2) -> void:
-	if health <= 0: return
+	if health <= 0 or kind == Kind.TURRET: return
 	recoil = motion
 	paths.invalidate()
 	if mode == Mode.PATROL:
@@ -309,29 +327,14 @@ func _sees(point: Vector2) -> bool:
 			and absf(angle_difference(global_rotation, offset.angle())) <= deg_to_rad(view_degrees * 0.5)
 			and has_line_to(point))
 
-func collect_drop(ground: Node2D) -> void:
-	pickup_target = ground
-	_blocked_time = 0.0
-	mode = Mode.COLLECT
-	status_changed.emit()
+func remove_cargo_at(index: int) -> void:
+	cargo.remove_at(index)
+	if index < sensed_cargo: sensed_cargo -= 1
 
-func _advance_collection(delta: float) -> void:
-	if not is_instance_valid(pickup_target) or not pickup_target.item:
-		disengage()
-		return
-	var at := pickup_target.global_position
-	if global_position.distance_to(at) <= Actor.Footprint.CONTACT_REACH and has_line_to(at):
-		if not actor.dispel_magic_knife(pickup_target.item):
-			cargo.append(pickup_target.item)
-		pickup_target.finish_remote_pickup()
-		disengage()
-		return
-	var start := global_position
-	move_toward_point(encounter.door_waypoint(self, at), delta)
-	_blocked_time = _blocked_time + delta if start.distance_squared_to(global_position) < 0.0001 else 0.0
-	if _blocked_time >= BLOCKED_SECONDS:
-		pickup_target.patrol_delay = BLOCKED_SECONDS
-		disengage()
+func collect_drop(ground: Node2D) -> void:
+	if not actor.dispel_magic_knife(ground.item):
+		cargo.append(ground.item)
+	ground.finish_remote_pickup()
 
 func begin_chase() -> void:
 	if not pursuing_decoy and actor.invisible_left > 0.0:
@@ -355,7 +358,6 @@ func lose_actor() -> void:
 	if mode != Mode.CHASE: return
 	# Keep only the last observation and its remaining lifetime.
 	provoked_chase = false
-	pickup_target = null
 	_look_time = 0.0
 	mode = Mode.SEARCH
 	status_changed.emit()
@@ -433,15 +435,13 @@ func _update_behavior(delta: float) -> void:
 				else:
 					_animate_travel(delta, 0.0)
 					if attack_wait <= 0.00001:
-						attack_wait = DRONE_INTERVAL
+						attack_wait = attack_interval
 						_drone_action()
 			else:
 				move_toward_point(destination, delta)
 			return
 	if mode == Mode.SEARCH:
 		_search_last_seen(delta)
-	elif mode == Mode.COLLECT:
-		_advance_collection(delta)
 	elif mode == Mode.INVESTIGATE:
 		advance_investigation(delta)
 	elif mode == Mode.RETURN:
@@ -463,7 +463,7 @@ func _box_action(delta: float) -> void:
 	# A remote command replaces the entire contact interval, not just its first frame.
 	var strike := attack_wait <= 0.00001
 	if strike:
-		attack_wait = BOX_INTERVAL
+		attack_wait = attack_interval
 		_box_remote = actor.dodge_attack() or _remote_attack()
 	if _box_remote: return
 	if encounter.damage_player(BOX_DAMAGE_PER_SECOND * delta) > 0.0 and strike:
@@ -491,7 +491,7 @@ func show_contact(binding: bool) -> void:
 	effect.binding = binding
 	encounter.add_child(effect)
 	effect.global_position = actor.global_position
-	if sight.can_see(global_position, false, true):
+	if kind != Kind.TURRET and sight.can_see(global_position, false, true):
 		effect.source = effect.to_local(global_position)
 
 func disengage() -> void:
@@ -501,8 +501,7 @@ func disengage() -> void:
 	pursuing_decoy = false
 	spotted_for = 0.0
 	memory_left = 0.0
-	pickup_target = null
-	if mode in [Mode.CHASE, Mode.ESCORT, Mode.INVESTIGATE, Mode.COLLECT, Mode.SEARCH]:
+	if mode in [Mode.CHASE, Mode.ESCORT, Mode.INVESTIGATE, Mode.LEGACY_COLLECT, Mode.SEARCH]:
 		mode = Mode.RETURN
 		_distance = _route.get_closest_offset(position - _start)
 		status_changed.emit()
@@ -535,7 +534,7 @@ func _pass_unit(hit: KinematicCollision2D, motion: Vector2, waypoint: Vector2, g
 func move_toward_point(target: Vector2, delta: float, travel_speed := -1.0) -> void:
 	if target == Vector2.INF:
 		return
-	var approach := (mode == Mode.INVESTIGATE and target == sound_origin) or (mode == Mode.COLLECT and target == pickup_target.global_position)
+	var approach := mode == Mode.INVESTIGATE and target == sound_origin
 	var grid: Paths.Grid = encounter.grid_for(self)
 	var waypoint := paths.waypoint(global_position, target, grid, delta, approach)
 	var motion := (waypoint - global_position).limit_length((speed if travel_speed < 0.0 else travel_speed) * delta)
@@ -625,7 +624,7 @@ func is_stunned() -> bool:
 	return down_left > 0.0 and down_duration > DOWN_SECONDS
 
 func description() -> String:
-	var state: String = ["巡逻", "追踪", "返回巡逻路线", "押送", "调查声源", "拾取物品", "搜寻目标"][mode]
+	var state: String = ["巡逻", "追踪", "返回巡逻路线", "押送", "调查声源", "返回巡逻路线", "搜寻目标"][mode]
 	if encounter and encounter.on_assignment(self):
 		state = encounter.assignment_label(self)
 	if health <= 0 or down_left > 0.0:
@@ -679,12 +678,20 @@ func _draw() -> void:
 	if spotted_for > 0.0 and mode != Mode.CHASE and health > 0 and down_left <= 0.0:
 		draw_rect(Rect2(-8, -16, 16, 2), Color("#192430"))
 		draw_rect(Rect2(-8, -16, 16 * spotted_for / SPOT_SECONDS, 2), Color("#ffca74"))
-	var hp_track := Rect2(-9, size.y * 0.5 + 0.8, 18, 2.4)
+	_draw_status(size.y * 0.5 + 0.8)
+
+func _draw_status(y: float) -> void:
+	var hp_track := Rect2(-9, y, 18, 2.4)
+	if elite:
+		var badge := hp_track.position + Vector2(-3.6, 1.2)
+		draw_circle(badge, 3.7, Color("#192430"))
+		draw_colored_polygon(PackedVector2Array([badge+Vector2.UP*3, badge+Vector2.RIGHT*2.4,
+			badge+Vector2.DOWN*3, badge+Vector2.LEFT*2.4]), Color("#ffcf65"))
 	draw_rect(hp_track, Color("#192430"))
 	if health > 0:
 		var hp_fill := hp_track.grow(-0.45)
 		hp_fill.size.x *= float(health) / max_health
-		draw_rect(hp_fill, Color("#e88c78"))
+		draw_rect(hp_fill, Color("#ffcf65") if elite else Color("#e88c78"))
 	if down_left > 0.0:
 		draw_rect(Rect2(-8, -14, 16, 2), Color("#152334"))
 		if is_stunned(): _draw_stun()

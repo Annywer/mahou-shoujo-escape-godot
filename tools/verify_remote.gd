@@ -86,6 +86,24 @@ func run() -> void:
 	rare=bag.item_at(right)
 	check(common.cooldown_left(stage.run_seconds)==60 and rare.cooldown_left(stage.run_seconds)==60 and rare.rarity==3,"persist timers and rarity")
 	check(actor.body.binding_at(slot).motor.switched_off and actor.body.binding_at(other).motor.switched_off,"persist shutdown")
+	a=actor.body.binding_at(slot).motor
+	b=actor.body.binding_at(other).motor
+	bag.select(right)
+	stage.run_seconds=rare.ready_at-0.01
+	use_key()
+	check(a.switched_off and b.switched_off, "cannot restart during cooldown")
+	stage.run_seconds=rare.ready_at
+	initial=stage.drop_rng.state
+	use_key()
+	check(a.running and b.running and a.tier==2 and b.tier==2 and a.charge==charge, "rare remote restarts at previous tier after load")
+	check(stage.drop_rng.state==initial and rare.cooldown_left(stage.run_seconds)==60, "restart consumes cooldown without a roll")
+	actor._advance_vibration(0.05)
+	check(a.clip>=0 and a.charge<charge,"restart resumes playback and battery drain")
+	await create_timer(actor.VIBRATION_PAUSE_SECONDS+0.05).timeout
+	bag.select(left)
+	stage.drop_rng.seed=roll_seed(9)
+	use_key()
+	check(a.switched_off and b.switched_off, "common shutdown after restart")
 	var third=actor.body.equip_egg(&"anus_inner")
 	var c=actor.body.binding_at(third).motor
 	bag.move_pocket_item(right,bag.Slot.size(),1)
@@ -110,6 +128,8 @@ func run() -> void:
 	use_key()
 	check(not c.switched_off and c.tier==0,"ground cooldown")
 	stage.run_seconds=common.ready_at
+	c.switch_mode(Motor.Mode.RANDOM)
+	var prior_tier=c.tier
 	stage.drop_rng.seed=roll_seed(9)
 	ground.global_position+=Vector2(100,0)
 	use_key()
@@ -117,6 +137,23 @@ func run() -> void:
 	ground.global_position=actor.global_position
 	use_key()
 	check(c.switched_off and ground.item==common and not ground.is_queued_for_deletion(),"ground shutdown at 9 without pickup")
+	check(a.switched_off and b.switched_off, "mixed shutdown keeps other devices off")
+	stage.run_seconds=common.ready_at
+	stage.drop_rng.seed=roll_seed(9)
+	initial=stage.drop_rng.state
+	b.charge=0.0
+	use_key()
+	check(a.running and c.running and not b.running and b.switched_off,"ground remote restarts only charged devices")
+	check(c.mode==Motor.Mode.RANDOM and c.tier==prior_tier,"restart preserves random mode and tier")
+	check(stage.drop_rng.state==initial and common.cooldown_left(stage.run_seconds)==60,"common restart skips shutdown roll")
+	stage.run_seconds=common.ready_at
+	a.charge=0.0
+	c.charge=0.0
+	use_key()
+	check(stage.drop_rng.state==initial and common.cooldown_left(stage.run_seconds)==0,"empty batteries do not consume cooldown or RNG")
+	actor.recharge_motors()
+	stage.drop_rng.seed=roll_seed(9)
+	use_key()
 	stage.reset_after_custody()
 	var counts:=[0,0,0]
 	if bag.pockets[0]==rare: counts[2]+=1

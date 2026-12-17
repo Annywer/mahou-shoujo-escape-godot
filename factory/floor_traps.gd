@@ -2,13 +2,15 @@ extends Node2D
 
 const Actor := preload("res://player/player.gd")
 const Encounter := preload("res://factory/patrol_encounter.gd")
-enum Kind { BIND, STIMULUS, MARK, ALARM, HEELS, VIBRATION }
+const FloorAccess := preload("res://factory/floor_access.gd")
+# Keep the conditional effect last. Saves contain positions, not rolled effects.
+enum Kind { BIND, STIMULUS, MARK, ALARM, HEELS, HEAD, VIBRATION }
 const COUNT := [20, 30, 40, 50]
-const NAMES := ["拘束陷阱", "快感陷阱", "淫纹陷阱", "警报陷阱", "高跟鞋陷阱", "震动陷阱"]
+const NAMES := ["拘束陷阱", "快感陷阱", "淫纹陷阱", "警报陷阱", "高跟鞋陷阱", "头部拘束陷阱", "震动陷阱"]
 const GRID := 32.0
 const HALF := 9.0
 const UNROLLED := -1
-const FLASH := [Color("#ffbb64"), Color("#f980ac"), Color("#d693ff"), Color("#ff5749"), Color("#ff8568"), Color("#ba98ff")]
+const FLASH := [Color("#ffbb64"), Color("#f980ac"), Color("#d693ff"), Color("#ff5749"), Color("#ff8568"), Color("#7ad9ff"), Color("#ba98ff")]
 
 var rng := RandomNumberGenerator.new()
 # Save the layout sequence, but draw each effect at contact, including after a reload.
@@ -24,7 +26,7 @@ var _flash := Node2D.new()
 var _flash_kind := Kind.BIND
 var _previous: Dictionary[Vector2i, int] = {}
 
-func configure(player: Actor, manager: Encounter, blocked: Array[Rect2]) -> void:
+func configure(player: Actor, manager: Encounter, access: FloorAccess) -> void:
 	actor = player
 	encounter = manager
 	process_physics_priority = 2
@@ -38,20 +40,12 @@ func configure(player: Actor, manager: Encounter, blocked: Array[Rect2]) -> void
 	for patch: Dictionary in floor_node.patches:
 		var area: Rect2 = patch.area.grow(-HALF-1)
 		if not area.has_area(): continue
-		var start := Vector2i((area.position / GRID).ceil())
-		var end := Vector2i((area.end / GRID).floor())
-		var obstacles: Array[Rect2] = []
-		for rect in blocked:
-			if area.intersects(rect, true): obstacles.append(rect)
-		for x in range(start.x,end.x+1):
-			for y in range(start.y,end.y+1):
-				var at := Vector2(x,y)*GRID
-				if known.has(at) or at.distance_to(actor.global_position) < 52: continue
-				known[at] = true
-				var room: String = floor_node.location_at(at)
-				if room in ["", "东侧出口", "出口"]: continue
-				if obstacles.any(func(rect: Rect2): return rect.has_point(at)): continue
-				sites.append(at)
+		for at in access.free_points(area, GRID):
+			if known.has(at) or at.distance_to(actor.global_position) < 52: continue
+			known[at] = true
+			var room: String = floor_node.location_at(at)
+			if room in ["", "东侧出口", "出口"]: continue
+			sites.append(at)
 	encounter.alert_changed.connect(_top_up)
 	reset_layout()
 
@@ -101,7 +95,7 @@ func reveal(sight: Node) -> int:
 
 # Only the position is fixed. Ignore preset kinds stored by older saves.
 func _roll_kind() -> int:
-	return contact_rng.randi_range(0, Kind.VIBRATION if actor.has_motors() else Kind.HEELS)
+	return contact_rng.randi_range(0, Kind.VIBRATION if actor.has_motors() else Kind.HEAD)
 
 func _physics_process(_delta: float) -> void:
 	if actor.being_escorted or (actor.bed and actor.bed.transferring): return
@@ -124,11 +118,12 @@ func _physics_process(_delta: float) -> void:
 	queue_redraw()
 	actor.action_reported.emit("触发了"+NAMES[kind], &"machine")
 	match kind:
-		Kind.ALARM: encounter.trigger_alarm(center)
-		Kind.MARK: actor.pleasure.apply_mark()
+		Kind.ALARM: encounter.trigger_alarm(center, encounter.alert.trap.alarm)
+		Kind.MARK: actor.pleasure.apply_mark(encounter.alert.trap.mark)
+		Kind.HEAD: encounter.alert.head_trap(actor.body)
 		Kind.HEELS: encounter.alert.fit_trap_gear(actor.body, &"footwear")
 		Kind.STIMULUS: encounter.alert.stimulus_trap(actor.body, encounter.rng)
-		Kind.VIBRATION: actor.start_overdrive()
+		Kind.VIBRATION: actor.start_overdrive(encounter.alert.trap.overdrive)
 		Kind.BIND: encounter.alert.bind_trap(actor.body, encounter.rng)
 
 func _process(delta: float) -> void:
@@ -193,6 +188,11 @@ func _draw_flash() -> void:
 				var p := Vector2.from_angle(a) * (11.0 + 5.0 * out)
 				_flash.draw_arc(Vector2.ZERO, p.length(), a-0.42, a+0.42, 12, tint, 0.85, true)
 				_flash.draw_line(p * 0.88, p * 1.2, tint, 1.4, true)
+		Kind.HEAD:
+			for side in [-1, 1]:
+				var p := Vector2(side * (19.0 - 6.0 * out), 0)
+				_flash.draw_arc(p + Vector2(0, -2), 3, PI, TAU, 12, tint, 1.6, true)
+				_flash.draw_rect(Rect2(p - Vector2(4, 2), Vector2(8, 6)), tint, false, 1.6)
 		Kind.VIBRATION:
 			for side in [-1, 1]:
 				for i in 3:
