@@ -6,6 +6,14 @@ Godot 版游戏工程。使用 Godot 4.7.2 打开 `project.godot`，按 F5 运�
 
 从 0.02fix2 起，局内存档、成长记录和天赋配置使用独立的 `g2_` 文件。首次进入从 1 级、0 经验和 12 点可用天赋开始。旧版存档保留在原目录，音量和显示设置沿用原配置。
 
+## 许可
+
+Copyright (c) 2026 Nerou2。
+
+本项目自有程序源代码、测试和构建脚本采用 [GNU GPL 第 3 版](LICENSE)，仅限此版本（`GPL-3.0-only`）。美术、模型、动画、语音、音乐、音效、字体和剧情文本等内容的使用范围见[素材与第三方内容](ASSET_RIGHTS.md)。
+
+后续发布包中的自有代码沿用此许可。历史版本以发布时随附的许可为准。各版本对应的源码可在 [GitHub Releases](https://github.com/Nerou2/mahou-shoujo-escape-godot/releases) 的 Source code 中下载。
+
 ## 本地构建
 
 安装对应版本的 Godot 导出模板，在工程目录用 PowerShell 7 运行以下命令。可通过 `-Godot` 指定 Godot 控制台程序路径。
