@@ -1,0 +1,11 @@
+{
+  "id": "telekinesis",
+  "name": "念动力",
+  "version": "1.0.0",
+  "author": "月光工坊",
+  "description": "远程抓取附近物品；自动补上原版念动力控制器，并可解锁高级开锁术。",
+  "game": "0.3.18",
+  "api": 1,
+  "entry": "main.gd",
+  "tags": ["念动力", "远程", "辅助"]
+}
